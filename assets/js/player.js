@@ -1,6 +1,7 @@
 import blocks from "./blocks.js";
 import { ctx, draw_image } from "./canvas.js";
 import { ACTIONS } from "./controls.js";
+import { Inventory } from "./inventory.js";
 import { Cord } from "./map.js";
 
 export class Player {
@@ -13,13 +14,19 @@ export class Player {
         this.x = 2
         this.y = 2
 
+        this.inventory = new Inventory(4, camera, this)
+        this.camera.ui.inventory = this.inventory
+        this.hand = this.inventory.slots[0]
+        this.hand.type = blocks.ladder
+        this.hand.amount = 2
+
         this.look_left = false
         this.selected_block = new Cord(this.x + 1, this.y + 1)
 
         this.on_ground = true
         this.one_move = true
         this.gravity_timer = null
-        this.gravity = 400
+        this.gravity = 500
 
 
         while (map.get(this.camera.position) != blocks.air)
@@ -92,8 +99,15 @@ export class Player {
         let pos
         switch(action) {
             case ACTIONS.UP:
-                this.selected_block = new Cord(this.x, this.camera.tiles - this.y + 1)
+                if (!(this.selected_block.x == this.x && this.selected_block.y == this.camera.tiles - this.y + 1)) {
+                    this.selected_block = new Cord(this.x, this.camera.tiles - this.y + 1)
+                    break;
+                }
                 if (!this.on_ground)
+                    break
+                pos = this.get_abs_pos()
+                pos.y++
+                if (this.collide(pos))
                     break
                 if (this.y > 1)
                     this.y--;
@@ -107,8 +121,8 @@ export class Player {
                 this.selected_block = new Cord(this.x, this.camera.tiles - this.y - 1)
                 break;
             case ACTIONS.LEFT:
-                this.selected_block = new Cord(this.x - 1, this.camera.tiles - this.y)
-                if (!this.look_left) {
+                if (!(this.selected_block.x == this.x - 1 && this.selected_block.y == this.camera.tiles - this.y)) {
+                    this.selected_block = new Cord(this.x - 1, this.camera.tiles - this.y)
                     this.look_left = true
                     break;
                 }
@@ -138,8 +152,8 @@ export class Player {
                     this.fall()
                 break;
             case ACTIONS.RIGHT:
-                this.selected_block = new Cord(this.x + 1, this.camera.tiles - this.y)
-                if (this.look_left) {
+                if (!(this.selected_block.x == this.x + 1 && this.selected_block.y == this.camera.tiles - this.y)) {
+                    this.selected_block = new Cord(this.x + 1, this.camera.tiles - this.y)
                     this.look_left = false
                     break;
                 }
@@ -170,11 +184,26 @@ export class Player {
                     this.fall()
                 break;
             case ACTIONS.INTERACT:
-                pos = this.get_abs_pos()
-                pos.x += this.selected_block.x - this.x
-                pos.y += this.selected_block.y - this.camera.tiles + 2
-                console.log(pos)
-                this.map.set_map(pos, blocks.air)
+                pos = this.camera.position.copy()
+                pos.x += this.selected_block.x - 2
+                pos.y += this.selected_block.y - 3
+                if (this.map.get(pos) == blocks.air && this.hand.type != blocks.air) {
+                    this.map.set_map(pos, this.hand.type)
+                    this.hand.amount--
+                    if (this.hand.amount <= 0) {
+                        this.hand.type = blocks.air
+                    }
+                } else {
+                    if (this.hand.type == blocks.air) {
+                        this.hand.type = this.map.get(pos)
+                        this.hand.amount++
+                    } else if (this.map.get(pos) == this.hand.type) {
+                        this.hand.amount++
+                    } else {
+                        this.inventory.give(this.map.get(pos))
+                    }
+                    this.map.set_map(pos, blocks.air)
+                }
                 if (this.check_ground()) {
                     if (this.gravity_timer == null)
                         break;

@@ -1,10 +1,11 @@
 "use strict"
-import { ctx, draw_image, notify_click } from "./canvas.js"
+import blocks from "./blocks.js"
+import { ctx, draw_image } from "./canvas.js"
 
 export class UI {
     constructor() {
         this.btns = []
-        notify_click(this)
+        this.inventory = null
     }
 
     addButton(txt, position, size, action) {
@@ -12,6 +13,8 @@ export class UI {
     }
 
     draw(showUI) {
+        this.inventory.draw()
+
         this.btns.forEach(btn => {
             if (!showUI && !btn.txt.always)
                 return
@@ -38,11 +41,14 @@ export class UI {
         })
     }
 
-    click(click) {
-        this.btns.forEach(btn => {
-            if ((click.x >= btn.position.x && click.x <= btn.position.x + btn.size.x) &&
+    click(showUI, click) {
+        for (let btn of this.btns) {
+            if ((showUI || btn.txt.always == true) &&
+                (click.x >= btn.position.x && click.x <= btn.position.x + btn.size.x) &&
                 (click.y >= btn.position.y && click.y <= btn.position.y + btn.size.y))
-                btn.action(click)
-        })
+                return btn.action(click)
+        }
+
+        this.inventory?.click(click)
     }
 }

@@ -1,6 +1,6 @@
 "use strict"
 import blocks from "./blocks.js"
-import { canvas, ctx, draw_image, notify_resize, window_size } from "./canvas.js"
+import { canvas, ctx, draw_image, notify_click, notify_resize, window_size } from "./canvas.js"
 import { ACTIONS } from "./controls.js"
 import { Cord } from "./map.js"
 import { UI } from "./ui.js"
@@ -9,6 +9,7 @@ export class Camera {
     constructor(tiles) {
         this.tiles = tiles
         notify_resize(this)
+        notify_click(this)
 
         this.position = new Cord(0, 0)
         this.camera_offset = Math.ceil(tiles / 2)
@@ -16,7 +17,7 @@ export class Camera {
         this.player = null
 
         this.ui = new UI()
-        this.showUI = false
+        this.showUI = /Mobi|Android|iPhone/i.test(navigator.userAgent);
 
         this.ui.addButton(
             {
@@ -119,10 +120,10 @@ export class Camera {
 
         ctx.restore()
 
-        ctx.fillStyle = '#0000ff'
+        ctx.strokeStyle = '#0000ff'
         ctx.strokeRect(this.offsetX, this.offsetY, this.camera_size, this.camera_size)
 
-        this.ui.draw(this.showUI)
+        this.ui.draw(this.showUI, this)
     }
 
     set_player(player) {
@@ -153,5 +154,9 @@ export class Camera {
                 this.position.x++;
                 break;
         }
+    }
+
+    click(click) {
+        this.ui.click(this.showUI, click, this)
     }
 }
