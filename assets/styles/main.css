@@ -1,0 +1,17 @@
+* {
+    margin: 0;
+    padding: 0;
+
+    overflow: hide;
+    scrollbar-width: none;
+
+    touch-action: none;
+}
+
+body::-webkit-scrollbar {
+  display: none;
+}
+
+canvas {
+    display: block;
+}

@@ -1,61 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
-
-<head>
-  <meta charset="UTF-8">
-  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta property="og:title" content="Minecraftsito Patatero">
-  <meta property="og:description" content="En lugar de divertirte jugando el grandioso minecraft, y gastando en comprarlo o en el virus, juega ya Minecraftsito Patatero! Oiste bien, Minecraftsito Patatero!!">
-  <meta property="og:image" content="https://minecraftsitopatatero.surge.sh/accets/steve.png">
-
-
-  <title>Minecraftsito Patatero</title>
-
-  <!-- HTML -->
-  <script src="simplex-noise.js"></script>
-
-  <!-- Custom Styles -->
-  <link rel="stylesheet" href="style.css">
-</head>
-
-<body>
-  <div id="pantalla">
-
-  </div>
-  <div class="controls">
-    <snap id="cords"></snap>
-    <div id="inventory">
-      <div class="slot" id="slot1">
-        <img src="accets/flor.png">
-        <span>∞</span>
-      </div>
-    </div>
-    <div class="cruseta">
-      <button id="up" class="direccion">↑</button>
-      <div class="horizontal">
-        <button id="left" class="direccion">←</button>
-        <button id="center" class="direccion">⊙</button>
-        <button id="right" class="direccion">→</button>
-      </div>
-      <button id="down" class="direccion">↓</button>
-    </div>
-    <button id="Exe">Execute</button>
-  </div>
-  <!-- Project -->
+    <head>
+        <meta charset="UTF-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+        <meta property="og:title" content="Minecraftsito Patatero">
+        <meta property="og:description" content="En lugar de divertirte jugando el grandioso minecraft, y gastando en comprarlo o en el virus, juega ya Minecraftsito Patatero! Oiste bien, Minecraftsito Patatero!!">
+        <meta property="og:image" content="https://minecraftsitopatatero.surge.sh/accets/steve.png">
 
 
-  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+        <title>Minecraftsito Patatero</title>
 
-  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
-  
-  <script src="getServerles.js"></script>
-  
-  <script src="main.js"></script>
-  <script src="controls.js"></script>
-  <script src="blocksData.js"></script>
-  <script src="entitys.js"></script>
-  <script src="worlds.js"></script>
-</body>
-
+        <link rel="stylesheet" href="/assets/styles/main.css">
+    </head>
+    <body>
+        <canvas></canvas>
+        <script type='module' src="/assets/js/main.js"></script>
+    </body>
 </html>

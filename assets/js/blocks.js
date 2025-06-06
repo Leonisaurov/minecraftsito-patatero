@@ -1,0 +1,32 @@
+import { loadImage } from "./image.js";
+
+const dry = path => loadImage(`/assets/images/${path}.png`)
+
+let blocks = {
+    grass: dry('pasto'),
+    empanadillas: dry('Empanadillas'),
+    air: dry('air'),
+    cobblestone: dry('cobblestone'),
+    command: dry('command'),
+    flor: dry('flor'),
+    hojas: dry('hojas'),
+    ladder: dry('ladder'),
+    pasto: dry('pasto'),
+    steve: dry('steve'),
+    tienda: dry('tierra'),
+    tierra: dry('tierra'),
+    'tnt-1': dry('tnt-1'),
+    'tnt-2': dry('tnt-2'),
+    tnt: dry('tnt'),
+    trabajo: dry('trabajo'),
+    'trigo-2': dry('trigo-2'),
+    'trigo-3': dry('trigo-3'),
+    'trigo-4': dry('trigo-4'),
+    trigo: dry('trigo'),
+    tronco: dry('tronco'),
+    button: dry('btn'),
+    aButton: dry('action-btn'),
+    guiButton: dry('gui-btn'),
+}
+
+export default blocks;
