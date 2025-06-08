@@ -14,9 +14,9 @@ export class Player {
         this.x = 2
         this.y = 2
 
-        this.inventory = new Inventory(4, camera, this)
+        this.inventory = new Inventory(9, camera, this)
         this.camera.ui.inventory = this.inventory
-        this.hand = this.inventory.slots[0]
+        this.hand = this.inventory.hotbar[0]
         this.hand.type = blocks.ladder
         this.hand.amount = 2
 
