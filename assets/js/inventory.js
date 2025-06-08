@@ -91,29 +91,32 @@ export class Inventory {
         const entry_step_x = inventory_dialog_size.x * 49.8 / size_mesure.x 
         const entry_step_y = inventory_dialog_size.y * 41 / size_mesure.y
 
+        const entry_size = inventory_dialog_size.y * 34 / size_mesure.y
+
+        const text_size = inventory_dialog_size.x * 12 / size_mesure.x
+        ctx.font = `1500 ${text_size}px sans-serif`
+
         for (let y = 0; y < 3; y++) {
             for (let x = 0; x < 9; x++) {
                 const block = this.inventory[x][y]
-                draw_image(block.type, inventory_slot_ref.x + entry_step_x * x, inventory_slot_ref.y + entry_step_y * y, inventory_dialog_size.x * 34 / size_mesure.x, inventory_dialog_size.y * 34 / size_mesure.y)
+                draw_image(block.type, inventory_slot_ref.x + entry_step_x * x, inventory_slot_ref.y + entry_step_y * y, entry_size, entry_size)
 
                 if (block.amount < 1)
                     continue;
                 ctx.fillStyle = '#000'
-                ctx.font = `bold ${}px sans-serif`
-                ctx.fillText(block.amount, inventory_slot_ref.x + entry_step_x * x + entry_step_x/2, inventory_slot_ref.y + entry_step_y * y + entry_step_y / 9 * 8, 34, 34)
+                ctx.fillText(block.amount, inventory_slot_ref.x + entry_step_x * x + entry_step_x/12 * 5, inventory_slot_ref.y + entry_step_y * y + entry_step_y / 9 * 8, 34, 34)
                 // ctx.fillRect(inventory_slot_ref.x + 49.8 * x, inventory_slot_ref.y + 41 * y, 34, 34)
             }
         }
 
-        let hotbar_offsetY = inventory_slot_ref.y + 41 * 3 + 9.5
+        let hotbar_offsetY = inventory_slot_ref.y + inventory_dialog_size.y * (41 * 3 + 9.5)  / size_mesure.y
         for (let slot = 0; slot < 9; slot++) {
             let block = this.hotbar[slot]
-            draw_image(block.type, inventory_slot_ref.x + 49.8 * slot, hotbar_offsetY, 34, 34)
+            draw_image(block.type, inventory_slot_ref.x + entry_step_x * slot, hotbar_offsetY, entry_size, entry_size)
             if (block.amount < 1)
                 continue;
             ctx.fillStyle = '#fff'
-            ctx.font = 'bold 10px sans-serif'
-            ctx.fillText(block.amount, inventory_slot_ref.x + 49.8 * slot + 49.8/2, hotbar_offsetY + 41 / 9 * 8, 34, 34)
+            ctx.fillText(block.amount, inventory_slot_ref.x + entry_step_x * slot + entry_step_x/2, hotbar_offsetY + entry_step_y / 9 * 8, 34, 34)
         }
     }
 
@@ -135,14 +138,44 @@ export class Inventory {
     }
 
     click_inventory(click) {
-        console.log(click)
-        let inventory_dialog_pos = new Cord(this.camera.offsetX + this.camera.tile_size / 2, this.camera.offsetY + this.camera.tile_size / 2)
-        let inventory_dialog_size = new Cord(this.camera.camera_size - this.camera.tile_size, (this.camera.camera_size - this.camera.tile_size) * (466 / 1164))
-        if ((click.x >= inventory_dialog_pos.x && click.x <= inventory_dialog_pos.x + inventory_dialog_size.x)) {
-            console.log('inside')
-        } else {
-            console.log('outside')
+        const inventory_dialog_pos = new Cord(this.camera.offsetX + this.camera.tile_size / 2, this.camera.offsetY + this.camera.tile_size / 2)
+        const inventory_dialog_size = new Cord(this.camera.camera_size - this.camera.tile_size, (this.camera.camera_size - this.camera.tile_size) * (466 / 1164))
+        if (!((click.x >= inventory_dialog_pos.x && click.x <= inventory_dialog_pos.x + inventory_dialog_size.x)
+         && (click.y >= inventory_dialog_pos.y && click.y <= inventory_dialog_pos.y + inventory_dialog_size.y))) {
+            return
         }
+
+        const size_mesure = new Cord(490, 196)
+
+        let inventory_slot_ref = inventory_dialog_pos.copy()
+
+        inventory_slot_ref.x += inventory_dialog_size.x * 28.5 / size_mesure.x
+        inventory_slot_ref.y += inventory_dialog_size.y * 13.5 / size_mesure.y
+
+        const entry_step_x = inventory_dialog_size.x * 49.8 / size_mesure.x 
+        const entry_step_y = inventory_dialog_size.y * 41 / size_mesure.y
+
+        const entry_size = inventory_dialog_size.y * 34 / size_mesure.y
+
+        for (let y = 0; y < 3; y++) {
+            for (let x = 0; x < 9; x++) {
+                const block = this.inventory[x][y]
+                if ((click.x >= inventory_slot_ref.x + entry_step_x * x && click.x <= inventory_slot_ref.x + entry_step_x * x + entry_size) &&
+                    (click.y >= inventory_slot_ref.y + entry_step_y * y && click.y <= inventory_slot_ref.y + entry_step_y * y + entry_size)) {
+                    alert(`Slot: ${x + 1}:${y + 1} clicked. Type: ${block.type.name}`)
+                    return;
+                }
+            }
+        }
+        // let hotbar_offsetY = inventory_slot_ref.y + inventory_dialog_size.y * (41 * 3 + 9.5)  / size_mesure.y
+        // for (let slot = 0; slot < 9; slot++) {
+        //     let block = this.hotbar[slot]
+        //     draw_image(block.type, inventory_slot_ref.x + entry_step_x * slot, hotbar_offsetY, entry_size, entry_size)
+        //     if (block.amount < 1)
+        //         continue;
+        //     ctx.fillStyle = '#fff'
+        //     ctx.fillText(block.amount, inventory_slot_ref.x + entry_step_x * slot + entry_step_x/2, hotbar_offsetY + entry_step_y / 9 * 8, 34, 34)
+        // }
     }
 
     click(click) {

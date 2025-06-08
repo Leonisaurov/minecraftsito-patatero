@@ -1,6 +1,9 @@
 import { loadImage } from "./image.js";
 
-const dry = path => loadImage(`/assets/images/${path}.png`)
+const dry = path => {
+    name: path,
+    img: loadImage(`/assets/images/${path}.png`),
+}
 
 /**
     * @enum
