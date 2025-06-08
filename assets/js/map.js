@@ -5,8 +5,8 @@ const cord_pattern = /^(-?\d+):(-?\d+)$/
 
 export class Cord {
     constructor(x, y) {
-        this.x = parseInt(x)
-        this.y = parseInt(y)
+        this.x = (x == null?null:parseInt(x))
+        this.y = (y == null?null:parseInt(y))
     }
 
     get 0() {

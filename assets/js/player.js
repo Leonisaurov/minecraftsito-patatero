@@ -14,7 +14,7 @@ export class Player {
         this.x = 2
         this.y = 2
 
-        this.inventory = new Inventory(9, camera, this)
+        this.inventory = new Inventory(camera, this)
         this.camera.ui.inventory = this.inventory
         this.hand = this.inventory.hotbar[0]
         this.hand.type = blocks.ladder
@@ -195,8 +195,7 @@ export class Player {
                     }
                 } else {
                     if (this.hand.type == blocks.air) {
-                        this.hand.type = this.map.get(pos)
-                        this.hand.amount++
+                        this.inventory.give(this.map.get(pos))
                     } else if (this.map.get(pos) == this.hand.type) {
                         this.hand.amount++
                     } else {
@@ -213,6 +212,9 @@ export class Player {
                     this.one_move = true
                 } else
                     this.fall()
+            case ACTIONS.OPEN_INVENTORY:
+                this.inventory.is_inventory_visible = !this.inventory.is_inventory_visible
+                break;
         }
     }
 }

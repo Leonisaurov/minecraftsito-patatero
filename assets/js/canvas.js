@@ -44,7 +44,7 @@ export async function setUpload(upload) {
 }
 
 export function draw_image(img, x, y, h, w) {
-    ctx.drawImage(img, x, y, h, w)
+    ctx.drawImage(img.img, x, y, h, w)
 }
 
 export const window_size = new Cord(

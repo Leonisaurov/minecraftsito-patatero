@@ -3,6 +3,7 @@ import blocks from "./blocks.js"
 import { canvas, ctx, draw_image, notify_click, notify_resize, window_size } from "./canvas.js"
 import { ACTIONS } from "./controls.js"
 import { Cord } from "./map.js"
+import { Player } from "./player.js"
 import { UI } from "./ui.js"
 
 export class Camera {
@@ -14,6 +15,7 @@ export class Camera {
         this.position = new Cord(0, 0)
         this.camera_offset = Math.ceil(tiles / 2)
 
+        /** @type {Player} */
         this.player = null
 
         this.ui = new UI()
@@ -28,6 +30,18 @@ export class Camera {
             new Cord(this.tile_size, this.tile_size * (34 / 112)),
             () => {
                 this.showUI = !this.showUI
+            }
+        )
+
+        this.ui.addButton(
+            {
+                image: blocks.inventoryBtn,
+                always: true,
+            },
+            new Cord(canvas.offsetWidth - this.tile_size - 15, 15),
+            new Cord(this.tile_size, this.tile_size * (34 / 112)),
+            () => {
+                this.player.move(ACTIONS.OPEN_INVENTORY)
             }
         )
 
@@ -116,7 +130,7 @@ export class Camera {
             }
         }
 
-        this.player.draw()
+        this.player?.draw()
 
         ctx.restore()
 

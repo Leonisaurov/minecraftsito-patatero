@@ -1,9 +1,9 @@
 import { loadImage } from "./image.js";
 
-const dry = path => {
+const dry = path => ({
     name: path,
     img: loadImage(`/assets/images/${path}.png`),
-}
+})
 
 /**
     * @enum
@@ -34,6 +34,7 @@ const blocks = {
     aButton: dry('action-btn'),
     guiButton: dry('gui-btn'),
     inventory: dry('inventory'),
+    inventoryBtn: dry('inventoryBtn'),
 }
 
 export default blocks;
