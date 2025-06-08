@@ -1,6 +1,5 @@
 'use strict';
-function Alea() {
-
+const alea = function () {
   // From http://baagoe.com/en/RandomMusings/javascript/
 
   // importState to sync generator states
@@ -98,6 +97,6 @@ function Alea() {
     mash.version = 'Mash 0.9';
     return mash;
   }
-}
+}()
 
-export default Alea
+export default alea

@@ -137,6 +137,16 @@ export class Camera {
         ctx.strokeStyle = '#0000ff'
         ctx.strokeRect(this.offsetX, this.offsetY, this.camera_size, this.camera_size)
 
+        const player_abs_pos = this.player.get_abs_pos()
+
+        const font_size = this.camera_size * 16 / 500
+
+        ctx.font = font_size + 'px sans-serif'
+        ctx.fillStyle = '#333333bb'
+        ctx.fillRect(this.offsetX + this.camera_size - this.tile_size / 12 * 11, this.offsetY + this.camera_size - this.tile_size / 24 * 21, this.tile_size / 6 * 5, this.tile_size / 3)
+        ctx.fillStyle = '#eee'
+        ctx.fillText(`x: ${player_abs_pos.x}, y: ${player_abs_pos.y}`, this.offsetX + this.camera_size - this.tile_size / 6 * 5, this.offsetY + this.camera_size - this.tile_size / 6 * 5 + font_size, this.tile_size / 3 * 2, this.tile_size / 3)
+
         this.ui.draw(this.showUI, this)
     }
 

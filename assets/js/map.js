@@ -48,7 +48,7 @@ export class Cord {
 
 import { createNoise2D } from './simplex-noise.js';
 import alea from './alea.js'
-const prng = new alea('sample-world')()
+const prng = alea('sample-world')
 const noise2D = createNoise2D(prng);
 
 export class Map {
