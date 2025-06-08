@@ -212,6 +212,7 @@ export class Player {
                     this.one_move = true
                 } else
                     this.fall()
+                break;
             case ACTIONS.OPEN_INVENTORY:
                 this.inventory.is_inventory_visible = !this.inventory.is_inventory_visible
                 break;
