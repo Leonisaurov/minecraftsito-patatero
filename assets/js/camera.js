@@ -1,5 +1,5 @@
 "use strict"
-import blocks from "./blocks.js"
+import { UI_GRAPHICS } from "./graphics.js"
 import { canvas, ctx, draw_image, notify_click, notify_resize, window_size } from "./canvas.js"
 import { ACTIONS } from "./controls.js"
 import { Cord } from "./map.js"
@@ -23,7 +23,7 @@ export class Camera {
 
         this.ui.addButton(
             {
-                image: blocks.guiButton,
+                image: UI_GRAPHICS.guiButton,
                 always: true,
             },
             new Cord(15, 15),
@@ -35,7 +35,7 @@ export class Camera {
 
         this.ui.addButton(
             {
-                image: blocks.inventoryBtn,
+                image: UI_GRAPHICS.inventoryBtn,
                 always: true,
             },
             new Cord(canvas.offsetWidth - this.tile_size - 15, 15),
@@ -47,7 +47,7 @@ export class Camera {
 
         this.ui.addButton(
             {
-                image: blocks.button,
+                image: UI_GRAPHICS.button,
                 rotate: 90,
             },
             new Cord(this.tile_size + 30, window_size.y - this.tile_size * 3),
@@ -59,7 +59,7 @@ export class Camera {
 
         this.ui.addButton(
             {
-                image: blocks.button,
+                image: UI_GRAPHICS.button,
                 rotate: 0,
             },
             new Cord(15, window_size.y - this.tile_size * 2),
@@ -71,7 +71,7 @@ export class Camera {
 
         this.ui.addButton(
             {
-                image: blocks.aButton,
+                image: UI_GRAPHICS.aButton,
             },
             new Cord(this.tile_size + 25, window_size.y - this.tile_size * 2),
             new Cord(this.tile_size, this.tile_size),
@@ -82,7 +82,7 @@ export class Camera {
 
         this.ui.addButton(
             {
-                image: blocks.button,
+                image: UI_GRAPHICS.button,
                 rotate: 180,
             },
             new Cord(this.tile_size * 2 + 45, window_size.y - this.tile_size * 2),
@@ -94,7 +94,7 @@ export class Camera {
 
         this.ui.addButton(
             {
-                image: blocks.button,
+                image: UI_GRAPHICS.button,
                 rotate: -90,
             },
             new Cord(this.tile_size + 30, window_size.y - this.tile_size),

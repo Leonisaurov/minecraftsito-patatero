@@ -1,4 +1,4 @@
-import blocks from "./blocks.js"
+import { BLOCKS, UI_GRAPHICS } from "./graphics.js"
 import { ctx, draw_image, notify_resize } from "./canvas.js";
 import { Camera } from './camera.js'
 import { Player } from "./player.js";
@@ -6,7 +6,7 @@ import { Cord } from "./map.js";
 
 /**
     * @typedef {Object} InventoryEntry
-    * @property {blocks} type
+    * @property {BLOCKS} type
     * @property {number} amount
     */
 
@@ -30,7 +30,7 @@ export class Inventory {
             this.inventory.push([])
             for (let x = 0; x < 9; x++) {
                 this.inventory[y].push({
-                    type: blocks.air,
+                    type: BLOCKS.air,
                     amount: 0
                 })
             }
@@ -54,7 +54,7 @@ export class Inventory {
             ctx.strokeStyle = '#000'
             ctx.strokeRect(this.slotX - this.slotSize * i, this.slotY, this.slotSize, this.slotSize)
 
-            if (block.type == blocks.air)
+            if (block.type == BLOCKS.air)
                 continue;
             ctx.fillStyle = '#000'
             ctx.fillText(block.amount, this.slotX - this.slotSize * i + this.slotSize - 15, this.slotY + this.slotSize - 2, this.slotSize, this.slotSize)
@@ -72,7 +72,7 @@ export class Inventory {
         const inventory_dialog_pos = new Cord(this.camera.offsetX + this.camera.tile_size / 2, this.camera.offsetY + this.camera.tile_size / 2)
         const inventory_dialog_size = new Cord(this.camera.camera_size - this.camera.tile_size, (this.camera.camera_size - this.camera.tile_size) * (466 / 1164))
 
-        draw_image(blocks.inventory, inventory_dialog_pos.x, inventory_dialog_pos.y, inventory_dialog_size.x, inventory_dialog_size.y)
+        draw_image(UI_GRAPHICS.inventory, inventory_dialog_pos.x, inventory_dialog_pos.y, inventory_dialog_size.x, inventory_dialog_size.y)
 
         ctx.fillStyle = '#000'
 
@@ -156,7 +156,7 @@ export class Inventory {
                 return
             }
             slot1_block.amount = 0
-            slot1_block.type = blocks.air
+            slot1_block.type = BLOCKS.air
             return
         }
 
@@ -237,7 +237,7 @@ export class Inventory {
     }
 
     /**
-        * @param {blocks} block 
+        * @param {BLOCKS. block 
         */
     give(block) {
         for (let slot of this.hotbar) {
@@ -249,7 +249,7 @@ export class Inventory {
         }
 
         for (let slot of this.hotbar) {
-            if (slot.type == blocks.air) {
+            if (slot.type == BLOCKS.air) {
                 slot.type = block
                 slot.amount = 1
                 return;
@@ -269,7 +269,7 @@ export class Inventory {
         for (let y = 0; y < 3; y++) {
             for (let x = 0; x < 9; x++) {
                 const slot = this.inventory[y][x]
-                if (slot.type == blocks.air) {
+                if (slot.type == BLOCKS.air) {
                     slot.type = block
                     slot.amount = 1
                     return

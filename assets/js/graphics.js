@@ -8,7 +8,7 @@ const dry = path => ({
 /**
     * @enum
     */
-const blocks = {
+export const BLOCKS = {
     grass: dry('pasto'),
     empanadillas: dry('Empanadillas'),
     air: dry('air'),
@@ -18,7 +18,6 @@ const blocks = {
     hojas: dry('hojas'),
     ladder: dry('ladder'),
     pasto: dry('pasto'),
-    steve: dry('steve'),
     tienda: dry('tierra'),
     tierra: dry('tierra'),
     'tnt-1': dry('tnt-1'),
@@ -30,11 +29,16 @@ const blocks = {
     'trigo-4': dry('trigo-4'),
     trigo: dry('trigo'),
     tronco: dry('tronco'),
+}
+
+/**
+    * @enum
+    */
+export const UI_GRAPHICS = {
+    steve: dry('steve'),
     button: dry('btn'),
     aButton: dry('action-btn'),
     guiButton: dry('gui-btn'),
     inventory: dry('inventory'),
     inventoryBtn: dry('inventoryBtn'),
 }
-
-export default blocks;

@@ -1,5 +1,4 @@
 "use strict"
-import blocks from "./blocks.js"
 import { ctx, draw_image } from "./canvas.js"
 
 export class UI {

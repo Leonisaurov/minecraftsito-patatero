@@ -1,4 +1,4 @@
-import blocks from "./blocks.js";
+import { BLOCKS, UI_GRAPHICS } from "./graphics.js"
 import { ctx, draw_image } from "./canvas.js";
 import { ACTIONS } from "./controls.js";
 import { Inventory } from "./inventory.js";
@@ -17,7 +17,7 @@ export class Player {
         this.inventory = new Inventory(camera, this)
         this.camera.ui.inventory = this.inventory
         this.hand = this.inventory.hotbar[0]
-        this.hand.type = blocks.ladder
+        this.hand.type = BLOCKS.ladder
         this.hand.amount = 2
 
         this.look_left = false
@@ -29,7 +29,7 @@ export class Player {
         this.gravity = 500
 
 
-        while (map.get(this.camera.position) != blocks.air)
+        while (map.get(this.camera.position) != BLOCKS.air)
             this.camera.position.y++
     }
 
@@ -41,7 +41,10 @@ export class Player {
             ctx.translate(this.x * this.camera.tile_size, this.y * this.camera.tile_size)
         }
 
-        draw_image(blocks.steve, 0, 0, this.camera.tile_size, this.camera.tile_size);
+        draw_image(UI_GRAPHICS.steve, 0, 0, this.camera.tile_size, this.camera.tile_size);
+        ctx.fillStyle = '#333333bb'
+        ctx.fillRect(this.camera.tile_size / 8, this.camera.tile_size / 16 * 10, this.camera.tile_size / 8, this.camera.tile_size / 8);
+        draw_image(this.hand.type, this.camera.tile_size / 8, this.camera.tile_size / 16 * 10, this.camera.tile_size / 8, this.camera.tile_size / 8);
     }
 
     get_abs_pos() {
@@ -57,7 +60,7 @@ export class Player {
         pos.y--
 
         let ground = this.map.get(pos)
-        if (ground == blocks.air) {
+        if (ground == BLOCKS.air) {
             return false
         }
         return true
@@ -88,7 +91,7 @@ export class Player {
 
     collide(pos) {
         let block = this.map.get(pos)
-        let condicion = block != blocks.air
+        let condicion = block != BLOCKS.air
         return condicion
     }
 
@@ -187,21 +190,21 @@ export class Player {
                 pos = this.camera.position.copy()
                 pos.x += this.selected_block.x - 2
                 pos.y += this.selected_block.y - 3
-                if (this.map.get(pos) == blocks.air && this.hand.type != blocks.air) {
+                if (this.map.get(pos) == BLOCKS.air && this.hand.type != BLOCKS.air) {
                     this.map.set_map(pos, this.hand.type)
                     this.hand.amount--
                     if (this.hand.amount <= 0) {
-                        this.hand.type = blocks.air
+                        this.hand.type = BLOCKS.air
                     }
                 } else {
-                    if (this.hand.type == blocks.air) {
+                    if (this.hand.type == BLOCKS.air) {
                         this.inventory.give(this.map.get(pos))
                     } else if (this.map.get(pos) == this.hand.type) {
                         this.hand.amount++
                     } else {
                         this.inventory.give(this.map.get(pos))
                     }
-                    this.map.set_map(pos, blocks.air)
+                    this.map.set_map(pos, BLOCKS.air)
                 }
                 if (this.check_ground()) {
                     if (this.gravity_timer == null)
