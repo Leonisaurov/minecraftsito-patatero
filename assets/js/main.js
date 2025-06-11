@@ -8,6 +8,7 @@ import { ALIGN } from './ui/View.js'
 import ImageView from './ui/ImageView.js'
 import { ORIENTATION } from './ui/View.js'
 import Button from './ui/Button.js'
+import { Color } from './ui/Color.js'
 
 loadFont('Caskaydia')
 
@@ -97,7 +98,7 @@ const init = () => {
                 world_label.size.y,
             ),
             align: [ALIGN.CENTER_VERTICAL, ALIGN.CENTER_HORIZONTAL],
-            bgcolor: '#bbb',
+            bgcolor: new Color(255),
             bgcolor_onclick: '#999',
             onclick: (btn) => {
                 btn.father.remove()
