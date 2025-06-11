@@ -24,6 +24,13 @@ export class Cord {
     add(cord) {
         this.x += cord.x;
         this.y += cord.y;
+
+        return this
+    }
+
+    toAdd(cord) {
+        const new_cord = this.copy()
+        return new_cord.add(cord)
     }
 
     sub(cord) {
