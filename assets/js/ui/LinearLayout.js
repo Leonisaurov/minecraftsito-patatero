@@ -7,16 +7,13 @@ import { ALIGN, View } from "./View.js"
 
 class LinearLayout extends View {
     constructor({
-        size, position, bgcolor, border,
-        views = [], gap = 0, align, orientation = ORIENTATION.VERTICAL
+        size, position, bgcolor, align, border,
+        views = [], gap = 0, orientation = ORIENTATION.VERTICAL
     }) {
-        super({ size, position, bgcolor, border })
-
+        super({ size, position, bgcolor, align, border })
+        /** @type {Array<View>} */
         this.views = views
         this.gap = gap
-        this.align = (
-            Array.isArray(align)?align:[align]
-        )
 
         this.orientation = orientation
     }
@@ -31,13 +28,13 @@ class LinearLayout extends View {
         }, new Cord(0, 0))
 
         const offset = new Cord(0, 0)
-        // for (let align of this.align) {
-        //     switch (align) {
-        //         case ALIGN.CENTER_VERTICAL:
-        //             offset.y = this.size.y / 2 - use_size.y / 2
-        //             break;
-        //     }
-        // }
+        for (let align of this.align) {
+            switch (align) {
+                case ALIGN.CENTER_VERTICAL:
+                    offset.y = this.size.y / 2 - use_size.y / 2
+                    break;
+            }
+        }
         this.views.reduce((offset, view) => {
             for (let align of this.align) {
                 switch (align) {
@@ -83,6 +80,26 @@ class LinearLayout extends View {
     resize(father) {
         super.resize(father)
         this.views.forEach(view => view.resize(this))
+    }
+
+    /**
+        * @param {Cord} click 
+        */
+    click(click) {
+        const clicked = super.click(click)
+        if (!clicked)
+            return false
+
+        const relative_click = click.copy()
+
+        relative_click.x -= this.position.x
+        relative_click.y -= this.position.y
+
+        this.views.some(view => {
+            return view.click(relative_click)
+        })
+
+        return true
     }
 
     /**

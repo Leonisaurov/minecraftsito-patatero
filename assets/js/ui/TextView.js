@@ -2,7 +2,7 @@
 
 import { ctx } from "../canvas.js"
 import { Cord } from "../map.js"
-import { ALIGN, View } from "./View.js"
+import { ALIGN, Cord4, View } from "./View.js"
 
 class TextView extends View {
     static TextViewProperties = class {
@@ -28,19 +28,15 @@ class TextView extends View {
     }
 
     constructor({
-        size, position, bgcolor, border,
-        text = "TextView", textProperties, align = []
+        size, position, bgcolor, align = [], padding = 0, border,
+        text = "TextView", textProperties
     }) {
-        super({ size, position, bgcolor, border })
+        super({ size, position, bgcolor, align, padding, border, })
         this.text = text
         this.text_position = new Cord(0, 0)
 
         this.textProperties = textProperties || new TextView.TextViewProperties({})
         this.textProperties.refresh(text)
-
-        this.align = (
-            Array.isArray(align)?align:[align]
-        )
     }
 
     resize(father) {
@@ -48,10 +44,10 @@ class TextView extends View {
         for (let align of this.align) {
             switch (align) {
                 case ALIGN.CENTER_HORIZONTAL:
-                    this.text_position.x = this.size.x / 2 - this.textProperties.size.x / 2
+                    this.text_position.x = this.size.x / 2 - this.textProperties.size.x / 2 - this.padding.x - this.padding.w
                     break;
                 case ALIGN.CENTER_VERTICAL:
-                    this.text_position.y = this.size.y / 2 - this.textProperties.size.y / 2
+                    this.text_position.y = this.size.y / 2 - this.textProperties.size.y / 2 - this.padding.y
                     break;
             }
         }
@@ -62,7 +58,7 @@ class TextView extends View {
 
         ctx.fillStyle = this.textProperties.color
         ctx.font = this.textProperties.toString()
-        ctx.fillText(this.text, this.position.x + this.text_position.x, this.position.y + this.text_position.y + this.textProperties.size.y, this.size.x, this.size.y)
+        ctx.fillText(this.text, this.position.x + this.text_position.x + this.padding.x, this.position.y + this.text_position.y + this.textProperties.size.y + this.padding.y, this.size.x - this.padding.h * 2, this.size.y - this.padding.w * 2)
 
         return move
     }
