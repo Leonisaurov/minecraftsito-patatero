@@ -1,6 +1,6 @@
 "use strict"
 
-import { canvas } from "./canvas.js"
+import { canvas, ctx } from "./canvas.js"
 import { Cord } from "./map.js"
 
 /**
@@ -8,20 +8,39 @@ import { Cord } from "./map.js"
     */
 export const ALIGN = {
     CENTER_HORIZONTAL: 'CENTER_HORIZONTAL',
+    CENTER_VERTICAL: 'CENTER_VERTICAL',
 }
 
+const DEFAULT_VIEW_BGCOLOR = '#000'
+
+/**
+    * @typedef {Object} Border
+    * @property {number} width
+    * @property {string} color
+    */
+
 export class View {
-    constructor(size, position, align) {
-        /** @type {Cord} */
+    /**
+        * @param {Object} param0 
+        * @param {Cord} param0.size 
+        * @param {Cord} param0.position 
+        * @param {ALIGN} param0.align 
+        * @param {string} param0.bgcolor 
+        * @param {Border} param0.border 
+        */
+    constructor({ size, position, align, bgcolor, border }) {
         this.size = size
 
-        /** @type {Cord} */
         this.relative_position = position 
         this.position = new Cord(0, 0)
 
-        /** @type {ALIGN} */
-        this.align = align
+        this.align = (
+            Array.isArray(align)? align: [align]
+        )
 
+        this.bgcolor = bgcolor || DEFAULT_VIEW_BGCOLOR
+
+        this.border = border
     }
 
     resize(father) {
@@ -30,15 +49,92 @@ export class View {
         if (this.align == null)
             return
 
-        switch (this.align) {
-            case ALIGN.CENTER_HORIZONTAL:
-                this.position.x = father.size.x / 2 - this.size.x / 2
-                break
+        for (let align of this.align) {
+            switch (align) {
+                case ALIGN.CENTER_HORIZONTAL:
+                    this.position.x = father.size.x / 2 - this.size.x / 2
+                    break
+                case ALIGN.CENTER_VERTICAL:
+                    this.position.y = father.size.y / 2 - this.size.y / 2
+                    break;
+            }
         }
     }
 
     draw() {
+        ctx.fillStyle = this.bgcolor
+        ctx.fillRect(this.position.x, this.position.y, this.size.x, this.size.y)
 
+        if (this.border) {
+            ctx.strokeStyle = this.border.color
+            ctx.lineWidth = this.border.width
+            ctx.strokeRect(this.position.x, this.position.y, this.size.x, this.size.y)
+        }
     }
 }
 
+export class LinearView extends View {
+    constructor({ size, position, align, bgcolor, border, views = [] }) {
+        super({ size, position, align, bgcolor, border })
+        this.views = views
+    }
+
+    draw() {
+        super.draw()
+
+        ctx.translate(this.position.x, this.position.y)
+        this.views.forEach(view => view.draw())
+        ctx.translate(-this.position.x, -this.position.y)
+    }
+
+    resize(father) {
+        super.resize(father)
+        this.views.forEach(view => view.resize(this))
+    }
+
+    /**
+        * @param {View} view 
+        */
+    addView(view) {
+        this.views.push(view)
+        view.resize(this)
+    }
+}
+
+export class TextView extends View {
+    static TextViewProperties = class {
+        constructor({
+            font_size = 10, color = '#000', font = 'Caskaydia',
+            text,
+        }) {
+            this.font_size = font_size
+            this.color = color
+            this.font = font
+
+            ctx.font = this.toString()
+            const mesure = ctx.measureText(text)
+
+            this.size = new Cord(mesure.width, mesure.emHeightAscent)
+        }
+
+        toString() {
+            return `${this.font_size}px ${this.font}`
+        }
+    }
+
+    constructor({
+        size, position, align, bgcolor, border,
+        text = "TextView", textProperties,
+    }) {
+        super({ size, position, align, bgcolor, border })
+        this.text = text
+        this.textProperties = textProperties || new TextView.TextViewProperties({ text })
+    }
+
+    draw() {
+        super.draw()
+
+        ctx.fillStyle = this.textProperties.color
+        ctx.fillText(this.text, this.position.x, this.position.y , this.size.x, this.size.y)
+    }
+}

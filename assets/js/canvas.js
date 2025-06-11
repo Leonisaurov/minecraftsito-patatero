@@ -14,6 +14,7 @@ export const notify_click = obj => {
 }
 
 export let canvas = document.querySelector('canvas')
+canvas.size = new Cord(null, null)
 canvas.addEventListener('click', ev => {
     const x = ev.offsetX;
     const y = ev.offsetY;
@@ -24,6 +25,9 @@ canvas.addEventListener('click', ev => {
 const resizeCanvas = () => {
     canvas.width = window.innerWidth
     canvas.height = window.innerHeight
+
+    canvas.size.x = canvas.width
+    canvas.size.y = canvas.height
 
     resize_hooks.forEach(obj => obj.resize())
 }
