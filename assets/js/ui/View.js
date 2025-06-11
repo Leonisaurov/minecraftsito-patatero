@@ -11,6 +11,14 @@ export const ALIGN = {
     CENTER_VERTICAL: 'CENTER_VERTICAL',
 }
 
+/**
+    * @enum
+    */
+export const ORIENTATION = {
+    VERTICAL: 'VERTICAL',
+    HORIZONTAL: 'HORIZONTAL',
+}
+
 const DEFAULT_VIEW_BGCOLOR = ''
 
 /**

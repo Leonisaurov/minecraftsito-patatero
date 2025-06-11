@@ -5,6 +5,8 @@ import { loadFont } from './fonts.js'
 import LinearLayout from './ui/LinearLayout.js'
 import TextView from './ui/TextView.js'
 import { ALIGN } from './ui/View.js'
+import ImageView from './ui/ImageView.js'
+import { ORIENTATION } from './ui/View.js'
 
 await loadFont('Caskaydia')
 
@@ -46,30 +48,38 @@ const init = () => {
             color: '#000'
         },
     })
+    menu.addView(header)
 
     const world_label = new LinearLayout({
         bgcolor: '#aaa',
         position: new Cord(0, 0),
+        orientation: ORIENTATION.HORIZONTAL,
         size: new Cord(
             menu.size.x - 20,
             menu.size.y / 10,
         ),
    })
 
-    const label = new TextView({
-        text: 'Hola',
-        align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
-        bgcolor: '#aaa',
-        position: new Cord(0, 0),
+    const thumbnail = new ImageView({
         size: new Cord(
-            menu.size.x - 20,
-            menu.size.y / 10,
+            world_label.size.y,
+            world_label.size.y,
         ),
     })
+    world_label.addView(thumbnail)
 
-    menu.addView(header)
+    const name = new TextView({
+        text: 'Mi mundito xd',
+        align: ALIGN.CENTER_VERTICAL,
+        position: new Cord(0, 0),
+        size: new Cord(
+            world_label.size.x - world_label.size.y,
+            world_label.size.y,
+        ),
+    })
+    world_label.addView(name)
+
     menu.addView(world_label)
-    menu.addView(label)
 }
 
 setInit(init)

@@ -2,12 +2,13 @@
 
 import { ctx } from "../canvas.js"
 import { Cord } from "../map.js"
+import { ORIENTATION } from "./View.js"
 import { ALIGN, View } from "./View.js"
 
 class LinearLayout extends View {
     constructor({
         size, position, bgcolor, border,
-        views = [], gap = 0, align
+        views = [], gap = 0, align, orientation = ORIENTATION.VERTICAL
     }) {
         super({ size, position, bgcolor, border })
 
@@ -16,6 +17,8 @@ class LinearLayout extends View {
         this.align = (
             Array.isArray(align)?align:[align]
         )
+
+        this.orientation = orientation
     }
 
     draw() {
@@ -28,13 +31,13 @@ class LinearLayout extends View {
         }, new Cord(0, 0))
 
         const offset = new Cord(0, 0)
-        for (let align of this.align) {
-            switch (align) {
-                case ALIGN.CENTER_VERTICAL:
-                    offset.y = this.size.y / 2 - use_size.y / 2
-                    break;
-            }
-        }
+        // for (let align of this.align) {
+        //     switch (align) {
+        //         case ALIGN.CENTER_VERTICAL:
+        //             offset.y = this.size.y / 2 - use_size.y / 2
+        //             break;
+        //     }
+        // }
         this.views.reduce((offset, view) => {
             for (let align of this.align) {
                 switch (align) {
@@ -45,18 +48,30 @@ class LinearLayout extends View {
             }
 
             ctx.translate(offset.x, offset.y)
-            if (offset.y != 0)
-                ctx.translate(0, this.gap)
+            if (offset.y != 0) {
+                if (this.orientation == ORIENTATION.VERTICAL)
+                    ctx.translate(0, this.gap)
+                else
+                    ctx.translate(this.gap, 0)
+            }
 
             const move = view.draw()
 
             if (offset.y != 0) {
-                ctx.translate(0, -this.gap)
-                move.y += this.gap
+                if (this.orientation == ORIENTATION.VERTICAL) {
+                    ctx.translate(0, -this.gap)
+                    move.y += this.gap
+                } else {
+                    ctx.translate(-this.gap, 0)
+                    move.x += this.gap
+                }
             }
             ctx.translate(-offset.x, -offset.y)
 
-            offset.y += move.y
+            if (this.orientation == ORIENTATION.VERTICAL)
+                offset.y += move.y
+            else
+                offset.x += move.x
             return offset
         }, offset)
 
