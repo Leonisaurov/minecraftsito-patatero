@@ -1,4 +1,4 @@
-import { canvas, notify_click, notify_resize, setInit, setUpdate } from './canvas.js'
+import { canvas, ctx, notify_click, notify_resize, setInit, setUpdate } from './canvas.js'
 import { Cord } from './map.js'
 import { loadFont } from './fonts.js'
 
@@ -96,9 +96,12 @@ const init = () => {
                 world_label.size.y,
                 world_label.size.y,
             ),
-            align: ALIGN.CENTER_VERTICAL,
+            align: [ALIGN.CENTER_VERTICAL, ALIGN.CENTER_HORIZONTAL],
             bgcolor: '#bbb',
             bgcolor_onclick: '#999',
+            onclick: (btn) => {
+                btn.father.remove()
+            },
         })
         world_label.addView(remove_btn)
     }
@@ -112,6 +115,7 @@ const draw = () => {
 
 const update = (delta) => {
     body.update(delta)
+
     draw()
 }
 

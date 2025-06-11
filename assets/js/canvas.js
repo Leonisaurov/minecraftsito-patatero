@@ -52,7 +52,7 @@ export async function setUpdate(update) {
         if (!lastTime)
             lastTime = time
 
-        update((lastTime - time) / 1000)
+        update((time - lastTime) / 1000)
 
         lastTime = time
         requestAnimationFrame(wrapper)

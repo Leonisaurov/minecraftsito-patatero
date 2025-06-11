@@ -19,7 +19,7 @@ class TextView extends View {
             const mesure = ctx.measureText(text)
 
             this.size.x = mesure.width
-            this.size.y = mesure.emHeightAscent
+            this.size.y = mesure.actualBoundingBoxAscent
         }
 
         toString() {

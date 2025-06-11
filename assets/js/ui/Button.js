@@ -6,6 +6,19 @@ import TextView from "./TextView.js"
 import { ALIGN, View } from "./View.js"
 
 class Button extends TextView {
+    /**
+        * @param {Object} param0 
+        * @param {*} param0.size 
+        * @param {*} param0.position 
+        * @param {*} param0.bgcolor 
+        * @param {any[]} [param0.align=[]] 
+        * @param {number} [param0.padding=0] 
+        * @param {*} param0.border 
+        * @param {string} [param0.text='TextView'] 
+        * @param {*} param0.textProperties 
+        * @param {string} [param0.bgcolor_onclick='#eee'] 
+        * @param {(View) => void} param0.onclick
+        */
     constructor({
         size, position, bgcolor, align = [], padding = 0, border,
         text = 'TextView', textProperties,
@@ -28,6 +41,9 @@ class Button extends TextView {
         if (!clicked)
             return false
 
+        this.bgcolor_time = 1
+        if (this.onclick)
+            this.onclick(this)
         if (this.bgcolor_changed)
             return true
 
@@ -35,7 +51,6 @@ class Button extends TextView {
         this.bgcolor = this.bgcolor_onclick
         this.bgcolor_onclick = temp
 
-        this.bgcolor_time = 1
         this.bgcolor_changed = true
         return true
     }

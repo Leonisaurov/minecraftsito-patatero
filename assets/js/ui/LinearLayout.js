@@ -180,6 +180,8 @@ class LinearLayout extends View {
         */
     addView(view) {
         this.views.push(view)
+
+        view.father = this
         view.resize(this)
     }
 
