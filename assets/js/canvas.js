@@ -1,4 +1,5 @@
 "use strict"
+import { AreFontsLoaded } from "./fonts.js"
 import { AreImagesLoaded } from "./image.js"
 import { Cord } from "./map.js"
 
@@ -37,13 +38,22 @@ window.addEventListener('resize', resizeCanvas)
 
 export let ctx = canvas.getContext('2d')
 
-export async function setUpload(upload) {
+let init_fn = null
+export function setInit(init) {
+    init_fn = init
+}
+
+export async function setUpdate(update) {
     await AreImagesLoaded()
+    await AreFontsLoaded()
+
     const wrapper = () => {
-        upload()
+        update()
         requestAnimationFrame(wrapper)
     }
 
+    if (init_fn)
+        init_fn()
     wrapper()
 }
 

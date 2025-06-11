@@ -29,15 +29,10 @@ export class View {
         * @param {string} param0.bgcolor 
         * @param {Border} param0.border 
         */
-    constructor({ size, position, align, bgcolor, border }) {
+    constructor({ size, position = new Cord(0, 0), bgcolor, border }) {
         this.size = size
 
-        this.relative_position = position 
-        this.position = new Cord(0, 0)
-
-        this.align = (
-            Array.isArray(align)? align: [align]
-        )
+        this.position = position 
 
         this.bgcolor = bgcolor || DEFAULT_VIEW_BGCOLOR
 
@@ -47,19 +42,6 @@ export class View {
     resize(father) {
         if (father == null)
             father = canvas
-        if (this.align == null)
-            return
-
-        for (let align of this.align) {
-            switch (align) {
-                case ALIGN.CENTER_HORIZONTAL:
-                    this.position.x = father.size.x / 2 - this.size.x / 2
-                    break
-                case ALIGN.CENTER_VERTICAL:
-                    this.position.y = father.size.y / 2 - this.size.y / 2
-                    break;
-            }
-        }
     }
 
     draw() {
@@ -79,21 +61,64 @@ export class View {
 }
 
 export class LinearView extends View {
-    constructor({ size, position, align, bgcolor, border, views = [] }) {
-        super({ size, position, align, bgcolor, border })
+    constructor({
+        size, position, bgcolor, border,
+        views = [], gap = 0, align
+    }) {
+        super({ size, position, bgcolor, border })
+
         this.views = views
+        this.gap = gap
+        this.align = (
+            Array.isArray(align)?align:[align]
+        )
     }
 
     draw() {
-        super.draw()
+        const move = super.draw()
 
         ctx.translate(this.position.x, this.position.y)
-        this.views.reduce((offset, view) => {
-            ctx.translate()
-            view.draw()
-            return offset
+
+        const use_size = this.views.reduce((size, view) => {
+            return size.add(view.size)
         }, new Cord(0, 0))
+
+        const offset = new Cord(0, 0)
+        for (let align of this.align) {
+            switch (align) {
+                case ALIGN.CENTER_VERTICAL:
+                    offset.y = this.size.y / 2 - use_size.y / 2
+                    break;
+            }
+        }
+        this.views.reduce((offset, view) => {
+            for (let align of this.align) {
+                switch (align) {
+                    case ALIGN.CENTER_HORIZONTAL:
+                        offset.x = this.size.x / 2 - view.size.x / 2
+                        break;
+                }
+            }
+
+            ctx.translate(offset.x, offset.y)
+            if (offset.y != 0)
+                ctx.translate(0, this.gap)
+
+            const move = view.draw()
+
+            if (offset.y != 0) {
+                ctx.translate(0, -this.gap)
+                move.y += this.gap
+            }
+            ctx.translate(-offset.x, -offset.y)
+
+            offset.y += move.y
+            return offset
+        }, offset)
+
         ctx.translate(-this.position.x, -this.position.y)
+
+        return move
     }
 
     resize(father) {
@@ -112,22 +137,12 @@ export class LinearView extends View {
 
 export class TextView extends View {
     static TextViewProperties = class {
-        constructor({
-            font_size = 10, color = '#000', font = 'Caskaydia',
-            text = 'TextView', align,
-        }) {
+        constructor({ font_size = 10, color = '#000', font = 'Caskaydia', }) {
             this.font_size = font_size
             this.color = color
             this.font = font
 
-            this.position = new Cord(0, 0)
             this.size = new Cord(0, 0)
-
-            this.align = (
-                Array.isArray(align)?align:[align]
-            )
-
-            this.refresh(text)
         }
 
         refresh(text) {
@@ -138,48 +153,48 @@ export class TextView extends View {
             this.size.y = mesure.emHeightAscent
         }
 
-        /**
-            * @param {View} father 
-            */
-        resize(father) {
-            for (let align of this.align) {
-                switch(align) {
-                    case ALIGN.CENTER_VERTICAL:
-                        this.position.x = father.size.x / 2 - this.size.x / 2
-                        break;
-                    case ALIGN.CENTER_HORIZONTAL:
-                        this.position.y = father.size.y / 2 - this.size.y / 2
-                        break;
-                }
-            }
-        }
-
         toString() {
             return `${this.font_size}px ${this.font}`
         }
     }
 
     constructor({
-        size, position, align, bgcolor, border,
-        text = "TextView", textProperties,
+        size, position, bgcolor, border,
+        text = "TextView", textProperties, align = []
     }) {
-        super({ size, position, align, bgcolor, border })
+        super({ size, position, bgcolor, border })
         this.text = text
+        this.text_position = new Cord(0, 0)
 
         this.textProperties = textProperties || new TextView.TextViewProperties({})
         this.textProperties.refresh(text)
+
+        this.align = (
+            Array.isArray(align)?align:[align]
+        )
     }
 
     resize(father) {
         super.resize(father)
-        this.textProperties.resize(this)
+        for (let align of this.align) {
+            switch (align) {
+                case ALIGN.CENTER_HORIZONTAL:
+                    this.text_position.x = this.size.x / 2 - this.textProperties.size.x / 2
+                    break;
+                case ALIGN.CENTER_VERTICAL:
+                    this.text_position.y = this.size.y / 2 - this.textProperties.size.y / 2
+                    break;
+            }
+        }
     }
 
     draw() {
-        super.draw()
+        const move = super.draw()
 
         ctx.fillStyle = this.textProperties.color
         ctx.font = this.textProperties.toString()
-        ctx.fillText(this.text, this.position.x + this.textProperties.position.x, this.position.y + this.textProperties.size.y + this.textProperties.position.y, this.size.x, this.size.y)
+        ctx.fillText(this.text, this.position.x + this.text_position.x, this.position.y + this.text_position.y + this.textProperties.size.y, this.size.x, this.size.y)
+
+        return move
     }
 }
