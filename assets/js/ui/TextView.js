@@ -2,7 +2,7 @@
 
 import { ctx } from "../canvas.js"
 import { Cord } from "../map.js"
-import { ALIGN, Cord4, View } from "./View.js"
+import { ALIGN, View } from "./View.js"
 
 class TextView extends View {
     static TextViewProperties = class {
@@ -51,6 +51,10 @@ class TextView extends View {
                     break;
             }
         }
+    }
+
+    click(click) {
+        return super.click(click)
     }
 
     draw() {

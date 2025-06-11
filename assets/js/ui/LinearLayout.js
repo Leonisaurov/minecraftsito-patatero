@@ -74,6 +74,20 @@ class LinearLayout extends View {
 
         ctx.translate(-this.position.x, -this.position.y)
 
+        // if(this.last_click) {
+        //     ctx.beginPath()
+        //
+        //     ctx.arc(this.last_click.x, this.last_click.y, this.dot_radius, 0, Math.PI * 2, false)
+        //
+        //     ctx.fillStyle = this.bgcolor
+        //     ctx.fill()
+        //
+        //     ctx.strokeStyle = '#000'
+        //     ctx.stroke()
+        //
+        //     ctx.closePath()
+        // }
+
         return move
     }
 
@@ -92,12 +106,71 @@ class LinearLayout extends View {
 
         const relative_click = click.copy()
 
+        // ctx.translate(this.position.x, this.position.y)
         relative_click.x -= this.position.x
         relative_click.y -= this.position.y
 
+        const use_size = this.views.reduce((size, view) => {
+            return size.add(view.size)
+        }, new Cord(0, 0))
+
+        const offset = new Cord(0, 0)
+        for (let align of this.align) {
+            switch (align) {
+                case ALIGN.CENTER_VERTICAL:
+                    offset.y = this.size.y / 2 - use_size.y / 2
+                    break;
+            }
+        }
         this.views.some(view => {
-            return view.click(relative_click)
+            for (let align of this.align) {
+                switch (align) {
+                    case ALIGN.CENTER_HORIZONTAL:
+                        offset.x = this.size.x / 2 - view.size.x / 2
+                        break;
+                }
+            }
+
+            // ctx.translate(offset.x, offset.y)
+            relative_click.x -= offset.x
+            relative_click.y -= offset.y
+            if (offset.y != 0) {
+                if (this.orientation == ORIENTATION.VERTICAL)
+                    // ctx.translate(0, this.gap)
+                    relative_click.y -= this.gap
+                else
+                    // ctx.translate(this.gap, 0)
+                    relative_click.x -= this.gap
+            }
+
+            const clicked = view.click(relative_click)
+            const move = view.size.copy()
+
+            if (offset.y != 0) {
+                if (this.orientation == ORIENTATION.VERTICAL) {
+                    // ctx.translate(0, -this.gap)
+                    relative_click.y += this.gap
+                    move.y += this.gap
+                } else {
+                    // ctx.translate(-this.gap, 0)
+                    relative_click.x += this.gap
+                    move.x += this.gap
+                }
+            }
+            // ctx.translate(-offset.x, -offset.y)
+            relative_click.x += offset.x
+            relative_click.y += offset.y
+
+            if (this.orientation == ORIENTATION.VERTICAL)
+                offset.y += move.y
+            else
+                offset.x += move.x
+            return clicked
         })
+
+        // ctx.translate(-this.position.x, -this.position.y)
+        relative_click.x += this.position.x
+        relative_click.y += this.position.y
 
         return true
     }
@@ -108,6 +181,10 @@ class LinearLayout extends View {
     addView(view) {
         this.views.push(view)
         view.resize(this)
+    }
+
+    update(delta) {
+        this.views.forEach(view => view.update(delta))
     }
 }
 

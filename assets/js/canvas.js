@@ -47,8 +47,14 @@ export async function setUpdate(update) {
     await AreImagesLoaded()
     await AreFontsLoaded()
 
-    const wrapper = () => {
-        update()
+    let lastTime = null
+    const wrapper = (time) => {
+        if (!lastTime)
+            lastTime = time
+
+        update((lastTime - time) / 1000)
+
+        lastTime = time
         requestAnimationFrame(wrapper)
     }
 

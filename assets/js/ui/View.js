@@ -127,6 +127,10 @@ export class View {
         )
 
         this.border = border
+
+        /** @type {Cord} */
+        // this.last_click = null
+        // this.dot_radius = 10
     }
 
     resize(father) {
@@ -138,6 +142,7 @@ export class View {
         * @param {Cord} click 
         */
     click(click) {
+        // this.last_click = click.copy()
         if ((click.x >= this.position.x && click.x <= this.position.x + this.size.x) &&
             (click.y >= this.position.y && click.y <= this.position.y + this.size.y))
             return true
@@ -157,5 +162,8 @@ export class View {
         }
 
         return this.position.toAdd(this.size)
+    }
+
+    update(delta) {
     }
 }

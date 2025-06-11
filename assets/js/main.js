@@ -1,4 +1,4 @@
-import { canvas, ctx, notify_click, notify_resize, setInit, setUpdate } from './canvas.js'
+import { canvas, notify_click, notify_resize, setInit, setUpdate } from './canvas.js'
 import { Cord } from './map.js'
 import { loadFont } from './fonts.js'
 
@@ -7,6 +7,7 @@ import TextView from './ui/TextView.js'
 import { ALIGN } from './ui/View.js'
 import ImageView from './ui/ImageView.js'
 import { ORIENTATION } from './ui/View.js'
+import Button from './ui/Button.js'
 
 loadFont('Caskaydia')
 
@@ -18,7 +19,7 @@ const body = new LinearLayout({
 notify_resize(body)
 notify_click(body)
 
-const worlds = ["casa", "megamina"]
+const worlds = ["casa", "Mega Mina"]
 
 const init = () => {
     const camera_square_size = Math.min(canvas.offsetWidth, canvas.offsetHeight)
@@ -63,6 +64,7 @@ const init = () => {
                 menu.size.y / 10,
             ),
         })
+        menu.addView(world_label)
 
         const thumbnail = new ImageView({
             size: new Cord(
@@ -82,21 +84,35 @@ const init = () => {
             padding: 4,
             position: new Cord(0, 0),
             size: new Cord(
-                world_label.size.x - world_label.size.y,
+                world_label.size.x - world_label.size.y * 2,
                 world_label.size.y,
             ),
         })
         world_label.addView(name)
 
-        menu.addView(world_label)
-
+        const remove_btn = new Button({
+            text: "Remove",
+            size: new Cord(
+                world_label.size.y,
+                world_label.size.y,
+            ),
+            align: ALIGN.CENTER_VERTICAL,
+            bgcolor: '#bbb',
+            bgcolor_onclick: '#999',
+        })
+        world_label.addView(remove_btn)
     }
 }
 
 setInit(init)
 
-const update = () => {
+const draw = () => {
     body.draw()
 }
 
-setUpdate(update)
+const update = (delta) => {
+    body.update(delta)
+    draw()
+}
+
+await setUpdate(update)
