@@ -1,12 +1,14 @@
-import Cookies from './js-cookie.js'
 import { canvas, ctx, notify_resize, setInit, setUpdate } from './canvas.js'
 import { Cord } from './map.js'
 import { loadFont } from './fonts.js'
-import { ALIGN, LinearView, TextView } from './ui-elements.js'
+
+import LinearLayout from './ui/LinearLayout.js'
+import TextView from './ui/TextView.js'
+import { ALIGN } from './ui/View.js'
 
 await loadFont('Caskaydia')
 
-const body = new LinearView({
+const body = new LinearLayout({
     bgcolor: 'paleturquoise',
     size: new Cord(canvas.offsetWidth, canvas.offsetHeight),
     align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL]
@@ -15,7 +17,7 @@ notify_resize(body)
 
 const init = () => {
     const camera_square_size = Math.min(canvas.offsetWidth, canvas.offsetHeight)
-    const menu = new LinearView({
+    const menu = new LinearLayout({
         bgcolor: '#444444bb',
         size: new Cord(
             camera_square_size - 10,
@@ -45,7 +47,7 @@ const init = () => {
         },
     })
 
-    const world_label = new LinearView({
+    const world_label = new LinearLayout({
         bgcolor: '#aaa',
         position: new Cord(0, 0),
         size: new Cord(

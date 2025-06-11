@@ -1,0 +1,82 @@
+"use strict"
+
+import { ctx } from "../canvas.js"
+import { Cord } from "../map.js"
+import { ALIGN, View } from "./View.js"
+
+class LinearLayout extends View {
+    constructor({
+        size, position, bgcolor, border,
+        views = [], gap = 0, align
+    }) {
+        super({ size, position, bgcolor, border })
+
+        this.views = views
+        this.gap = gap
+        this.align = (
+            Array.isArray(align)?align:[align]
+        )
+    }
+
+    draw() {
+        const move = super.draw()
+
+        ctx.translate(this.position.x, this.position.y)
+
+        const use_size = this.views.reduce((size, view) => {
+            return size.add(view.size)
+        }, new Cord(0, 0))
+
+        const offset = new Cord(0, 0)
+        for (let align of this.align) {
+            switch (align) {
+                case ALIGN.CENTER_VERTICAL:
+                    offset.y = this.size.y / 2 - use_size.y / 2
+                    break;
+            }
+        }
+        this.views.reduce((offset, view) => {
+            for (let align of this.align) {
+                switch (align) {
+                    case ALIGN.CENTER_HORIZONTAL:
+                        offset.x = this.size.x / 2 - view.size.x / 2
+                        break;
+                }
+            }
+
+            ctx.translate(offset.x, offset.y)
+            if (offset.y != 0)
+                ctx.translate(0, this.gap)
+
+            const move = view.draw()
+
+            if (offset.y != 0) {
+                ctx.translate(0, -this.gap)
+                move.y += this.gap
+            }
+            ctx.translate(-offset.x, -offset.y)
+
+            offset.y += move.y
+            return offset
+        }, offset)
+
+        ctx.translate(-this.position.x, -this.position.y)
+
+        return move
+    }
+
+    resize(father) {
+        super.resize(father)
+        this.views.forEach(view => view.resize(this))
+    }
+
+    /**
+        * @param {View} view 
+        */
+    addView(view) {
+        this.views.push(view)
+        view.resize(this)
+    }
+}
+
+export default LinearLayout;
