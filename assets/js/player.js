@@ -17,8 +17,8 @@ export class Player {
         this.inventory = new Inventory(camera, this)
         this.camera.ui.inventory = this.inventory
         this.hand = this.inventory.hotbar[0]
-        this.hand.type = BLOCKS.ladder
-        this.hand.amount = 2
+        this.hand.type = BLOCKS.tronco
+        this.hand.amount = 10
 
         this.look_left = false
         this.selected_block = new Cord(this.x + 1, this.y + 1)

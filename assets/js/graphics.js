@@ -29,6 +29,15 @@ export const BLOCKS = {
     'trigo-4': dry('trigo-4'),
     trigo: dry('trigo'),
     tronco: dry('tronco'),
+    wood: dry('wood'),
+    'cat-flower': dry('cat-flower'),
+}
+
+/**
+    * @enum
+    */
+export const ITEMS = {
+    stick: dry('stick'),
 }
 
 /**
