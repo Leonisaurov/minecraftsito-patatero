@@ -1,4 +1,6 @@
 export class Color {
+    static TRANSPARENT = new Color()
+
     constructor(red, green, blue, alpha) {
         /** @type {number} */
         this.red = red ?? 0
@@ -9,6 +11,30 @@ export class Color {
 
         /** @type {number} */
         this.alpha = alpha ?? 255
+    }
+
+    static from(obj) {
+        if (obj == null || obj == undefined)
+            return Color.TRANSPARENT
+
+        if(typeof obj == 'object') {
+            if (Array.isArray(obj))
+                return new Color(obj[0], obj[1], obj[2], obj[3])
+
+            if (obj.constructor.name == 'Color')
+                return obj.copy()
+        }
+        
+        if (typeof obj == 'string') {
+            if (obj.startsWith('#'))
+                return Color.fromHex(obj)
+            else
+                return Color.fromKeyword(obj)
+        } else if (typeof obj == 'number') {
+            return new Color(obj)
+        }
+
+        throw new Error('Unknown color reprecentation: ' + obj)
     }
 
     /**
@@ -55,7 +81,6 @@ export class Color {
         document.body.append(temp)
 
         const computedColor = window.getComputedStyle(temp).color
-        console.log(computedColor)
         temp.remove()
 
         const rgb_pattern = /^rgb\((\d+), (\d+), (\d+)\)$/
@@ -77,6 +102,12 @@ export class Color {
     }
 
     toString() {
+        if (this == Color.TRANSPARENT)
+            return ''
         return `rgba(${this.red}, ${this.green}, ${this.blue}, ${this.alpha})`
+    }
+
+    copy() {
+        return new Color(this.red, this.green, this.blue, this.alpha)
     }
 }

@@ -22,17 +22,14 @@ class Button extends TextView {
     constructor({
         size, position, bgcolor, align = [], padding = 0, border,
         text = 'TextView', textProperties,
-        bgcolor_onclick = '#eee', onclick = () => {},
+        onclick = () => {},
     }) {
         super({
             size, position, bgcolor, align, padding, border,
             text, textProperties
         })
 
-        this.bgcolor_onclick = bgcolor_onclick
         this.bgcolor_changed = false
-        this.bgcolor_time = 10
-
         this.onclick = onclick
     }
 
@@ -41,15 +38,24 @@ class Button extends TextView {
         if (!clicked)
             return false
 
-        this.bgcolor_time = 1
+        this.bgcolor_time = 0.35
         if (this.onclick)
             this.onclick(this)
         if (this.bgcolor_changed)
             return true
 
-        const temp = this.bgcolor
-        this.bgcolor = this.bgcolor_onclick
-        this.bgcolor_onclick = temp
+        this.tmp_bgcolor = this.bgcolor.copy()
+        this.bgcolor.red    -= 50
+        if (this.bgcolor.red < 0)
+            this.bgcolor.red = 0
+
+        this.bgcolor.blue   -= 50
+        if (this.bgcolor.blue < 0)
+            this.bgcolor.blue = 0
+
+        this.bgcolor.green  -= 50
+        if (this.bgcolor.green < 0)
+            this.bgcolor.green = 0
 
         this.bgcolor_changed = true
         return true
@@ -63,9 +69,7 @@ class Button extends TextView {
         if (this.bgcolor_time < 0) {
             this.bgcolor_changed = false
 
-            const temp = this.bgcolor
-            this.bgcolor = this.bgcolor_onclick
-            this.bgcolor_onclick = temp
+            this.bgcolor = this.tmp_bgcolor
         }
     }
 }

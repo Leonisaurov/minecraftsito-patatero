@@ -2,13 +2,14 @@
 
 import { ctx } from "../canvas.js"
 import { Cord } from "../map.js"
+import { Color } from "./Color.js"
 import { ALIGN, View } from "./View.js"
 
 class TextView extends View {
     static TextViewProperties = class {
         constructor({ font_size = 10, color = '#000', font = 'Caskaydia', }) {
             this.font_size = font_size
-            this.color = color
+            this.color = Color.from(color)
             this.font = font
 
             this.size = new Cord(0, 0)

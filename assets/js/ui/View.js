@@ -2,6 +2,7 @@
 
 import { canvas, ctx } from "../canvas.js"
 import { Cord } from "../map.js"
+import { Color } from "./Color.js"
 import LinearLayout from "./LinearLayout.js"
 
 const cord4_pattern = /^(-?\d+):(-?\d+)~(-?\d+):(-?\d)$/
@@ -109,7 +110,7 @@ export class View {
         * @param {Cord} param0.size 
         * @param {Cord} param0.position 
         * @param {ALIGN} param0.align 
-        * @param {string} param0.bgcolor 
+        * @param {Color|string} param0.bgcolor 
         * @param {Border} param0.border 
         * @param {View} param0.father
         */
@@ -121,7 +122,7 @@ export class View {
         /** @type {LinearLayout} */
         this.father = father
 
-        this.bgcolor = bgcolor || DEFAULT_VIEW_BGCOLOR
+        this.bgcolor = Color.from(bgcolor)
 
         this.align = (
             Array.isArray(align)?align:[align]

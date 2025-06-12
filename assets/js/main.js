@@ -98,8 +98,7 @@ const init = () => {
                 world_label.size.y,
             ),
             align: [ALIGN.CENTER_VERTICAL, ALIGN.CENTER_HORIZONTAL],
-            bgcolor: new Color(255),
-            bgcolor_onclick: '#999',
+            bgcolor: '#bbb',
             onclick: (btn) => {
                 btn.father.remove()
             },
