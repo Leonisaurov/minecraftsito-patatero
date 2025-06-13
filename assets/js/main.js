@@ -15,14 +15,14 @@ loadFont('Caskaydia')
 
 const body = new LinearLayout({
     bgcolor: 'paleturquoise',
-    size: new Cord(canvas.offsetWidth, canvas.offsetHeight),
+    size: new Cord(CONTAINER_REFERENCE.MATCH_PARENT, CONTAINER_REFERENCE.MATCH_PARENT),
     padding: 5,
+    align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
 })
 notify_resize(body)
 // notify_click(body)
 
 const init = () => {
-    const camera_square_size = Math.min(canvas.offsetWidth, canvas.offsetHeight)
     const menu = new LinearLayout({
         bgcolor: '#444444bb',
         size: new Cord(
@@ -31,79 +31,6 @@ const init = () => {
         ),
     })
     body.addView(menu)
-<<<<<<< HEAD
-
-    const header = new TextView({
-        text: 'Mundos',
-        textProperties: new TextView.TextViewProperties({
-            font_size: 30,
-        }),
-        align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
-        bgcolor: "#aaa",
-        size: new Cord(
-            menu.size.x,
-            menu.size.y / 10,
-        ),
-        position: new Cord(0, 0),
-        border: {
-            wigth: 10,
-            color: '#000'
-        },
-    })
-    menu.addView(header)
-
-    for (let world of worlds) {
-        const world_label = new LinearLayout({
-            bgcolor: '#aaa',
-            position: new Cord(0, 0),
-            orientation: ORIENTATION.HORIZONTAL,
-            size: new Cord(
-                menu.size.x - 20,
-                menu.size.y / 10,
-            ),
-        })
-        menu.addView(world_label)
-
-        const thumbnail = new ImageView({
-            size: new Cord(
-                world_label.size.y,
-                world_label.size.y,
-            ),
-            padding: 4,
-        })
-        world_label.addView(thumbnail)
-
-        const name = new TextView({
-            text: world,
-            textProperties: new TextView.TextViewProperties({
-                font_size: 18,
-            }),
-            align: ALIGN.CENTER_VERTICAL,
-            padding: 4,
-            position: new Cord(0, 0),
-            size: new Cord(
-                world_label.size.x - world_label.size.y * 2,
-                world_label.size.y,
-            ),
-        })
-        world_label.addView(name)
-
-        const remove_btn = new Button({
-            text: "Remove",
-            size: new Cord(
-                world_label.size.y,
-                world_label.size.y,
-            ),
-            align: [ALIGN.CENTER_VERTICAL, ALIGN.CENTER_HORIZONTAL],
-            bgcolor: '#bbb',
-            onclick: (btn) => {
-                btn.father.remove()
-            },
-        })
-        world_label.addView(remove_btn)
-    }
-=======
->>>>>>> 2e15c38 (Save commit)
 }
 
 setInit(init)

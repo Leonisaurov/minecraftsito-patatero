@@ -10,6 +10,8 @@ export class Cord {
     #offset_y;
 
     constructor(x, y) {
+        this.#offset_y = 0
+        this.#offset_x = 0
         if (!(x == null && x == undefined)) {
             if (typeof x == 'number') {
                 this.#x = x
@@ -17,7 +19,6 @@ export class Cord {
                 this.#x = parseInt(x)
             } else if (typeof x == 'symbol') {
                 this.#x = x
-                this.#offset_x = 0
                 this.size = new Cord(0, 0)
                 this.container = new Cord(0, 0)
             }
@@ -31,7 +32,6 @@ export class Cord {
                 this.#y = parseInt(y)
             } else if (typeof y == 'symbol') {
                 this.#y = y
-                this.#offset_y = 0
                 if (!this.size) {
                     this.size = new Cord(0, 0)
                     this.container = new Cord(0, 0)
@@ -48,7 +48,6 @@ export class Cord {
     resize(size, container) {
         this.size = size.copy()
         this.container = container.copy()
-        console.log(this.container)
     }
 
     get x() {
@@ -56,9 +55,6 @@ export class Cord {
             case CONTAINER_REFERENCE.WRAP_CONTENT:
                 return this.size.x + this.#offset_x
             case CONTAINER_REFERENCE.MATCH_PARENT:
-                console.log("MATCH")
-                console.log("CONTAINER: ", this.container)
-                console.log("OFFSET: ", this.#offset_x)
                 return this.container.x + this.#offset_x
         }
         if (this.#offset_x)
@@ -105,6 +101,13 @@ export class Cord {
     add(cord) {
         this.#offset_x += cord.x
         this.#offset_y += cord.y
+
+        return this
+    }
+
+    sub(cord) {
+        this.#offset_x -= cord.x
+        this.#offset_y -= cord.y
 
         return this
     }
