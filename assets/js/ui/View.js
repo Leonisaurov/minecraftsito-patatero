@@ -142,6 +142,7 @@ export class View {
     resize(father) {
         if (father == null)
             father = canvas
+        this.size.resize(this.size, father.size)
     }
 
     /**

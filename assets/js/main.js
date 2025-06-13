@@ -9,32 +9,29 @@ import ImageView from './ui/ImageView.js'
 import { ORIENTATION } from './ui/View.js'
 import Button from './ui/Button.js'
 import { Color } from './ui/Color.js'
+import { CONTAINER_REFERENCE } from './ui/AspectRation.js'
 
 loadFont('Caskaydia')
 
 const body = new LinearLayout({
     bgcolor: 'paleturquoise',
     size: new Cord(canvas.offsetWidth, canvas.offsetHeight),
-    align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL]
+    padding: 5,
 })
 notify_resize(body)
-notify_click(body)
-
-const worlds = ["casa", "Mega Mina"]
+// notify_click(body)
 
 const init = () => {
     const camera_square_size = Math.min(canvas.offsetWidth, canvas.offsetHeight)
     const menu = new LinearLayout({
         bgcolor: '#444444bb',
         size: new Cord(
-            camera_square_size - 10,
-            camera_square_size - 10,
+            100,
+            CONTAINER_REFERENCE.MATCH_PARENT,
         ),
-        position: new Cord(0, 0),
-        align: ALIGN.CENTER_HORIZONTAL,
-        gap: 8,
     })
     body.addView(menu)
+<<<<<<< HEAD
 
     const header = new TextView({
         text: 'Mundos',
@@ -105,6 +102,8 @@ const init = () => {
         })
         world_label.addView(remove_btn)
     }
+=======
+>>>>>>> 2e15c38 (Save commit)
 }
 
 setInit(init)

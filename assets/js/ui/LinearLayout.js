@@ -7,10 +7,10 @@ import { ALIGN, View } from "./View.js"
 
 class LinearLayout extends View {
     constructor({
-        size, position, bgcolor, align, border,
+        size, position, bgcolor, align, padding, border,
         views = [], gap = 0, orientation = ORIENTATION.VERTICAL
     }) {
-        super({ size, position, bgcolor, align, border })
+        super({ size, position, bgcolor, align, padding, border })
         /** @type {Array<View>} */
         this.views = views
         this.gap = gap
@@ -93,7 +93,14 @@ class LinearLayout extends View {
 
     resize(father) {
         super.resize(father)
+
+        this.size.x -= this.padding.x + this.padding.h
+        this.size.y -= this.padding.y + this.padding.w
+
         this.views.forEach(view => view.resize(this))
+
+        this.size.x += this.padding.x + this.padding.h
+        this.size.y += this.padding.y + this.padding.w
     }
 
     /**
@@ -182,7 +189,14 @@ class LinearLayout extends View {
         this.views.push(view)
 
         view.father = this
+
+        this.size.x -= this.padding.x + this.padding.h
+        this.size.y -= this.padding.y + this.padding.w
+
         view.resize(this)
+
+        this.size.x += this.padding.x + this.padding.h
+        this.size.y += this.padding.y + this.padding.w
     }
 
     update(delta) {

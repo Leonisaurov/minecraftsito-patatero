@@ -4,9 +4,87 @@ import { set_device } from "./controls.js";
 const cord_pattern = /^(-?\d+):(-?\d+)$/
 
 export class Cord {
+    #x;
+    #offset_x;
+    #y;
+    #offset_y;
+
     constructor(x, y) {
-        this.x = (x == null?null:parseInt(x))
-        this.y = (y == null?null:parseInt(y))
+        if (!(x == null && x == undefined)) {
+            if (typeof x == 'number') {
+                this.#x = x
+            } else if (typeof x == 'string') {
+                this.#x = parseInt(x)
+            } else if (typeof x == 'symbol') {
+                this.#x = x
+                this.#offset_x = 0
+                this.size = new Cord(0, 0)
+                this.container = new Cord(0, 0)
+            }
+        } else
+            this.#x = null
+
+        if (!(y == null && y == undefined)) {
+            if (typeof y == 'number') {
+                this.#y = y
+            } else if (typeof y == 'string') {
+                this.#y = parseInt(y)
+            } else if (typeof y == 'symbol') {
+                this.#y = y
+                this.#offset_y = 0
+                if (!this.size) {
+                    this.size = new Cord(0, 0)
+                    this.container = new Cord(0, 0)
+                }
+            }
+        } else
+            this.#y = null
+    }
+
+    /**
+        * @param {Cord} size 
+        * @param {Cord} container
+        */
+    resize(size, container) {
+        this.size = size.copy()
+        this.container = container.copy()
+        console.log(this.container)
+    }
+
+    get x() {
+        switch (this.#x) {
+            case CONTAINER_REFERENCE.WRAP_CONTENT:
+                return this.size.x + this.#offset_x
+            case CONTAINER_REFERENCE.MATCH_PARENT:
+                console.log("MATCH")
+                console.log("CONTAINER: ", this.container)
+                console.log("OFFSET: ", this.#offset_x)
+                return this.container.x + this.#offset_x
+        }
+        if (this.#offset_x)
+            return this.#x + this.#offset_x
+        return this.#x
+    }
+
+    set x(value) {
+        this.#x = value
+    }
+
+    set y(value) {
+        this.#y = value
+    }
+
+    get y() {
+        switch (this.#y) {
+            case CONTAINER_REFERENCE.WRAP_CONTENT:
+                return this.size.y + this.#offset_y
+            case CONTAINER_REFERENCE.MATCH_PARENT:
+                return this.container.y + this.#offset_y
+        }
+
+        if (this.#offset_y)
+            return this.#y + this.#offset_y
+        return this.#y
     }
 
     get 0() {
@@ -18,12 +96,15 @@ export class Cord {
     }
 
     copy() {
-        return new Cord(this.x, this.y)
+        const new_cord = new Cord(this.#x, this.#y)
+        new_cord.#offset_x = this.#offset_x
+        new_cord.#offset_y = this.#offset_y
+        return new_cord
     }
 
     add(cord) {
-        this.x += cord.x;
-        this.y += cord.y;
+        this.#offset_x += cord.x
+        this.#offset_y += cord.y
 
         return this
     }
@@ -33,29 +114,15 @@ export class Cord {
         return new_cord.add(cord)
     }
 
-    sub(cord) {
-        this.x -= cord.x;
-        this.y -= cord.y;
-    }
-
-    equals(cord) {
-        return this.x == cord.x && this.y == cord.y
-    }
-
-    static from(repr) {
-        let [_, x, y] = cord_pattern.exec(repr)
-        if (x && y)
-            return new Cord(x, y)
-    }
-
     toString() {
-        return `${this.x}:${this.y}`
+        return `${this.#x + this.#offset_x}:${this.#y + this.#offset_y}`
     }
 }
 
 import { createNoise2D } from './simplex-noise.js';
 import alea from './alea.js'
 import { ORIENTATION, Struct, STRUCTS, Tree } from "./structs.js";
+import { CONTAINER_REFERENCE } from "./ui/AspectRation.js";
 const prng = alea('sample-world')
 const noise2D = createNoise2D(prng);
 
