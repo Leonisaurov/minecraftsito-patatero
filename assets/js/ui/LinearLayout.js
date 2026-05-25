@@ -66,9 +66,9 @@ class LinearLayout extends View {
             ctx.translate(-offset.x, -offset.y)
 
             if (this.orientation == ORIENTATION.VERTICAL)
-                offset.y += move.y
+                offset.y += move.y / 2
             else
-                offset.x += move.x
+                offset.x += move.x / 2
             return offset
         }, offset)
 
