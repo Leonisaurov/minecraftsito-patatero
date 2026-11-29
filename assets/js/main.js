@@ -51,6 +51,19 @@ function panel(title, width) {
         orientation: ORIENTATION.VERTICAL,
         gap: 10,
     })
+    // Todos los hijos directos del panel usan el ancho interior, así que el
+    // layout los centra de verdad en vez de alinearlos al borde izquierdo.
+    const addView = view.addView.bind(view)
+    view.addView = child => {
+        // Sustituye MATCH_PARENT por un ancho fijo: evalRef sumaría el ancho
+        // usado por los botones de la fila y la sacaría del panel.
+        if (child?.defined_size) {
+            const y = typeof child.defined_size.y === 'number' ? child.defined_size.y
+                : (typeof child.size?.y === 'number' ? child.size.y : 40)
+            child.defined_size = new Cord(width - 36, y)
+        }
+        addView(child)
+    }
     view.addView(new TextView({
         size: new Cord(width - 36, 52),
         text: title,
