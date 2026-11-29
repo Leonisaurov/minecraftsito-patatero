@@ -14,65 +14,119 @@ function rectsCollide(p1x, p1y, p2x, p2y, s1x, s1y, s2x, s2y) {
   );
 }
 
-// Teselas solidas que solapan el AABB real [x, x+sx] x [y, y+sy]. Se acota con
-// una tesela de margen porque una resolucion previa puede mover la entidad.
-function overlapping_solid_tiles(map, x, y, sx, sy, out) {
-  out.length = 0
-  const x0 = Math.floor(x - 1)
-  const x1 = Math.floor(x + sx + 1)
-  const y0 = Math.floor(y - 1)
-  const y1 = Math.floor(y + sy + 1)
-  for (let ty = y0; ty <= y1; ty++) {
-    for (let tx = x0; tx <= x1; tx++) {
-      if (!rectsCollide(x, y, tx, ty, sx, sy, 1, 1))
-        continue
-      if (map.get(new Cord(tx, ty)) == BLOCKS.air)
-        continue
-      out.push(tx, ty)
-    }
-  }
+// Solape horizontal de un AABB con una tesela. Un bloque en diagonal solo
+// ofrece 0.5 teselas de apoyo: NO basta para sostener al jugador.
+function horizontal_overlap(x, sx, tx) {
+  return Math.max(0, Math.min(x + sx, tx + 1) - Math.max(x, tx))
 }
 
-// Resuelve un eje a la vez usando el AABB real; nunca elige el eje por
-// penetracion minima (eso permitia resolver un muro lateral hacia arriba).
-function resolve_axis(entity, map, axis, stats) {
+/**
+ * Caras verticales que realmente se están penetrando. Se agrupa por fila de
+ * teselas y se exige >50 % del ancho del AABB para contar como suelo/techo.
+ * Así un bloque abajo-a-la-derecha no deja al personaje flotando.
+ */
+function contact_faces(map, x, y, sx, sy, prevY) {
+  let floorTy = null, floorW = 0
+  let ceilTy = null, ceilW = 0
+  const prevBottom = prevY + sy
+  const prevTop = prevY
+  const need = 0.5 * sx + 1e-6
+  for (let ty = Math.floor(y - 1); ty <= Math.floor(y + sy + 1); ty++) {
+    let width = 0
+    for (let tx = Math.floor(x - 1); tx <= Math.floor(x + sx + 1); tx++) {
+      if (map.get(new Cord(tx, ty)) == BLOCKS.air)
+        continue
+      width += horizontal_overlap(x, sx, tx)
+    }
+    if (width <= need)
+      continue
+    const top = ty + 1
+    if (prevBottom >= top - 0.06 && y < top && (floorTy === null || top > floorTy + 1)) {
+      floorTy = ty
+      floorW = width
+    }
+    if (prevTop <= ty + 0.06 && y + sy > ty && (ceilTy === null || ty < ceilTy)) {
+      ceilTy = ty
+      ceilW = width
+    }
+  }
+  return { floorTy, floorW, ceilTy, ceilW }
+}
+
+/** Soporte real debajo del AABB (para on_ground y el salto). */
+function has_floor_support(map, x, y, sx, sy) {
+  let width = 0
+  const yTile = Math.floor(y - 0.06)
+  for (let tx = Math.floor(x - 1); tx <= Math.floor(x + sx + 1); tx++) {
+    if (map.get(new Cord(tx, yTile)) == BLOCKS.air)
+      continue
+    width += horizontal_overlap(x, sx, tx)
+  }
+  return width > 0.5 * sx + 1e-6
+}
+
+// Resuelve X por colisión lateral y Y solo por caras superiores/inferiores
+// reales; nunca elige el eje por penetración mínima.
+function resolve_axis(entity, map, axis, stats, prevX, prevY) {
   const sx = entity.size.x
   const sy = entity.size.y
-  const tiles = []
-  for (let iter = 0; iter < 4; iter++) {
-    overlapping_solid_tiles(map, entity.position.x, entity.position.y, sx, sy, tiles)
-    if (tiles.length == 0)
-      break
-    const tx = tiles[0]
-    const ty = tiles[1]
-    let hit_ceiling = false
-    if (axis == 'x') {
-      const push_left = entity.position.x + sx - tx
-      const push_right = tx + 1 - entity.position.x
+  if (axis == 'x') {
+    for (let iter = 0; iter < 4; iter++) {
+      let hit = null
+      // Barrido desde la posición previa hasta la actual: si solo miramos la
+      // previa, un frame puede colarse unas milésimas dentro del muro.
+      const xLo = Math.min(prevX, entity.position.x)
+      const xHi = Math.max(prevX + sx, entity.position.x + sx)
+      for (let ty = Math.floor(prevY); ty <= Math.floor(prevY + sy); ty++) {
+        // Un contacto de cabecera (techo) no es una pared: exigimos más de la
+        // mitad de la altura del cuerpo para resolver en X.
+        const vertical = Math.min(prevY + sy, ty + 1) - Math.max(prevY, ty)
+        if (vertical <= 0.5 * sy)
+          continue
+        for (let tx = Math.floor(xLo - 1); tx <= Math.floor(xHi + 1); tx++) {
+          if (map.get(new Cord(tx, ty)) == BLOCKS.air)
+            continue
+          if (horizontal_overlap(entity.position.x, sx, tx) <= 0 &&
+              horizontal_overlap(prevX, sx, tx) <= 0)
+            continue
+          hit = tx
+          break
+        }
+        if (hit !== null)
+          break
+      }
+      if (hit === null)
+        break
+      const push_left = entity.position.x + sx - hit
+      const push_right = hit + 1 - entity.position.x
       if (entity.velocity.x > 0 || (entity.velocity.x == 0 && push_left <= push_right))
-        entity.position.x = tx - sx
+        entity.position.x = hit - sx
       else
-        entity.position.x = tx + 1
+        entity.position.x = hit + 1
       stats.wall++
       entity.velocity.x = 0
-    } else {
-      const vy_before = entity.velocity.y
-      const push_down = entity.position.y + sy - ty
-      const push_up = ty + 1 - entity.position.y
-      if (entity.velocity.y < 0 || (entity.velocity.y == 0 && push_up <= push_down)) {
-        entity.position.y = ty + 1
-        entity.can_jump = true
-        stats.floor++
-      } else {
-        entity.position.y = ty - sy
-        stats.ceiling++
-        stats.last_ceiling_vy_before = vy_before
-        hit_ceiling = true
-      }
-      entity.velocity.y = 0
-      if (hit_ceiling)
-        stats.last_ceiling_vy_after = entity.velocity.y
+      break
     }
+    return
+  }
+
+  const faces = contact_faces(map, entity.position.x, entity.position.y, sx, sy, prevY)
+  const vy_before = entity.velocity.y
+  if (faces.floorTy !== null) {
+    entity.position.y = faces.floorTy + 1
+    entity.can_jump = true
+    stats.floor++
+  } else if (faces.ceilTy !== null) {
+    entity.position.y = faces.ceilTy - sy
+    stats.ceiling++
+    stats.last_ceiling_vy_before = vy_before
+  } else if (vy_before <= 0) {
+    entity.can_jump = false
+  }
+  if (faces.floorTy !== null || faces.ceilTy !== null) {
+    entity.velocity.y = 0
+    if (faces.ceilTy !== null)
+      stats.last_ceiling_vy_after = entity.velocity.y
   }
 }
 
@@ -107,7 +161,7 @@ function flatSpawn(map, originX) {
 }
 
 export class World {
-    #gravity = new Cord(0, -30);
+    #gravity = new Cord(0, -22);
     constructor(map, player) {
         this.map = map
         this.player = player
@@ -170,15 +224,15 @@ export class World {
     }
 
     on_ground(entity) {
-        const position = entity.position.toSub(0, 1)
-        position.y = Math.ceil(position.y)
-        const ground = this.map.get(position)
-        return ground != BLOCKS.air
+        return has_floor_support(this.map, entity.position.x, entity.position.y,
+            entity.size.x, entity.size.y)
     }
 
     check_collide(entity) {
-        resolve_axis(entity, this.map, 'x', this.stats)
-        resolve_axis(entity, this.map, 'y', this.stats)
+        const prevX = entity.position.x
+        const prevY = entity.position.y
+        resolve_axis(entity, this.map, 'x', this.stats, prevX, prevY)
+        resolve_axis(entity, this.map, 'y', this.stats, prevX, prevY)
     }
 
     update(dt) {
@@ -195,13 +249,14 @@ export class World {
                 // Integracion separada por ejes: X se resuelve con la Y anterior.
                 // Si no, el mini-hundimiento sobre el suelo se resuelve como un
                 // muro lateral y el jugador se desplaza en diagonal.
+                const prev_x = entity.position.x
                 const prev_y = entity.position.y
                 entity.update(step)
                 const next_y = entity.position.y
                 entity.position.y = prev_y
-                resolve_axis(entity, this.map, 'x', this.stats)
+                resolve_axis(entity, this.map, 'x', this.stats, prev_x, prev_y)
                 entity.position.y = next_y
-                resolve_axis(entity, this.map, 'y', this.stats)
+                resolve_axis(entity, this.map, 'y', this.stats, prev_x, prev_y)
             }
         }
     }

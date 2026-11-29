@@ -1,7 +1,7 @@
 "use strict"
 
 import { setUpdate, ctx, canvas, notify_resize, notify_click, rawDt, lastDt } from './canvas.js'
-import { keys, mouse, keyUp } from './inputs.js'
+import { keys, mouse, keyUp, keyDown } from './inputs.js'
 import { ACTIONS, ATTACK_KEY, is_pressed } from './shell/controls.js'
 import { BLOCKS } from './graphics/game_assets.js'
 import { api as modsApi } from './mods/api.js'
@@ -73,12 +73,6 @@ const update = dt => {
         player.look_left = false
         a.x = 10
     }
-    if (is_pressed(ACTIONS.INTERACT)) {
-        if (player.can_jump) {
-            a.y = 600
-            player.can_jump = false
-        }
-    }
     if (keys.mouseLeft || is_pressed(ATTACK_KEY)) {
         const commands = globalThis.__commands
         if (!commands?.isOpen && !player.is_inventory_open &&
@@ -101,6 +95,20 @@ const update = dt => {
 
 keyUp(ACTIONS.INVENTORY, () => {
     player.is_inventory_open = !player.is_inventory_open
+})
+
+// Salto como IMPULSO en el flanco de la tecla, no como aceleración de un frame:
+// antes a 30 fps o tras un stall el salto llegaba a 15 u/s y subía ~4 teselas.
+keyDown(ACTIONS.INTERACT, () => {
+    if (!player.can_jump || globalThis.__commands?.isOpen || player.is_inventory_open)
+        return
+    player.velocity.y = 8.5
+    player.can_jump = false
+})
+// Soltar antes del ápice acorta el salto (jump-cut), como en un platformer.
+keyUp(ACTIONS.INTERACT, () => {
+    if (player.velocity.y > 0)
+        player.velocity.y *= 0.5
 })
 
 // Dueño del hook de depuración: installShell publica su facade en `hook.shell`
