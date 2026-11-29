@@ -1,6 +1,6 @@
 "use strict"
 
-import { setUpload, ctx, canvas } from './canvas.js'
+import { setUpdate, ctx, canvas } from './canvas.js'
 import { set_device } from './controls.js'
 import { World } from './world.js'
 
@@ -14,4 +14,4 @@ const upload = () => {
     world.draw()
 }
 
-setUpload(upload)
+setUpdate(upload)
