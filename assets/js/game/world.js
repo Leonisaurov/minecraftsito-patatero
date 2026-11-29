@@ -110,12 +110,32 @@ export class World {
     #gravity = new Cord(0, -30);
     constructor(map, player) {
         this.map = map
-        // spawnPoint() del mapa manda; si el mapa no lo expone se busca un x
-        // plano con heightAt, y si tampoco existe se conserva el viejo ascend
-        // hasta aire para no romper el mapa anterior al cableado de semilla.
+        this.player = player
+        this.entities = [player]
+        // Contadores numericos para el arnes; sin referencias mutables al juego.
+        this.stats = {
+            wall: 0,
+            floor: 0,
+            ceiling: 0,
+            last_ceiling_vy_before: null,
+            last_ceiling_vy_after: null,
+        }
+        this.respawn()
+    }
+
+    /**
+     * Devuelve al jugador a un corredor despejado y hace snap de la cámara.
+     * Se usa al construir el mundo y al cambiar de generador/semilla en caliente
+     * (si no, el jugador podría quedarse dentro de la roca recién generada).
+     */
+    respawn() {
+        const player = this.player ?? this.entities?.[0]
+        if (!player?.position)
+            return null
+        const map = this.map
         let placed = false
         try {
-            const point = typeof map.spawnPoint === 'function' ? map.spawnPoint() : null
+            const point = typeof map?.spawnPoint === 'function' ? map.spawnPoint() : null
             if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
                 player.position.x = point.x
                 player.position.y = point.y
@@ -132,17 +152,21 @@ export class World {
         // El jugador nace sobre aire con suelo debajo; nunca dentro de un bloque.
         for (let guard = 0; guard < 256 && map.get(player.position) != BLOCKS.air; guard++)
             player.position.y++
-
-        // Contadores numericos para el arnes; sin referencias mutables al juego.
-        this.stats = {
-            wall: 0,
-            floor: 0,
-            ceiling: 0,
-            last_ceiling_vy_before: null,
-            last_ceiling_vy_after: null,
+        if (player.velocity) {
+            player.velocity.x = 0
+            player.velocity.y = 0
         }
-
-        this.entities = [player]
+        if (player.acceleration) {
+            player.acceleration.x = 0
+            player.acceleration.y = 0
+        }
+        // Sin lerp desde la posición anterior: la cámara arranca en el spawn.
+        const camera = this.camera
+        if (camera?.position) {
+            camera.position.x = player.position.x
+            camera.position.y = player.position.y
+        }
+        return player.position
     }
 
     on_ground(entity) {

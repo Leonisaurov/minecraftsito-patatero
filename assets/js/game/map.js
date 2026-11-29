@@ -56,6 +56,13 @@ function cellKey(x, y) { return `${x}:${y}` }
  * (jugador, comando, mod o hidratación). Por eso nunca se serializa como edición.
  */
 export class Map {
+    // Generador opcional aportado por un mod. Se enlaza desde el shell con
+    // setGenerator(): map.js NO importa mods/api.js, así no hay ciclo de módulos.
+    #generatorFn = null
+    #generatorKey = null
+    #generatorRegistry = null
+    #genCtx = null
+
     constructor(seed = DEFAULT_SEED, onSet = null) {
         this.onSet = typeof onSet === 'function' ? onSet : null
 
@@ -71,8 +78,48 @@ export class Map {
         this.treeCache = new globalThis.Map()
         this.decoCache = new globalThis.Map()
 
+        // ctx reutilizable: una sola asignación por celda, sin basura por tesela.
+        // `defaultBlock()` acepta coordenadas opcionales (por defecto, la celda
+        // actual) y devuelve el bloque que la generación estándar produciría.
+        this.#genCtx = {
+            x: 0, y: 0, seed: this.seed ?? DEFAULT_SEED, height: 0,
+            biome: 'llano', registry: null,
+            defaultBlock: (x, y) => this.defaultBlock(
+                x ?? this.#genCtx.x, y ?? this.#genCtx.y),
+        }
+
         this.setSeed(seed)
     }
+
+    /** Descarta la caché de terreno generado; NO toca cords (las ediciones). */
+    clearGenerated() {
+        this.chunks.clear()
+        this.heightCache.clear()
+        this.biomeCache.clear()
+        this.treeCache.clear()
+        this.decoCache.clear()
+        return this
+    }
+
+    /**
+     * Enlaza (o retira, con fn=null) el generador de un mod. Cambiar el
+     * generador invalida el terreno cacheado; las ediciones del jugador siguen
+     * intactas en `cords`. `registry` suele ser el registro de bloques del
+     * registro de mods; por defecto, los bloques del núcleo.
+     */
+    setGenerator(fn, key = 'custom', registry = null) {
+        this.#generatorFn = typeof fn === 'function' ? fn : null
+        this.#generatorKey = this.#generatorFn
+            ? (typeof key === 'string' && key ? key : 'custom') : null
+        this.#generatorRegistry = registry ?? BLOCKS
+        if (this.#genCtx)
+            this.#genCtx.registry = this.#generatorRegistry
+        this.clearGenerated()
+        return this.#generatorFn
+    }
+
+    /** Nombre clave del generador enlazado, o null si se usa el estándar. */
+    generatorKey() { return this.#generatorKey }
 
     /** Cambia el mundo: regenera los ruidos y descarta la caché; conserva cords. */
     setSeed(seed = DEFAULT_SEED) {
@@ -87,11 +134,7 @@ export class Map {
         this.nMena = noise('mena')
         this.nDirt = noise('dirt')
 
-        this.chunks.clear()
-        this.heightCache.clear()
-        this.biomeCache.clear()
-        this.treeCache.clear()
-        this.decoCache.clear()
+        this.clearGenerated()
         return this.seed
     }
 
@@ -328,13 +371,44 @@ export class Map {
         }
     }
 
-    /** Genera una celda y la guarda en la LRU, notificando origen 'generate'. */
+    /** Bloque que produciría la generación estándar en la celda (x, y). */
+    defaultBlock(x, y) {
+        return this.#treeBlockAt(x, y) ?? this.#baseBlock(x, y)
+    }
+
+    /**
+     * Genera una celda y la guarda en la LRU, notificando origen 'generate'.
+     * El generador del mod recibe un ctx reutilizable; si devuelve undefined se
+     * conserva el bloque base. El resultado SIEMPRE pasa por set_map(...,'generate'),
+     * de modo que nunca entra en `cords` ni contamina el delta de ediciones.
+     */
     generate(cord) {
         const parts = coordParts(cord)
         if (!parts)
             return this.cords[String(cord)]
         const { x, y } = parts
-        const block = this.#treeBlockAt(x, y) ?? this.#baseBlock(x, y)
+        let block = this.defaultBlock(x, y)
+        if (this.#generatorFn) {
+            const ctx = this.#genCtx
+            ctx.x = x
+            ctx.y = y
+            ctx.seed = this.seed
+            ctx.height = this.heightAt(x)
+            ctx.biome = this.biomeAt(x)
+            ctx.registry = this.#generatorRegistry
+            let value
+            try {
+                value = this.#generatorFn(ctx)
+            } catch (error) {
+                console.warn(`[map] generador ${this.#generatorKey ?? 'custom'}: ${error?.message ?? error}`)
+                value = undefined
+            }
+            if (value !== undefined)
+                block = value
+        }
+        // Bedrock es estructural: gana incluso si el mod devuelve otro bloque.
+        if (y <= 0)
+            block = BLOCKS.command
         return this.set_map(new Cord(x, y), block, 'generate')
     }
 

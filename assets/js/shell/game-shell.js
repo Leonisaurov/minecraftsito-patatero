@@ -8,7 +8,7 @@ import { createCommands, bridgeApi } from './commands.js'
 import { installConsole } from './console.js'
 import { installTouchControls, clear_pressed } from './controls.js'
 import { ViewRoot } from '../ui/ViewRoot.js'
-import { api as modApi } from '../mods/api.js'
+import { api as modApi, getRegistries, onChange } from '../mods/api.js'
 import { applyAssets, installAssetsBridge } from '../mods/assets-bridge.js'
 import { publishGlobals, lookup, clearGlobals } from './globals.js'
 
@@ -47,19 +47,11 @@ export function attachOverlayDraw(camera) {
 function ensureWorld(worldId, seed) {
     if (worldId && worlds.get(worldId))
         return worldId
-    let id = worlds.create(`Mundo ${seed}`.slice(0, 24))
+    const id = worlds.create(`Mundo ${seed}`.slice(0, 24))
     if (!id)
         return null
-    try {
-        const key = 'mcp.worlds.v1'
-        const state = JSON.parse(globalThis.localStorage?.getItem(key) ?? '{}')
-        const entry = Array.isArray(state.worlds)
-            ? state.worlds.find(world => world?.id === id) : null
-        if (entry) {
-            entry.seed = seed
-            globalThis.localStorage.setItem(key, JSON.stringify(state))
-        }
-    } catch {}
+    // La semilla la escribe el dueño de la clave, no este módulo.
+    worlds.setSeed(id, seed)
     return id
 }
 
@@ -121,11 +113,35 @@ export async function installShell(options = {}) {
     const resolved = resolveWorld(fallbackSeed, options.worldId)
     const { worldId, meta } = resolved
     const seed = resolved.seed
-    const detachEdits = edits.attach(map, worldId, meta, editsLog)
 
     world.map ??= map
     world.player ??= player
     world.camera ??= camera
+
+    // Un mod puede grabar un generador de mundo. Se enlaza al Map UNA sola vez
+    // (map.js no importa api.js) y se avisa a los hooks con un único evento
+    // 'world:generate', no una notificación por tesela. Si el generador cambia
+    // en caliente se reenlaza y se devuelve al jugador a un punto despejado.
+    let firstLink = true
+    const linkGenerator = () => {
+        const active = modApi.getActiveGenerator()
+        map.setGenerator(active.fn, active.name, getRegistries().blocks)
+        modApi.notify('world:generate', {
+            map, seed, worldId, generator: active.name, version: active.version,
+        })
+        if (!firstLink)
+            world.respawn?.()
+        firstLink = false
+        return active
+    }
+    linkGenerator()
+    const unlinkGeneration = onChange((_registry, event = {}) => {
+        if (event.type === 'generation')
+            linkGenerator()
+    })
+
+    const detachEdits = edits.attach(map, worldId, meta, editsLog)
+
     const overlay = await createOverlay(camera)
     camera.overlay = overlay
     // No se mete en camera.ui: Camera.draw() espera layouts con draw(). El
@@ -197,6 +213,7 @@ export async function installShell(options = {}) {
         dispose() {
             disposeTouch()
             disposeAssets()
+            unlinkGeneration()
             detachEdits()
             consoleFacade?.dispose?.()
             overlay.dispose?.()

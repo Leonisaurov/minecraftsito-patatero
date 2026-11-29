@@ -1,7 +1,6 @@
 "use strict"
 
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
-import { Cord } from "../ui/measures/cord.js"
 
 const RECIPES = []
 
@@ -25,18 +24,20 @@ registe_recipe([
 })
 
 /**
-    * @param {Array<Array<import("./Inventory.js").InventoryEntry>>} table 
+    * @param {Array<Array<import("./inventory.js").InventoryEntry>>} table
     */
 export function process_recipe(table) {
     let items = 0
-    let first_item = new Cord(null, null)
-    let last_item = new Cord(null, null)
+    // Coordenadas planas con -1 como "sin celda": Cord no acepta null y
+    // evaluaría una referencia con tipo de medida null:null.
+    let first_item = {x: -1, y: -1}
+    let last_item = {x: -1, y: -1}
 
     for (let y = 0; y < 3; y++) {
         for (let x = 0; x < 3; x++) {
             const item = table[y][x]
             if (item.type != BLOCKS.air) {
-                if (!first_item.x) {
+                if (first_item.x === -1) {
                     first_item.x = x
                     first_item.y = y
                 }
@@ -48,6 +49,12 @@ export function process_recipe(table) {
             }
         }
     }
+
+    if (items === 0)
+        return {
+            type: BLOCKS.air,
+            amount: 0,
+        }
 
     for (let scheme of RECIPES) {
         const recipe = scheme[0]
@@ -64,6 +71,12 @@ export function process_recipe(table) {
             }
             continue;
         }
+
+        // Un objeto de más no es un comodín: la rejilla debe contener exactamente
+        // las celdas de la receta, o el resultado consumiría ingredientes ajenos.
+        const recipe_items = recipe.reduce((count, row) => count + row.length, 0)
+        if (items !== recipe_items)
+            continue
 
         if (recipe.length + first_item.y > 3)
             continue

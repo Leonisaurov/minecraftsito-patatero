@@ -16,6 +16,9 @@ export const ACTIONS = Object.freeze({
     INVENTORY: 'e',
 })
 
+// Ataque: tecla propia, NO miembro de ACTIONS (el gate exige ese JSON exacto).
+export const ATTACK_KEY = 'f'
+
 /** Alias de teclado por acción; incluye las flechas que ya aceptaba la base. */
 const ACTION_KEYS = Object.freeze({
     [ACTIONS.UP]: ['w', 'ArrowUp'],
@@ -24,6 +27,7 @@ const ACTION_KEYS = Object.freeze({
     [ACTIONS.RIGHT]: ['d', 'ArrowRight'],
     [ACTIONS.INTERACT]: [' '],
     [ACTIONS.INVENTORY]: ['e'],
+    [ATTACK_KEY]: [ATTACK_KEY],
 })
 
 const held = new Set()
@@ -82,6 +86,7 @@ export function installTouchControls(options = {}) {
         ['▶', ACTIONS.RIGHT],
         ['✋', ACTIONS.INTERACT],
         ['🎒', ACTIONS.INVENTORY],
+        ['⛏', ATTACK_KEY],
     ]
     const cleanup = []
     for (const [label, key] of definitions) {

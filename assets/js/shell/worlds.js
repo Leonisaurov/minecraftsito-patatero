@@ -2,8 +2,10 @@
 
 import { getRegistries } from '../mods/api.js'
 import { edits } from './edits.js'
+import {
+    readWorlds, writeWorlds, exists as worldExists,
+} from './world-store.js'
 
-const WORLDS_KEY = 'mcp.worlds.v1'
 const SETTINGS_KEY = 'mcp.settings.v1'
 export const NAME_MAX = 24
 const TOUCH_MODES = ['auto', 'on', 'off']
@@ -95,7 +97,7 @@ function makeSeed(name, id) {
 
 export const worlds = {
     load() {
-        const raw = read(WORLDS_KEY)
+        const raw = readWorlds()
         if (!raw || typeof raw !== 'object' || !Array.isArray(raw.worlds))
             return emptyState()
         const list = raw.worlds.map(cleanWorld).filter(Boolean)
@@ -112,6 +114,25 @@ export const worlds = {
         if (typeof id !== 'string')
             return null
         return this.load().worlds.find(world => world.id === id) ?? null
+    },
+
+    /** Consulta barata delegada al dueño de la clave (sin leer el JSON aquí). */
+    exists(id) {
+        return worldExists(id)
+    },
+
+    /** Fija la semilla de un mundo existente; false si no existe o no es válida. */
+    setSeed(id, seed) {
+        if (typeof id !== 'string' || !id || typeof seed !== 'string' || !seed)
+            return false
+        const state = readWorlds()
+        if (!state || !Array.isArray(state.worlds))
+            return false
+        const world = state.worlds.find(item => item?.id === id)
+        if (!world)
+            return false
+        world.seed = seed.slice(0, 128)
+        return writeWorlds(state)
     },
 
     create(name) {
@@ -133,7 +154,7 @@ export const worlds = {
             ...currentSnapshot(),
         })
         state.lastWorldId = id
-        return write(WORLDS_KEY, state) ? id : null
+        return writeWorlds(state) ? id : null
     },
 
     /** Cambia solo el nombre de un mundo; conserva id, semilla y metadatos. */
@@ -146,7 +167,7 @@ export const worlds = {
         if (!world)
             return false
         world.name = clean
-        return write(WORLDS_KEY, state)
+        return writeWorlds(state)
     },
 
     play(id) {
@@ -156,7 +177,7 @@ export const worlds = {
             return false
         world.lastPlayed = Date.now()
         state.lastWorldId = id
-        return write(WORLDS_KEY, state)
+        return writeWorlds(state)
     },
 
     remove(id) {
@@ -168,7 +189,7 @@ export const worlds = {
         edits.clear(id)
         if (state.lastWorldId === id)
             state.lastWorldId = null
-        return write(WORLDS_KEY, state)
+        return writeWorlds(state)
     },
 
     /** Actualiza la configuración de mods/generador guardada para un mundo. */
@@ -178,7 +199,7 @@ export const worlds = {
         if (!world)
             return false
         Object.assign(world, currentSnapshot())
-        return write(WORLDS_KEY, state)
+        return writeWorlds(state)
     },
 
     /** Compara la configuración guardada del mundo con los mods activos. */

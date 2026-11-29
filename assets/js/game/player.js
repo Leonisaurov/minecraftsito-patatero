@@ -27,6 +27,7 @@ export class Player extends Entity {
         this.can_jump = false
 
         this.inventory = new Inventory()
+        this.inventory.main.player = this
 
         this.is_inventory_open = false
         for (let x = 0; x < this.inventory.hotbar_data.length; x++) {
@@ -53,22 +54,38 @@ export class Player extends Entity {
 
     set is_inventory_open(is_open) {
         this.#is_inventory_open = is_open
+        const view = this.inventory.main
+        if (view) {
+            view.camera ??= globalThis.__world?.camera ?? null
+            view.visibility = is_open ? VISIBILITY.VISIBLE : VISIBILITY.INVISIBLE
+        }
+        // La hotbar del mundo se oculta mientras el diálogo está abierto; el
+        // diálogo dibuja su propia fila de hotbar.
+        if (this.inventory.hotbar)
+            this.inventory.hotbar.visibility = is_open ? VISIBILITY.INVISIBLE : VISIBILITY.VISIBLE
         if (is_open) {
-            this.inventory.main.visibility = VISIBILITY.VISIBLE
-            if (this.hand) {
+            if (this.hand?.repr?.border)
                 this.hand.repr.border.color = 'transparent'
-                this.hand = null
-            }
         } else {
-            this.inventory.main.visibility = VISIBILITY.INVISIBLE
             this.selected_slot = this.#selected_slot
         }
     }
 
     get is_inventory_open() { return this.#is_inventory_open }
 
+    /** Mantiene `hand` y el slot seleccionado sincronizados con el diálogo. */
+    syncHand() {
+        const sel = this.inventory.selected
+        const entry = sel.x == null ? null : this.inventory.entryAt(sel.y, sel.x)
+        if (!entry)
+            return
+        this.hand = entry
+        if (sel.y < this.inventory.data.length)
+            this.#selected_slot = sel.x + sel.y * this.inventory.hotbar_data.length
+    }
+
     set selected_slot(slot) {
-        if (this.hand)
+        if (this.hand?.repr?.border)
             this.hand.repr.border.color = 'transparent'
         if (!this.is_inventory_open)
             this.#selected_slot = slot

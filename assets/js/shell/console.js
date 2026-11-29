@@ -16,7 +16,7 @@ const MARK = Symbol.for('mcp.shell.console.installed')
 // Teclas que inputs.js traduce a movimiento/interacción. Se interceptan en
 // fase capture para que escribir en la consola nunca mueva al jugador.
 const CONTROL_KEYS = new Set([
-    ' ', 'Enter', 'w', 'a', 's', 'd', 'e',
+    ' ', 'Enter', 'w', 'a', 's', 'd', 'e', 'f',
     'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
 ])
 
@@ -337,6 +337,7 @@ export async function installConsole(world, ctx = {}) {
         seed,
         worldId,
         dispose() {
+            try { commands.__mcpModsUnsubscribe?.() } catch {}
             document.removeEventListener('keydown', onKey, true)
             adapter.dispose()
             if (globalThis.__commands === facade)

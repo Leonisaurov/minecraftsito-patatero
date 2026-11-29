@@ -2,14 +2,15 @@
 import { canvas, ctx, notify_click, notify_resize, setUpdate } from './canvas.js'
 import { Cord } from './ui/measures/cord.js'
 import { Cord4 } from './ui/measures/cord4.js'
-import { ALIGN, ORIENTATION, VISIBILITY } from './ui/View.js'
+import { ALIGN, ORIENTATION } from './ui/View.js'
 import { Color } from './ui/Color.js'
 import { CONTAINER_REFERENCE } from './ui/measures/AspectRation.js'
 import LinearLayout from './ui/LinearLayout.js'
 import TextView from './ui/TextView.js'
-import Button from './ui/Button.js'
 import { ScrollView } from './ui/ScrollView.js'
 import { InputView } from './ui/InputView.js'
+import { MENU_THEME, MenuPanel, labelProps, buttonProps } from './ui/MenuTheme.js'
+import MenuButton from './ui/MenuButton.js'
 import { worlds, settings, NAME_MAX } from './shell/worlds.js'
 import { publishGlobals } from './shell/globals.js'
 import * as modsModule from './shell/mods.js'
@@ -18,16 +19,15 @@ import { loadFont } from './graphics/fonts.js'
 loadFont('Caskaydia')
 
 const FONT = 'Caskaydia'
-const WRAP = CONTAINER_REFERENCE.WRAP_CONTENT
-const BTN_BG = '#7a7a7a'
-const BTN_FG = '#f5f5f5'
+const BTN_BG = MENU_THEME.button
+const BTN_FG = MENU_THEME.buttonText
 
 const ui = new LinearLayout({
     size: new Cord(
         CONTAINER_REFERENCE.MATCH_PARENT,
         CONTAINER_REFERENCE.MATCH_PARENT,
     ),
-    bgcolor: '#2f2f2f',
+    bgcolor: MENU_THEME.backdrop,
     padding: 0,
     align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
     orientation: ORIENTATION.HORIZONTAL,
@@ -43,54 +43,30 @@ const navigate = name => {
 }
 
 function panel(title, width) {
-    const view = new LinearLayout({
-        size: new Cord(width, WRAP),
-        bgcolor: '#c6c6c6',
-        border: { width: 2, color: '#e8e8e8' },
-        padding: new Cord4(18, 16, 18, 16),
-        orientation: ORIENTATION.VERTICAL,
-        gap: 10,
-    })
-    // Todos los hijos directos del panel usan el ancho interior, así que el
-    // layout los centra de verdad en vez de alinearlos al borde izquierdo.
-    const addView = view.addView.bind(view)
-    view.addView = child => {
-        // Sustituye MATCH_PARENT por un ancho fijo: evalRef sumaría el ancho
-        // usado por los botones de la fila y la sacaría del panel.
-        if (child?.defined_size) {
-            const y = typeof child.defined_size.y === 'number' ? child.defined_size.y
-                : (typeof child.size?.y === 'number' ? child.size.y : 40)
-            child.defined_size = new Cord(width - 36, y)
-        }
-        addView(child)
-    }
-    view.addView(new TextView({
-        size: new Cord(width - 36, 52),
-        text: title,
-        align: [ALIGN.CENTER_HORIZONTAL],
-        textProperties: { font_size: 34, color: '#3b3b3b', font: FONT },
-    }))
-    return view
+    // MenuPanel conserva el ancho forzado de los hijos (sin desbordes) y añade
+    // marco biselado, franja de cabecera y separador teal.
+    return new MenuPanel(title, width)
 }
 
-function label(text, width, height, font_size = 20, color = '#333333', align = []) {
+function label(text, width, height, font_size = 20, color = MENU_THEME.text, align = []) {
     return new TextView({
         size: new Cord(width, height),
         text,
         align,
-        textProperties: { font_size, color, font: FONT },
+        textProperties: labelProps(font_size, color),
     })
 }
 
-function button(text, width, height, onclick, bgcolor = BTN_BG) {
-    return new Button({
+function button(text, width, height, onclick, bgcolor = BTN_BG, focused = false) {
+    return new MenuButton({
         size: new Cord(width, height),
         text,
         bgcolor,
         align: [ALIGN.CENTER_HORIZONTAL],
         padding: 4,
-        textProperties: { font_size: 22, color: BTN_FG, font: FONT },
+        textProperties: buttonProps(22, BTN_FG),
         onclick,
+        focused,
     })
 }
 
@@ -115,23 +91,25 @@ let renameTarget = null
 function worldRow(world) {
     const row = new LinearLayout({
         size: new Cord(690, 64),
-        bgcolor: '#a2a2a2',
-        border: { width: 1, color: '#ffffff' },
+        bgcolor: MENU_THEME.row,
+        border: { width: 1, color: MENU_THEME.rowEdge },
         padding: new Cord4(6, 4, 6, 4),
         gap: 8,
         orientation: ORIENTATION.HORIZONTAL,
     })
-    row.addView(label(world.name, 180, 56, 20, '#222222', [ALIGN.CENTER_VERTICAL]))
-    row.addView(label(new Date(world.lastPlayed).toLocaleDateString('es-ES'), 100, 56, 16, '#444444', [ALIGN.CENTER_VERTICAL]))
+    row.addView(label(world.name, 180, 56, 20, MENU_THEME.title, [ALIGN.CENTER_VERTICAL]))
+    row.addView(label(new Date(world.lastPlayed).toLocaleDateString('es-ES'), 100, 56, 16, MENU_THEME.textSoft, [ALIGN.CENTER_VERTICAL]))
     row.addView(button('Jugar', 90, 44, () => startWorld(world.id)))
     row.addView(button('Renombrar', 130, 44, () => {
         renameTarget = world.id
         navigate('rename')
-    }, '#5b6f8c'))
-    row.addView(button('Eliminar', 90, 44, () => {
+    }, MENU_THEME.buttonAlt))
+    // "Eliminar" mide ~103px a 22px Caskaydia: con 90px y padding 4 se
+    // recortaba. 130px deja el rótulo entero sin empujar a sus hermanos.
+    row.addView(button('Eliminar', 130, 44, () => {
         worlds.remove(world.id)
         render()
-    }, '#8c5b5b'))
+    }, MENU_THEME.buttonDanger))
     return row
 }
 
@@ -140,18 +118,18 @@ function playScreen() {
     const list = worlds.list().slice().sort((a, b) => b.lastPlayed - a.lastPlayed)
     const scroll = new ScrollView({
         size: new Cord(700, 330),
-        bgcolor: '#8b8b8b',
-        border: { width: 2, color: '#555555' },
+        bgcolor: MENU_THEME.scroll,
+        border: { width: 2, color: MENU_THEME.panelEdge },
         padding: new Cord4(5, 5, 5, 5),
         gap: 8,
     })
     if (list.length)
         list.forEach(world => scroll.addView(worldRow(world)))
     else
-        scroll.addView(label('Todavía no hay mundos. ¡Crea el primero!', 660, 60, 20, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+        scroll.addView(label('Todavía no hay mundos. ¡Crea el primero!', 660, 60, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
     view.addView(scroll)
     view.addView(buttonRow([
-        button('Crear mundo', 220, 48, () => navigate('create')),
+        button('Crear mundo', 220, 48, () => navigate('create'), BTN_BG, true),
         button('Volver', 160, 48, () => navigate('main')),
     ]))
     return view
@@ -171,10 +149,10 @@ function createScreen() {
         onConfirm: create,
         onCancel: () => navigate('play'),
     })
-    view.addView(label('Ponle un nombre a tu mundo', 490, 32, 18, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(label('Ponle un nombre a tu mundo', 490, 32, 18, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
     view.addView(input)
     view.addView(buttonRow([
-        button('Crear', 180, 48, () => create(input.value)),
+        button('Crear', 180, 48, () => create(input.value), BTN_BG, true),
         button('Cancelar', 180, 48, () => navigate('play')),
     ]))
     // Al entrar en #create el campo ya tiene el foco; escribir sustituye el
@@ -188,13 +166,13 @@ function renameScreen() {
     const view = panel('Renombrar mundo', 560)
     const world = worlds.get(renameTarget)
     if (!world) {
-        view.addView(label('Ese mundo ya no existe.', 490, 40, 18, '#8c2f2f', [ALIGN.CENTER_HORIZONTAL]))
+        view.addView(label('Ese mundo ya no existe.', 490, 40, 18, MENU_THEME.textDanger, [ALIGN.CENTER_HORIZONTAL]))
         view.addView(buttonRow([
-            button('Volver', 180, 48, () => navigate('play')),
+            button('Volver', 180, 48, () => navigate('play'), BTN_BG, true),
         ]))
         return view
     }
-    const warning = label('', 490, 34, 16, '#8c2f2f', [ALIGN.CENTER_HORIZONTAL])
+    const warning = label('', 490, 34, 16, MENU_THEME.textDanger, [ALIGN.CENTER_HORIZONTAL])
     const save = name => {
         if (worlds.rename(renameTarget, name)) {
             navigate('play')
@@ -212,11 +190,11 @@ function renameScreen() {
         onConfirm: save,
         onCancel: () => navigate('play'),
     })
-    view.addView(label('Escribe el nuevo nombre', 490, 30, 18, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(label('Escribe el nuevo nombre', 490, 30, 18, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
     view.addView(input)
     view.addView(warning)
     view.addView(buttonRow([
-        button('Guardar', 180, 48, () => save(input.value)),
+        button('Guardar', 180, 48, () => save(input.value), BTN_BG, true),
         button('Cancelar', 180, 48, () => navigate('play')),
     ]))
     // Foco inmediato y selección del nombre actual: al escribir se reemplaza.
@@ -227,17 +205,17 @@ function renameScreen() {
 
 function optionsScreen() {
     const view = panel('Opciones', 560)
-    view.addView(label('Controles táctiles', 490, 36, 20, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(label('Controles táctiles', 490, 36, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
     for (const [value, text] of [['auto', 'Auto'], ['on', 'Siempre'], ['off', 'Nunca']]) {
         const current = settings.get().touch
         const view_button = button(text, 340, 48, () => {
             if (settings.set({ touch: value }))
                 render()
         })
-        view_button.bind('bgcolor', () => Color.from(settings.get().touch == value ? '#4c7a3c' : BTN_BG))
+        view_button.bind('bgcolor', () => Color.from(settings.get().touch == value ? MENU_THEME.buttonOn : BTN_BG))
         view.addView(view_button)
     }
-    view.addView(button('Volver', 220, 48, () => navigate('main')))
+    view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }
 
@@ -249,8 +227,8 @@ function controlsScreen() {
         'Espacio / Enter — Interactuar',
         'Clic — Elegir un bloque',
     ])
-        view.addView(label(text, 580, 42, 20, '#333333', [ALIGN.CENTER_HORIZONTAL]))
-    view.addView(button('Volver', 220, 48, () => navigate('main')))
+        view.addView(label(text, 580, 42, 20, MENU_THEME.text, [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }
 
@@ -263,17 +241,17 @@ function modsScreen() {
     const errors = Array.isArray(api.errors) ? api.errors.slice(-4) : []
 
     if (!installed.length)
-        view.addView(label('No hay mods instalados.', 650, 44, 20, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+        view.addView(label('No hay mods instalados.', 650, 44, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
     for (const mod of installed) {
         const row = new LinearLayout({
             size: new Cord(660, 72),
-            bgcolor: '#a2a2a2',
-            border: { width: 1, color: '#ffffff' },
+            bgcolor: MENU_THEME.row,
+            border: { width: 1, color: MENU_THEME.rowEdge },
             padding: new Cord4(8, 6, 8, 6),
             gap: 8,
             orientation: ORIENTATION.HORIZONTAL,
         })
-        row.addView(label(`${mod.name ?? mod.id}  v${mod.version ?? '?'}`, 400, 56, 20, '#222222', [ALIGN.CENTER_VERTICAL]))
+        row.addView(label(`${mod.name ?? mod.id}  v${mod.version ?? '?'}`, 400, 56, 20, MENU_THEME.title, [ALIGN.CENTER_VERTICAL]))
         row.addView(button(mod.enabled ? 'Desactivar' : 'Activar', 170, 46, () => {
             const changed = mod.enabled
                 ? api.disable?.(mod.id)
@@ -286,15 +264,15 @@ function modsScreen() {
         view.addView(row)
     }
     if (errors.length)
-        view.addView(label(`Errores: ${errors.map(error => error.message).join(' | ')}`, 650, 60, 14, '#8c2f2f', [ALIGN.CENTER_HORIZONTAL]))
-    view.addView(button('Volver', 220, 48, () => navigate('main')))
+        view.addView(label(`Errores: ${errors.map(error => error.message).join(' | ')}`, 650, 60, 14, MENU_THEME.textDanger, [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }
 
 function mainScreen() {
     const view = panel('Minecraftsito Patatero', 560)
-    view.addView(label('Edición Patatero', 490, 30, 18, '#666666', [ALIGN.CENTER_HORIZONTAL]))
-    view.addView(button('Jugar', 380, 52, () => navigate('play')))
+    view.addView(label('◆ Edición Patatero', 490, 30, 18, MENU_THEME.accentDeep, [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(button('Jugar', 380, 52, () => navigate('play'), BTN_BG, true))
     view.addView(button('Opciones', 380, 52, () => navigate('options')))
     view.addView(button('Controles', 380, 52, () => navigate('controls')))
     view.addView(button('Mods', 380, 52, () => navigate('mods')))

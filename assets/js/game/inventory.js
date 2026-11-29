@@ -1,9 +1,11 @@
+"use strict"
+
 /**
-    * @typedef {Object} GRAPHIC_InventoryEntry
-    * @property {ImageView} type
-    * @property {TextView} amount
-    * @property {RelativeLayout} selected
-    */
+ * @typedef {Object} GRAPHIC_InventoryEntry
+ * @property {ImageView} type
+ * @property {TextView} amount
+ * @property {RelativeLayout} selected
+ */
 
 import { BLOCKS } from "../graphics/game_assets.js"
 import ImageView from "../ui/ImageView.js"
@@ -14,15 +16,51 @@ import { Cord4 } from "../ui/measures/cord4.js"
 import { RelativeLayout } from "../ui/RelativeLayout.js"
 import TextView from "../ui/TextView.js"
 import { ALIGN, ORIENTATION } from "../ui/View.js"
+import { InventoryView } from "../ui/InventoryView.js"
+import { process_recipe } from "./crafting.js"
 
 const MAX_STACK = 64
 export const INVENTORY_SIZE = new Cord(8, 4)
 
+/**
+ * Entrada plana que notifica al inventario cuando cambia. Las vistas enlazan
+ * `src`/`text` con `bindVersioned(..., () => inventory.revision)`.
+ */
+export function trackedEntry(inventory, type, amount) {
+    let currentType = type
+    let currentAmount = amount
+    const entry = {}
+    Object.defineProperties(entry, {
+        type: {
+            get: () => currentType,
+            set: value => {
+                if (!Object.is(currentType, value)) {
+                    currentType = value
+                    inventory?.bump()
+                }
+            },
+            enumerable: true,
+        },
+        amount: {
+            get: () => currentAmount,
+            set: value => {
+                if (!Object.is(currentAmount, value)) {
+                    currentAmount = value
+                    inventory?.bump()
+                }
+            },
+            enumerable: true,
+        },
+    })
+    return entry
+}
+
 export class InventoryEntry {
-    #type; #amount;
-    constructor(type, amount) {
+    #type; #amount; #owner
+    constructor(type, amount, owner = null) {
         this.#type = type
         this.#amount = amount
+        this.#owner = owner
 
         this.repr = new RelativeLayout({
             bgcolor: '#000000bb',
@@ -62,14 +100,20 @@ export class InventoryEntry {
     }
 
     set type(type) {
+        if (Object.is(this.#type, type))
+            return
         this.#type = type
+        this.#owner?.bump()
         this.repr_type.src = type
         if (type == BLOCKS.air)
             this.repr_amount.set_text('')
     }
 
     set amount(amount) {
+        if (Object.is(this.#amount, amount))
+            return
         this.#amount = amount
+        this.#owner?.bump()
         this.repr_amount.set_text(this.#type == BLOCKS.air?'':amount)
     }
 
@@ -79,18 +123,27 @@ export class InventoryEntry {
 
 export class Inventory {
     constructor() {
+        this.revision = 0
         /** @type {Array<Array<InventoryEntry>>} */
-            this.data = []
+        this.data = []
         for (let y = 0; y < INVENTORY_SIZE.y; y++) {
             /** @type {Array<InventoryEntry>} */
-                const row = []
-            for (let x = 0; x < INVENTORY_SIZE.x; x++) {
-                const entry = new InventoryEntry(BLOCKS.air, 0)
-                row.push(entry)
-            }
+            const row = []
+            for (let x = 0; x < INVENTORY_SIZE.x; x++)
+                row.push(new InventoryEntry(BLOCKS.air, 0, this))
             this.data.push(row)
         }
         this.hotbar_data = this.data[INVENTORY_SIZE.y - 1]
+
+        // Fila de crafteo: 4 entradas + resultado. Se mantiene fuera de `data`
+        // para no cambiar el tamaño del hotbar (8 slots) ni los índices del jugador.
+        /** @type {Array<{type:any,amount:number}>} */
+        this.crafting = []
+        for (let i = 0; i < 5; i++)
+            this.crafting.push(trackedEntry(this, BLOCKS.air, 0))
+
+        /** @type {{x:number|null,y:number|null}} */
+        this.selected = { x: null, y: null }
 
         this.hotbar = new LinearLayout({
             bgcolor: '#999d',
@@ -106,72 +159,40 @@ export class Inventory {
             padding: new Cord4(8, 8, 0, 8),
             gap: 8,
         })
+        for (let i = 0; i < this.hotbar_data.length; i++)
+            this.hotbar.addView(this.hotbar_data[i].repr)
 
-        this.main = new LinearLayout({
-            bgcolor: '#eee',
-            size: new Cord(
-                C_SUM(C_PERCENTAGE(80), 16),
-                CONTAINER_REFERENCE.WRAP_CONTENT,
-            ),
-            position: new Cord(
-                C_SUB(C_PERCENTAGE(10), 8),
-                C_PERCENTAGE(40),
-            ),
-            border: {
-                color: '#999d',
-                width: 3,
-            },
-            orientation: ORIENTATION.VERTICAL,
-            padding: 8,
-            gap: 4,
-        })
+        // Sustituye al antiguo panel: el diálogo visual completo vive en ui/.
+        this.main = new InventoryView({ inventory: this })
+    }
 
-        for (let y = 0; y < this.data.length - 1; y++) {
-            const row = this.data[y]
-            const row_repr = new LinearLayout({
-                bgcolor: '#999d',
-                size: new Cord(
-                    CONTAINER_REFERENCE.MATCH_PARENT,
-                    CONTAINER_REFERENCE.WRAP_CONTENT,
-                ),
-                orientation: ORIENTATION.HORIZONTAL,
-                padding: new Cord4(8, 8, 0, 8),
-                gap: 8,
-            })
-            for (let x = 0; x < row.length; x++) {
-                const entry = row[x].repr
-                row_repr.addView(entry)
-            }
-            this.main.addView(row_repr)
-        }
+    bump() { this.revision++ }
 
-        for (let i = 0; i < 8; i++) {
-            const entry = this.hotbar_data[i].repr
-            this.hotbar.addView(entry)
-        }
+    entryAt(row, col) {
+        return row === 4 ? this.crafting[col] : this.data[row]?.[col]
     }
 
     /**
-        * @param {any} item 
-        */
+     * @param {any} item
+     */
     add_item(item) {
         let first_empty = null
         let first_uncomplete = null
         const hotbar = this.hotbar_data
 
         for (let x = 0; x < hotbar.length; x++) {
-                const entry = hotbar[x]
-                switch (entry.type) {
-                    case BLOCKS.air:
-                        if (first_empty == null)
-                            first_empty = entry
-                        break
-                    case item:
-                        if (entry.amount < MAX_STACK) {
-                            entry.amount++
-                            return true
-                        }
-                }
+            const entry = hotbar[x]
+            switch (entry.type) {
+                case BLOCKS.air:
+                    if (first_empty == null)
+                        first_empty = entry
+                    break
+                case item:
+                    if (entry.amount < MAX_STACK) {
+                        entry.amount++
+                        return true
+                    }
+            }
         }
 
         for (let y = 0; y < this.data.length - 1; y++) {
@@ -203,5 +224,172 @@ export class Inventory {
         }
 
         return false
+    }
+
+    /** Alias de la referencia histórica; `/give` sigue usando add_item. */
+    give(block) {
+        for (const slot of this.hotbar_data) {
+            if (slot.type == block && slot.amount < MAX_STACK) {
+                slot.amount++
+                return true
+            }
+        }
+        for (const slot of this.hotbar_data) {
+            if (slot.type == BLOCKS.air) {
+                slot.type = block
+                slot.amount = 1
+                return true
+            }
+        }
+        for (let y = 0; y < this.data.length - 1; y++) {
+            for (const slot of this.data[y]) {
+                if (slot.type == block && slot.amount < MAX_STACK) {
+                    slot.amount++
+                    return true
+                }
+            }
+        }
+        for (let y = 0; y < this.data.length - 1; y++) {
+            for (const slot of this.data[y]) {
+                if (slot.type == BLOCKS.air) {
+                    slot.type = block
+                    slot.amount = 1
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    selectSlot(x, y) {
+        const sel = this.selected
+        if (sel.x == null) {
+            const block = this.entryAt(y, x)
+            if (!block || block.type == BLOCKS.air)
+                return
+            sel.x = x
+            sel.y = y
+            this.bump()
+            return
+        }
+        if (sel.x === x && sel.y === y) {
+            sel.x = null
+            sel.y = null
+            this.bump()
+            return
+        }
+        this.swap_slots({ x: sel.x, y: sel.y }, { x, y })
+        sel.x = null
+        sel.y = null
+        this.bump()
+    }
+
+    /**
+     * Consume los ingredientes que alimentaron la receta. `exclude` es el
+     * slot de entrada que acaba de recibir el resultado arrastrado: ya no es
+     * un ingrediente y descontarlo crearía/destruiría objetos.
+     * @param {number|null} exclude
+     */
+    consumeCrafting(exclude = null) {
+        for (let i = 0; i < 4; i++) {
+            if (i === exclude)
+                continue
+            const slot = this.crafting[i]
+            if (slot.type != BLOCKS.air)
+                slot.amount--
+            if (slot.amount <= 0) {
+                slot.amount = 0
+                slot.type = BLOCKS.air
+            }
+        }
+    }
+
+    /**
+     * El slot resultado es una vista derivada de los 4 ingredientes: se
+     * recalcula siempre, aunque ya contuviera algo, para que una receta rota
+     * por un nuevo ingrediente no deje un objeto guión (stick×4 sin fuente).
+     */
+    refreshCraftResult() {
+        const result = this.crafting[4]
+        const filler = { type: BLOCKS.air, amount: 0 }
+        const crafted_item = process_recipe([
+            [this.crafting[0], this.crafting[1], filler],
+            [this.crafting[2], this.crafting[3], filler],
+            [filler, filler, filler],
+        ])
+        result.type = crafted_item.type
+        result.amount = crafted_item.amount
+    }
+
+    /**
+     * Posproceso de cualquier swap que toca la rejilla o el resultado:
+     * tomar el resultado consume los ingredientes (excluyendo el slot de
+     * entrada que lo recibió) y, en todos los casos, se recalcula el resultado
+     * a partir de los ingredientes actuales.
+     */
+    afterCraftSwap(slot1, slot2) {
+        const touchesGrid = slot1.y === 4 && slot1.x < 4 || slot2.y === 4 && slot2.x < 4
+        const takesResult = slot1.y === 4 && slot1.x === 4
+        if (!touchesGrid && !takesResult)
+            return
+        if (takesResult) {
+            const exclude = slot2.y === 4 && slot2.x < 4 ? slot2.x : null
+            this.consumeCrafting(exclude)
+        }
+        this.refreshCraftResult()
+    }
+
+    /**
+     * Intercambia el contenido (no las vistas) de dos slots. Port de la
+     * referencia histórica: apilamiento, consumo de los 4 slots de crafteo y
+     * recálculo del resultado.
+     * @param {{x:number,y:number}} slot1
+     * @param {{x:number,y:number}} slot2
+     */
+    swap_slots(slot1, slot2) {
+        const first = this.entryAt(slot1.y, slot1.x)
+        if (!first || first.type == BLOCKS.air)
+            return
+        const second = this.entryAt(slot2.y, slot2.x)
+        if (!second)
+            return
+
+        // Regla general para (4,4): es una vista derivada, no un objeto del
+        // jugador. Cualquier objeto que se intente meter en él se rechaza; el
+        // resultado solo puede SALIR hacia un destino vacío o del mismo tipo.
+        // Un resultado vacío es siempre no-op y nunca consume ingredientes.
+        const isResult = slot => slot.y === 4 && slot.x === 4
+        if (isResult(slot2))
+            return
+        if (isResult(slot1)) {
+            if (first.amount <= 0)
+                return
+            if (second.type != BLOCKS.air && second.type !== first.type)
+                return
+        }
+
+        this.bump()
+        if (first.type == second.type) {
+            second.amount += first.amount
+            const res = second.amount - MAX_STACK
+            if (res > 0) {
+                second.amount = MAX_STACK
+                first.amount = res
+                return
+            }
+            first.amount = 0
+            first.type = BLOCKS.air
+            this.afterCraftSwap(slot1, slot2)
+            return
+        }
+
+        const t = first.type
+        const a = first.amount
+        first.type = second.type
+        first.amount = second.amount
+        second.type = t
+        second.amount = a
+
+        this.afterCraftSwap(slot1, slot2)
     }
 }

@@ -111,18 +111,21 @@ export function fail(scope, error, options = {}) {
         if (rec.entry && state.errors.includes(rec.entry)) {
             rec.entry.count = rec.count
             rec.entry.message = message
+            if (options.mod !== undefined)
+                rec.entry.mod = options.mod
             if (rec.count <= WARN_LIMIT)
                 console.warn(`[mods] ${scope}: ${message} (x${rec.count})`)
             return rec.entry
         }
-        const entry = { mod: currentMod, scope, message, count: rec.count }
+        const mod = options.mod ?? currentMod
+        const entry = { mod, scope, message, count: rec.count }
         state.errors.push(entry)
         capErrors()
         rec.entry = entry
         console.warn(`[mods] ${scope}: ${message}`)
         return entry
     }
-    const entry = { mod: currentMod, scope, message, count: 1 }
+    const entry = { mod: options.mod ?? currentMod, scope, message, count: 1 }
     state.errors.push(entry)
     capErrors()
     console.warn(`[mods] ${scope}: ${message}`)
@@ -261,21 +264,35 @@ export function registerGenerator(name, fn) {
         warn(`registerGenerator: ${name} ya existe; se sustituye`)
     state.generators[name] = fn
     state.generatorOwners[name] = currentMod
-    emit()
+    emit({ type: 'generation', ...state.generation })
     return true
 }
 
 export function useGenerator(name) {
     if (typeof name !== 'string' || name === 'default') {
         state.generation.generator = 'default'
-        return true
-    }
-    if (!state.generators[name]) {
+    } else if (!state.generators[name]) {
         warn(`useGenerator: ${name} no está registrado`)
         return false
+    } else {
+        state.generation.generator = name
     }
-    state.generation.generator = name
+    emit({ type: 'generation', ...state.generation })
     return true
+}
+
+/**
+ * Generador efectivo del registro. No importa nada del juego: el shell es quien
+ * enlaza `fn` al Map (map.js no importa este módulo para evitar el ciclo).
+ * `version` identifica la configuración de generación, no al mod dueño.
+ */
+export function getActiveGenerator() {
+    const name = typeof state.generation?.generator === 'string'
+        ? state.generation.generator : 'default'
+    const version = Number.isFinite(state.generation?.genVersion)
+        ? state.generation.genVersion : 1
+    const registered = name === 'default' ? null : state.generators[name]
+    return { name, version, fn: typeof registered === 'function' ? registered : null }
 }
 
 export function addRecipe(scheme, result) {
@@ -404,8 +421,10 @@ export function clearMod(modId) {
     }
 
     const commands = []
-    const consoleRegistry = globalThis.__commands?.registry
-    const pruneConsole = consoleRegistry instanceof globalThis.Map
+    // La consola tiene su propia copia de los comandos (bridgeApi). api.js no
+    // conoce ni toca globales: entrega `commandRuns` al suscriptor que decidirá
+    // podar su copia solo mientras siga apuntando al handler del mod.
+    const commandRuns = {}
     for (const [name, owner] of state.commandOwners) {
         if (owner !== modId)
             continue
@@ -414,14 +433,8 @@ export function clearMod(modId) {
         state.commands.delete(name)
         state.commandOwners.delete(name)
         commands.push(name)
-        // bridgeApi() copia los comandos al registro de la consola y esa copia
-        // no escucha onChange. Se poda solo si sigue apuntando al handler del
-        // mod: si otra implementación lo sustituyó, se conserva.
-        if (pruneConsole) {
-            const installed = consoleRegistry.get(name)
-            if (!installed || !run || installed.run === run)
-                consoleRegistry.delete(name)
-        }
+        if (typeof run === 'function')
+            commandRuns[name] = run
     }
 
     const generators = []
@@ -468,7 +481,7 @@ export function clearMod(modId) {
         return false
     emit({
         type: 'mod-disabled', mod: modId, blocks, items,
-        overrides: [...overrides], hooks, commands, generators,
+        overrides: [...overrides], hooks, commands, commandRuns, generators,
         biomes, recipes, views,
     })
     return true
@@ -482,6 +495,7 @@ export const api = {
     registerBiome,
     registerGenerator,
     useGenerator,
+    getActiveGenerator,
     addHook,
     notify,
     registerCommand,

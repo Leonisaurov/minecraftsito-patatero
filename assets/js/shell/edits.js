@@ -2,11 +2,11 @@
 
 import { BLOCKS } from '../graphics/game_assets.js'
 import { getRegistries } from '../mods/api.js'
+import { exists as worldExists } from './world-store.js'
 
 // Persistencia del delta del jugador. No importa worlds.js ni game.js: la
-// lectura de metadatos se hace directamente en localStorage para evitar ciclos.
+// existencia del mundo se consulta al dueño de la clave (world-store.js).
 const KEY_PREFIX = 'mcp.world.edits.'
-const WORLDS_KEY = 'mcp.worlds.v1'
 const VERSION = 1
 const DEBOUNCE_MS = 1500
 const COLON_COORD = /^(-?\d+):(-?\d+)$/
@@ -95,16 +95,6 @@ function sameConfig(stored, current) {
     return configKey(stored?.mods) === configKey(current.mods) &&
         (stored?.generator ?? 'default') === current.generator &&
         finite(stored?.genVersion, 1) === current.genVersion
-}
-
-function worldExists(worldId) {
-    try {
-        const state = JSON.parse(globalThis.localStorage?.getItem(WORLDS_KEY) ?? 'null')
-        return !!state && Array.isArray(state.worlds) &&
-            state.worlds.some(world => world && world.id === worldId)
-    } catch {
-        return false
-    }
 }
 
 /** Los textos de coordenada aceptados por Cord.toString y por el formato x:y. */

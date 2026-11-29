@@ -1,10 +1,11 @@
 "use strict"
 
 import { setUpdate, ctx, canvas, notify_resize, notify_click, rawDt, lastDt } from './canvas.js'
-import { keys, keyUp } from './inputs.js'
-import { ACTIONS, is_pressed } from './shell/controls.js'
+import { keys, mouse, keyUp } from './inputs.js'
+import { ACTIONS, ATTACK_KEY, is_pressed } from './shell/controls.js'
 import { BLOCKS } from './graphics/game_assets.js'
-import { Camera } from './game/camera.js'
+import { api as modsApi } from './mods/api.js'
+import { Camera, tryAttack } from './game/camera.js'
 import { Map } from './game/map.js'
 import { Player } from './game/player.js'
 import { World } from './game/world.js'
@@ -30,6 +31,24 @@ camera.position.y = player.position.y
 notify_resize(camera)
 notify_click(camera)
 
+// Un único contexto mutable por frame: los hooks reciben siempre el mismo
+// objeto; sólo se reescriben sus campos (ni un objeto nuevo por frame).
+const frameCtx = {
+    dt: 0,
+    phase: 'before',
+    world, map, player, camera, keys, mouse, ctx, canvas,
+}
+
+// Boot se awaits en el entry HTML, pero el bridge puede sustituirse en un arnés;
+// resolverlo en cada notify cuesta una propiedad y mantiene un único api.
+const apiForHooks = () => globalThis.__mods?.api ?? modsApi
+const notifyHooks = name => {
+    const api = apiForHooks()
+    if (api && typeof api.notify === 'function')
+        api.notify(name, frameCtx)
+    // api.notify ya captura y deduplica los fallos de cada hook.
+}
+
 const draw = () => {
     ctx.fillStyle = 'paleturquoise'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
@@ -39,6 +58,11 @@ const draw = () => {
 
 const a = Cord.empty()
 const update = dt => {
+    frameCtx.dt = dt
+    frameCtx.phase = 'before'
+    notifyHooks('player:beforeUpdate')
+    notifyHooks('frame')
+
     a.x = 0
     a.y = 0
     if (is_pressed(ACTIONS.LEFT)) {
@@ -55,8 +79,11 @@ const update = dt => {
             player.can_jump = false
         }
     }
-    if (keys.mouseLeft) {
-        // player.do(Player.Action.ATTACK, camera.selected_tile)
+    if (keys.mouseLeft || is_pressed(ATTACK_KEY)) {
+        const commands = globalThis.__commands
+        if (!commands?.isOpen && !player.is_inventory_open &&
+            !player.inventory?.is_inventory_open)
+            tryAttack(player, camera.selected_tile)
     }
     if (keys.mouseRight) {
         player.do(Player.Action.INTERACT, camera.selected_tile)
@@ -64,8 +91,12 @@ const update = dt => {
     player.applyForce(a)
 
     world.update(dt)
+    notifyHooks('player:update')
     camera.update(dt)
+    notifyHooks('camera:update')
     draw()
+    frameCtx.phase = 'after'
+    notifyHooks('frame')
 }
 
 keyUp(ACTIONS.INVENTORY, () => {
@@ -80,6 +111,8 @@ const GAME_OWNER = Symbol('mcp.game.globals')
 // No se congela porque el shell necesita publicar su facade aquí.
 const hook = {
     shell: null,
+    // Mismo objeto que reciben los hooks: observable sin asignar por frame.
+    frame: frameCtx,
     snapshot() {
         return {
             t: performance.now(),

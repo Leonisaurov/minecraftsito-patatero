@@ -2,7 +2,7 @@
 
 import { BLOCKS } from "../graphics/game_assets.js"
 import { Cord } from "../ui/measures/cord.js"
-import { api as modApi } from "../mods/api.js"
+import { api as modApi, onChange as modOnChange } from "../mods/api.js"
 import { worlds } from "./worlds.js"
 import { edits, blockForId } from "./edits.js"
 
@@ -148,6 +148,31 @@ export function bridgeApi(commands, api) {
                 try { commands.registerCommand(name, spec) } catch {}
             })
         } catch {}
+    }
+
+    // bridgeApi copia los comandos del mod al Map de la consola; clearMod no
+    // sustituye ese Map, sólo anuncia qué `run` aportó cada mod. Podamos aquí
+    // las entradas que todavía apuntan a esa función, sin tocar las ajenas.
+    const subscribe = typeof api.onChange === 'function' ? api.onChange : modOnChange
+    if (typeof subscribe === 'function' && !commands.__mcpModsUnsubscribe) {
+        // onChange llama al listener como (registros, payload); el primer
+        // argumento es el registro, no el evento. Se aceptan las dos formas.
+        const unsubscribe = subscribe((registries, event) => {
+            const payload = event?.type ? event : (registries?.type ? registries : null)
+            if (!payload || payload.type !== 'mod-disabled' || !payload.commandRuns)
+                return
+            const runs = payload.commandRuns
+            const registry = commands.registry
+            if (!(registry instanceof Map))
+                return
+            for (const [name, installed] of [...registry.entries()]) {
+                const run = installed?.run
+                if (typeof run === 'function' && runs[name] === run)
+                    registry.delete(name)
+            }
+        })
+        commands.__mcpModsUnsubscribe = typeof unsubscribe === 'function'
+            ? unsubscribe : () => {}
     }
 }
 

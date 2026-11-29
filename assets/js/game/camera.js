@@ -14,6 +14,25 @@ import { Cord4 } from "../ui/measures/cord4.js"
 import { RelativeLayout } from "../ui/RelativeLayout.js"
 import { Player } from "./player.js"
 
+const ATTACK_COOLDOWN_MS = 220
+let lastAttackAt = -Infinity
+
+/**
+ * Único punto de ataque: comparten cooldown el clic izquierdo (camera.click) y
+ * el teclado/táctil (game.js). Así no hace falta tocar player.js ni duplicar
+ * temporizadores. Devuelve true sólo cuando se ejecutó la acción.
+ */
+export function tryAttack(player, tile) {
+    if (!player || typeof player.do !== 'function' || !tile)
+        return false
+    const now = globalThis.performance?.now?.() ?? Date.now()
+    if (now - lastAttackAt < ATTACK_COOLDOWN_MS)
+        return false
+    lastAttackAt = now
+    player.do(Player.Action.ATTACK, tile)
+    return true
+}
+
 export class Camera extends Entity {
     constructor({ world, player, tiles }) {
         super()
@@ -152,6 +171,6 @@ export class Camera extends Entity {
             const clicked = ui.click(click)
             if (clicked) return
         }
-        this.player.do(Player.Action.ATTACK, this.selected_tile)
+        tryAttack(this.player, this.selected_tile)
     }
 }
