@@ -5,8 +5,10 @@ import TextView from "./TextView.js"
 import { Cord } from "./measures/cord.js"
 import { VISIBILITY } from "./View.js"
 
-const CARET_WIDTH = 2
-const CARET_BLINK_MS = 500
+const CARET_WIDTH = 3
+const CARET_COLOR = '#2d7d78'
+const CARET_MIN_HEIGHT = 18
+const FOCUS_BORDER_WIDTH = 2
 
 /**
  * Campo de texto sobre el canvas: un <input> oculto gestiona IME y teclado
@@ -138,9 +140,8 @@ export class InputView extends TextView {
         this.el.style.width = `${rect.w}px`
         this.el.style.height = `${rect.h}px`
 
+        // Cursor y borde de foco permanentes: sin parpadeo, visibles en cada frame.
         if (!(this.focused || document.activeElement === this.el))
-            return
-        if (Math.floor(performance.now() / CARET_BLINK_MS) % 2 != 0)
             return
 
         const props = this.textProperties
@@ -150,10 +151,13 @@ export class InputView extends TextView {
         const maxX = this.position.x + this.size.x - this.padding.h - CARET_WIDTH
         ctx.save()
         ctx.globalAlpha = 1
-        ctx.fillStyle = props.color.toString()
+        ctx.fillStyle = CARET_COLOR
         ctx.fillRect(Math.min(end, maxX),
                      this.position.y + this.text_position.y + this.padding.y,
-                     CARET_WIDTH, props.size.y)
+                     CARET_WIDTH, Math.max(CARET_MIN_HEIGHT, props.size.y))
+        ctx.strokeStyle = CARET_COLOR
+        ctx.lineWidth = FOCUS_BORDER_WIDTH
+        ctx.strokeRect(this.position.x, this.position.y, this.size.x, this.size.y)
         ctx.restore()
     }
 
