@@ -1,7 +1,7 @@
 "use strict"
 
 import { ctx } from "../canvas.js"
-import { Cord } from "../map.js"
+// import { Cord } from "../measures/cord.js";
 import TextView from "./TextView.js"
 import { ALIGN, View } from "./View.js"
 
@@ -21,12 +21,13 @@ class Button extends TextView {
         */
     constructor({
         size, position, bgcolor, align = [], padding = 0, border,
-        text = 'TextView', textProperties,
+        text = 'TextView', textProperties, on_click,
         onclick = () => {},
     }) {
         super({
             size, position, bgcolor, align, padding, border,
-            text, textProperties
+            text, textProperties,
+            on_click,
         })
 
         this.bgcolor_changed = false

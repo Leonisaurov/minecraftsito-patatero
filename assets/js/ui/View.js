@@ -1,99 +1,39 @@
 "use strict"
 
 import { canvas, ctx } from "../canvas.js"
-import { Cord } from "../map.js"
+import { Cord } from "./measures/cord.js";
+import { Cord4 } from "./measures/cord4.js"
+import { gettype, todo } from "../utils.js"
+
 import { Color } from "./Color.js"
-import LinearLayout from "./LinearLayout.js"
-
-const cord4_pattern = /^(-?\d+):(-?\d+)~(-?\d+):(-?\d)$/
-
-export class Cord4 {
-    constructor(x, y, h, w) {
-        this.x = (x == null?null:parseInt(x))
-        this.y = (y == null?null:parseInt(y))
-        this.h = (h == null?null:parseInt(h))
-        this.w = (w == null?null:parseInt(w))
-    }
-
-    get 0() {
-        return this.x
-    }
-
-    get 1() {
-        return this.y
-    }
-
-    get 2() {
-        return this.h
-    }
-
-    get 3() {
-        return this.w
-    }
-
-    copy() {
-        return new Cord4(this.x, this.y, this.h, this.w)
-    }
-
-    add(cord) {
-        this.x += cord.x;
-        this.y += cord.y;
-        this.h += cord.h
-        this.w += cord.w
-
-        return this
-    }
-
-    toAdd(cord) {
-        const new_cord = this.copy()
-        return new_cord.add(cord)
-    }
-
-    sub(cord) {
-        this.x -= cord.x;
-        this.y -= cord.y;
-        this.h -= cord.h
-        this.w -= cord.w
-
-        return this
-    }
-
-    equals(cord) {
-        return (
-            this.x == cord.x && this.y == cord.y &&
-            this.h == cord.h && this.w == cord.w
-        )
-    }
-
-    static from(repr) {
-        let [_, x, y, h, w] = cord4_pattern.exec(repr)
-        if (x && y)
-            return new Cord4(x, y, h, w)
-    }
-
-    static with(num) {
-        return new Cord4(num, num, num, num)
-    }
-
-    toString() {
-        return `${this.x}:${this.y}~${this.h}:${this.w}`
-    }
-}
 
 /**
-    * @enum
+    * @type {{CENTER_HORIZONTAL: AlignParam, CENTER_VERTICAL: AlignParam, LEFT: AlignParam, RIGHT: AlignParam, TOP: AlignParam, BOTTOM: AlignParam}}
     */
-export const ALIGN = {
-    CENTER_HORIZONTAL: 'CENTER_HORIZONTAL',
-    CENTER_VERTICAL: 'CENTER_VERTICAL',
-}
+export const ALIGN = Object.freeze({
+    CENTER_HORIZONTAL: Symbol('CENTER_HORIZONTAL'),
+    CENTER_VERTICAL: Symbol('CENTER_VERTICAL'),
+    LEFT: Symbol('LEFT'),
+    RIGHT: Symbol('RIGHT'),
+    TOP: Symbol('TOP'),
+    BOTTOM: Symbol('BOTTOM'),
+})
 
 /**
-    * @enum
+    * @type {{VERTICAL: OrientationParam, HORIZONTAL: OrientationParam}}
     */
 export const ORIENTATION = {
     VERTICAL: 'VERTICAL',
     HORIZONTAL: 'HORIZONTAL',
+}
+
+/**
+    * @type {{VISIBLE: VisibilityParam, INVISIBLE: VisibilityParam, GONE: VisibilityParam}}
+    */
+export const VISIBILITY = {
+    VISIBLE: 'VISIBLE',
+    INVISIBLE: 'INVISIBLE',
+    GONE: 'GONE',
 }
 
 const DEFAULT_VIEW_BGCOLOR = ''
@@ -104,63 +44,99 @@ const DEFAULT_VIEW_BGCOLOR = ''
     * @property {string} color
     */
 
+/***
+ * @typedef {function(View): boolean} OnClickListener
+ */
+
 export class View {
     /**
         * @param {Object} param0 
         * @param {Cord} param0.size 
+        * @param {Cord4} param0.padding
         * @param {Cord} param0.position 
-        * @param {ALIGN} param0.align 
+        * @param {AlignParam} param0.align 
         * @param {Color|string} param0.bgcolor 
         * @param {Border} param0.border 
+        * @param {VisibilityParam} param0.visibility
         * @param {View} param0.father
+        * @param {OnClickListener} on_click
         */
-    constructor({ size, position = new Cord(0, 0), bgcolor, align, padding = 0, border, father }) {
-        this.size = size
-
-        this.position = position 
-
+    constructor({ 
+        size = Cord.wrap(), position = Cord.empty(), bgcolor, align, 
+        visibility = VISIBILITY.VISIBLE,
+        padding = Cord4.empty(), border, father, on_click }) {
         /** @type {LinearLayout} */
         this.father = father
+        this.on_click = on_click
 
-        this.bgcolor = Color.from(bgcolor)
+        switch (gettype(size)) {
+            case 'Cord': this.defined_size = size.copy(); break
+            default: this.defined_size = Cord.empty()
+        }
+        this.size = this.defined_size.flat()
+        this.used_size = new Cord(0, 0)
 
-        this.align = (
-            Array.isArray(align)?align:[align]
-        )
+        switch (gettype(padding)) {
+            case 'Cord4': this.padding = padding; break
+            case 'object': this.padding = Cord4.from(padding); break
+            case 'number': this.padding = Cord4.with(padding); break
+            default: this.padding = Cord4.empty()
+        }
+        this.inner_size = this.size.toSub(this.padding)
+        this.total_inner_size = this.inner_size.copy()
 
-        this.padding = (
-            typeof padding == 'object' && padding.constructor.name == 'Cord4'?padding:Cord4.with(padding)
-        )
+        this.defined_position = position 
+        this.position = this.defined_size.flat()
 
         this.border = border
+        this.bgcolor = Color.from(bgcolor)
+        this.visibility = visibility ?? VISIBILITY.VISIBLE
+        switch(gettype(align)) {
+            case 'Set': this.align = align; break;
+            case 'Array': this.align = new Set(align); break
+            case null: this.align = new Set(); break
+            default: this.align = new Set([align])
+        }
+    }
 
-        /** @type {Cord} */
-        // this.last_click = null
-        // this.dot_radius = 10
+    resize_up() {
+        this.resize(this.father)
+        if (this.father)
+            this.father.resize_up()
     }
 
     resize(father) {
         if (father == null)
             father = canvas
-        if (this.last_father_size) {
-            this.last_father_size.sub(father.size)
-        }
-        this.size.resize(this.size, father.size)
-        this.last_father_size = father.size.copy()
+
+        this.defined_size.assing_containers(father.total_inner_size, father.inner_size, father.defined_size, this.used_size.toAdd(this.padding))
+        this.size = this.defined_size.flat()
+
+        this.defined_position.assing_containers(father.total_inner_size, father.inner_size, father.defined_size, this.size)
+        this.position = this.defined_position.flat()
+
+        this.inner_size = this.size.toSub(this.padding)
+        this.total_inner_size = this.inner_size.copy()
     }
 
     /**
         * @param {Cord} click 
         */
     click(click) {
-        // this.last_click = click.copy()
+        if (this.visibility != VISIBILITY.VISIBLE)
+            return
         if ((click.x >= this.position.x && click.x <= this.position.x + this.size.x) &&
-            (click.y >= this.position.y && click.y <= this.position.y + this.size.y))
-            return true
+            (click.y >= this.position.y && click.y <= this.position.y + this.size.y)) {
+            return this.on_click?(this.on_click(this) ?? true):true
+        }
+            // return this.on_click?this.on_click(this):true
         return false
     }
 
     draw() {
+        if (this.visibility != VISIBILITY.VISIBLE)
+            return
+        ctx.globalAlpha = this.bgcolor.alpha / 255
         if (this.bgcolor != '') {
             ctx.fillStyle = this.bgcolor
             ctx.fillRect(this.position.x, this.position.y, this.size.x, this.size.y)
@@ -171,8 +147,7 @@ export class View {
             ctx.lineWidth = this.border.width
             ctx.strokeRect(this.position.x, this.position.y, this.size.x, this.size.y)
         }
-
-        return this.position.toAdd(this.size)
+        ctx.globalAlpha = 1
     }
 
     update(delta) {

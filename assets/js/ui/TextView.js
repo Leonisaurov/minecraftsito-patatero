@@ -1,11 +1,12 @@
 "use strict"
 
 import { ctx } from "../canvas.js"
-import { Cord } from "../map.js"
+import { Cord } from "./measures/cord.js";
+import { gettype } from "../utils.js"
 import { Color } from "./Color.js"
 import { ALIGN, View } from "./View.js"
 
-class TextView extends View {
+export class TextView extends View {
     static TextViewProperties = class {
         constructor({ font_size = 10, color = '#000', font = 'Caskaydia', }) {
             this.font_size = font_size
@@ -30,28 +31,34 @@ class TextView extends View {
 
     constructor({
         size, position, bgcolor, align = [], padding = 0, border,
-        text = "TextView", textProperties
+        text = "TextView", textProperties, on_click
     }) {
-        super({ size, position, bgcolor, align, padding, border, })
+        super({ size, position, bgcolor, align, padding, border, on_click, })
         this.text = text
         this.text_position = new Cord(0, 0)
 
-        this.textProperties = textProperties || new TextView.TextViewProperties({})
+        switch (gettype(textProperties)) {
+            case 'TextViewProperties': this.textProperties = textProperties; break
+            case 'object': this.textProperties = new TextView.TextViewProperties(textProperties); break;
+            default: this.textProperties = new TextView.TextViewProperties({})
+        }
         this.textProperties.refresh(text)
+        this.used_size = this.textProperties.size
+    }
+
+    set_text(text) {
+        this.text = text
+        this.textProperties.refresh(text)
+        this.used_size = this.textProperties.size
+        this.resize_up()
     }
 
     resize(father) {
         super.resize(father)
-        for (let align of this.align) {
-            switch (align) {
-                case ALIGN.CENTER_HORIZONTAL:
-                    this.text_position.x = this.size.x / 2 - this.textProperties.size.x / 2 - this.padding.x - this.padding.w
-                    break;
-                case ALIGN.CENTER_VERTICAL:
-                    this.text_position.y = this.size.y / 2 - this.textProperties.size.y / 2 - this.padding.y
-                    break;
-            }
-        }
+        if (this.align.has(ALIGN.CENTER_HORIZONTAL))
+            this.text_position.x = (this.size.x - this.padding.x - this.padding.h) / 2 - this.textProperties.size.x / 2
+        if (this.align.has(ALIGN.CENTER_VERTICAL))
+            this.text_position.y = (this.size.y - this.padding.y - this.padding.w) / 2 - this.textProperties.size.y / 2
     }
 
     click(click) {
@@ -60,11 +67,21 @@ class TextView extends View {
 
     draw() {
         const move = super.draw()
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(this.position.x + this.padding.x, this.position.y + this.text_position.y + this.padding.y,
+                 this.position.x - this.padding.x - this.padding.h + this.size.x, this.position.y + this.text_position.y - this.padding.y - this.padding.x + this.size.y)
+        ctx.clip()
 
         ctx.fillStyle = this.textProperties.color
         ctx.font = this.textProperties.toString()
-        ctx.fillText(this.text, this.position.x + this.text_position.x + this.padding.x, this.position.y + this.text_position.y + this.textProperties.size.y + this.padding.y, this.size.x - this.padding.h * 2, this.size.y - this.padding.w * 2)
+        ctx.fillText(this.text, this.position.x + this.text_position.x + this.padding.x, this.position.y + this.text_position.y + this.textProperties.size.y + this.padding.y, this.used_size.x, this.used_size.y)
 
+        ctx.restore()
+        // ctx.beginPath()
+        // ctx.arc(this.size.x / 2 - this.used_size.x / 2, this.size.y / 2 - this.used_size.y / 2, 3, 0, Math.PI * 2)
+        // ctx.fillStyle = 'red'
+        // ctx.fill()
         return move
     }
 }

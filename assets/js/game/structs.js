@@ -1,5 +1,5 @@
-import { BLOCKS } from "./graphics.js";
-import { Cord } from "./map.js";
+import { BLOCKS } from "../graphics/game_assets.js";
+import { Cord } from "../ui/measures/cord.js";
 
 /**
     * @enum

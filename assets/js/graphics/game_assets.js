@@ -1,6 +1,6 @@
 import { loadImage } from "./image.js";
 
-const dry = path => ({
+export const dry = path => ({
     name: path,
     img: loadImage(`/assets/images/${path}.png`),
 })
@@ -50,4 +50,5 @@ export const UI_GRAPHICS = {
     guiButton: dry('gui-btn'),
     inventory: dry('inventory'),
     inventoryBtn: dry('inventoryBtn'),
+    crosshair: dry('crosshair'),
 }

@@ -1,8 +1,7 @@
 "use strict"
 
-import { BLOCKS, ITEMS } from "./graphics.js"
-import { AreImagesLoaded } from "./image.js"
-import { Cord } from "./map.js"
+import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
+import { Cord } from "../ui/measures/cord.js"
 
 const RECIPES = []
 
@@ -26,7 +25,7 @@ registe_recipe([
 })
 
 /**
-    * @param {Array<Array<import("./inventory").InventoryEntry>>} table 
+    * @param {Array<Array<import("./Inventory.js").InventoryEntry>>} table 
     */
 export function process_recipe(table) {
     let items = 0

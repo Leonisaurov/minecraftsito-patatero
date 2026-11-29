@@ -1,8 +1,8 @@
-import { BLOCKS, UI_GRAPHICS } from "./graphics.js"
-import { ctx, draw_image, notify_resize } from "./canvas.js";
+import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
+import { ctx, draw_image, notify_resize } from "../canvas.js";
 import { Camera } from './camera.js'
 import { Player } from "./player.js";
-import { Cord } from "./map.js";
+import { Cord } from "../ui/measures/cord.js";
 import { process_recipe } from "./crafting.js";
 
 /**
@@ -17,15 +17,12 @@ const MAX_STACK = 64
     * @class
     */
 export class Inventory {
-    constructor(camera, player) {
-        /** @type {Camera} */
-        this.camera = camera;
+    constructor(player) {
         /** @type {Player} */
         this.player = player
 
         /** @type {Array<Array<InventoryEntry>>} */
         this.inventory = []
-        this.is_inventory_visible = true
 
         for (let y = 0; y < 5; y++) {
             this.inventory.push([])
@@ -40,13 +37,9 @@ export class Inventory {
         /** @type {Array<InventoryEntry>} */
         this.hotbar = this.inventory[3]
 
-        this.inventory_selected_slot = new Cord(null, null)
+        this.inventory_selected_slot = Cord.empty()
 
         this.hotbar_selected_slot = 0
-
-        this.skin_rotation = false
-
-        notify_resize(this)
     }
 
     draw_hotbar() {

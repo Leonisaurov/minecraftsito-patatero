@@ -1,92 +1,70 @@
 "use strict"
 
 import { ctx } from "../canvas.js"
-import { Cord } from "../map.js"
-import { ORIENTATION } from "./View.js"
-import { ALIGN, View } from "./View.js"
+import { Cord } from "./measures/cord.js";
+import { ALIGN, View, ORIENTATION, VISIBILITY } from "./View.js"
 
-class LinearLayout extends View {
+export class LinearLayout extends View {
     constructor({
         size, position, bgcolor, align, padding, border,
-        views = [], gap = 0, orientation = ORIENTATION.VERTICAL
+        views = [], gap = 0, orientation = ORIENTATION.VERTICAL, on_click
     }) {
-        super({ size, position, bgcolor, align, padding, border })
+        super({ size, position, bgcolor, align, padding, border, on_click })
         /** @type {Array<View>} */
         this.views = views
-        this.gap = gap
+        this.inner_size = new Cord(0, 0)
+        views.reduce((size, view) => {
+            return size.add(view.absolute_size)
+        }, this.inner_size)
 
+        this.gap = gap
         this.orientation = orientation
     }
 
     draw() {
+        if (this.visibility != VISIBILITY.VISIBLE)
+            return
         const move = super.draw()
 
-        ctx.translate(this.position.x, this.position.y)
-
-        const use_size = this.views.reduce((size, view) => {
-            return size.add(view.size)
-        }, new Cord(0, 0))
+        ctx.translate(this.position.x + this.padding.x, this.position.y + this.padding.y)
 
         const offset = new Cord(0, 0)
-        for (let align of this.align) {
-            switch (align) {
-                case ALIGN.CENTER_VERTICAL:
-                    offset.y = this.size.y / 2 - use_size.y / 2
-                    break;
-            }
-        }
+        if (this.align.has(ALIGN.CENTER_VERTICAL))
+            offset.y = this.inner_size.y / 2 - this.used_size.y / 2
+        else if (this.align.has(ALIGN.BOTTOM))
+            offset.y = this.inner_size.y - this.used_size.y
+        if (this.align.has(ALIGN.CENTER_HORIZONTAL))
+            offset.x = this.inner_size.x / 2 - this.used_size.x / 2
+        else if (this.align.has(ALIGN.RIGHT))
+            offset.x = this.inner_size.x - this.used_size.x
+
+        ctx.translate(offset.x, offset.y)
         this.views.reduce((offset, view) => {
-            for (let align of this.align) {
-                switch (align) {
-                    case ALIGN.CENTER_HORIZONTAL:
-                        offset.x = this.size.x / 2 - view.size.x / 2
-                        break;
-                }
-            }
-
-            ctx.translate(offset.x, offset.y)
-            if (offset.y != 0) {
-                if (this.orientation == ORIENTATION.VERTICAL)
+            if (this.orientation == ORIENTATION.VERTICAL) {
+                if (offset.y != 0) {
+                    offset.y += this.gap
                     ctx.translate(0, this.gap)
-                else
+                }
+            } else {
+                if (offset.x != 0) {
+                    offset.x += this.gap
                     ctx.translate(this.gap, 0)
-            }
-
-            const move = view.draw()
-
-            if (offset.y != 0) {
-                if (this.orientation == ORIENTATION.VERTICAL) {
-                    ctx.translate(0, -this.gap)
-                    move.y += this.gap
-                } else {
-                    ctx.translate(-this.gap, 0)
-                    move.x += this.gap
                 }
             }
-            ctx.translate(-offset.x, -offset.y)
 
-            if (this.orientation == ORIENTATION.VERTICAL)
-                offset.y += move.y / 2
-            else
-                offset.x += move.x / 2
+            view.draw()
+
+            if (this.orientation == ORIENTATION.VERTICAL) {
+                offset.y += view.size.y
+                ctx.translate(0, view.size.y)
+            } else {
+                offset.x += view.size.x
+                ctx.translate(view.size.x, 0)
+            }
             return offset
         }, offset)
 
-        ctx.translate(-this.position.x, -this.position.y)
-
-        // if(this.last_click) {
-        //     ctx.beginPath()
-        //
-        //     ctx.arc(this.last_click.x, this.last_click.y, this.dot_radius, 0, Math.PI * 2, false)
-        //
-        //     ctx.fillStyle = this.bgcolor
-        //     ctx.fill()
-        //
-        //     ctx.strokeStyle = '#000'
-        //     ctx.stroke()
-        //
-        //     ctx.closePath()
-        // }
+        ctx.translate(-this.position.x - this.padding.x - offset.x, -this.position.y - this.padding.y - offset.y)
 
         return move
     }
@@ -94,13 +72,29 @@ class LinearLayout extends View {
     resize(father) {
         super.resize(father)
 
-        this.size.x -= this.padding.x + this.padding.h
-        this.size.y -= this.padding.y + this.padding.w
-
-        this.views.forEach(view => view.resize(this))
-
-        this.size.x += this.padding.x + this.padding.h
-        this.size.y += this.padding.y + this.padding.w
+        const inner_size = this.inner_size.copy()
+        this.used_size = Cord.empty()
+        this.views.forEach(view => {
+            view.resize(this)
+            if (this.orientation == ORIENTATION.HORIZONTAL) {
+                if (this.used_size.x != 0)
+                    this.used_size.x += this.gap
+                this.inner_size.x -= this.gap
+                this.inner_size.x -= view.size.x
+                this.used_size.x += view.size.x
+                if (view.size.y > this.used_size.y)
+                    this.used_size.y = view.size.y
+            } else {
+                if (this.used_size.y != 0)
+                    this.used_size.y += this.gap
+                this.inner_size.y -= this.gap
+                this.inner_size.y -= view.size.y
+                this.used_size.y += view.size.y
+                if (view.size.x > this.used_size.x)
+                    this.used_size.x = view.size.x
+            }
+        })
+        this.inner_size = inner_size
     }
 
     /**
@@ -111,92 +105,71 @@ class LinearLayout extends View {
         if (!clicked)
             return false
 
-        const relative_click = click.copy()
+        const relative_click = click
+            .toSub(this.position)
+            .sub(this.padding.x, this.padding.y)
+        if (this.align.has(ALIGN.CENTER_VERTICAL))
+            relative_click.y -= this.inner_size.y / 2 - this.used_size.y / 2
+        else if (this.align.has(ALIGN.BOTTOM))
+            relative_click.y -= this.inner_size.y  - this.used_size.y
+        if (this.align.has(ALIGN.CENTER_HORIZONTAL))
+            relative_click.x -= this.inner_size.x / 2 - this.used_size.x / 2
+        else if (this.align.has(ALIGN.RIGHT))
+            relative_click.x -= this.inner_size.x  - this.used_size.x
+        // relative_click.x -= this.position.x; relative_click.y -= this.position.y
+        // relative_click.x -= this.padding.x; relative_click.y -= this.padding.y
 
-        // ctx.translate(this.position.x, this.position.y)
-        relative_click.x -= this.position.x
-        relative_click.y -= this.position.y
-
-        const use_size = this.views.reduce((size, view) => {
-            return size.add(view.size)
-        }, new Cord(0, 0))
-
-        const offset = new Cord(0, 0)
-        for (let align of this.align) {
-            switch (align) {
-                case ALIGN.CENTER_VERTICAL:
-                    offset.y = this.size.y / 2 - use_size.y / 2
-                    break;
-            }
-        }
-        this.views.some(view => {
-            for (let align of this.align) {
-                switch (align) {
-                    case ALIGN.CENTER_HORIZONTAL:
-                        offset.x = this.size.x / 2 - view.size.x / 2
-                        break;
-                }
-            }
-
-            // ctx.translate(offset.x, offset.y)
-            relative_click.x -= offset.x
-            relative_click.y -= offset.y
-            if (offset.y != 0) {
-                if (this.orientation == ORIENTATION.VERTICAL)
-                    // ctx.translate(0, this.gap)
-                    relative_click.y -= this.gap
-                else
-                    // ctx.translate(this.gap, 0)
+        let f_f = true
+        return this.views.some(view => {
+            if (f_f)
+                f_f = false
+            else {
+                if (this.orientation == ORIENTATION.HORIZONTAL) 
                     relative_click.x -= this.gap
+                else
+                    relative_click.y -= this.gap
             }
-
             const clicked = view.click(relative_click)
-            const move = view.size.copy()
-
-            if (offset.y != 0) {
-                if (this.orientation == ORIENTATION.VERTICAL) {
-                    // ctx.translate(0, -this.gap)
-                    relative_click.y += this.gap
-                    move.y += this.gap
-                } else {
-                    // ctx.translate(-this.gap, 0)
-                    relative_click.x += this.gap
-                    move.x += this.gap
-                }
-            }
-            // ctx.translate(-offset.x, -offset.y)
-            relative_click.x += offset.x
-            relative_click.y += offset.y
-
-            if (this.orientation == ORIENTATION.VERTICAL)
-                offset.y += move.y
+            if (clicked) return true
+            if (this.orientation == ORIENTATION.HORIZONTAL) 
+                relative_click.x -= view.size.x
             else
-                offset.x += move.x
-            return clicked
+                relative_click.y -= view.size.y
         })
-
-        // ctx.translate(-this.position.x, -this.position.y)
-        relative_click.x += this.position.x
-        relative_click.y += this.position.y
-
-        return true
     }
 
     /**
         * @param {View} view 
         */
     addView(view) {
+        if (this.views.length != 0) {
+            if (this.orientation == ORIENTATION.HORIZONTAL) 
+                this.used_size.x += this.gap
+            else
+                this.used_size.y += this.gap
+        }
         this.views.push(view)
 
         view.father = this
 
-        this.size.x -= this.padding.x + this.padding.h
-        this.size.y -= this.padding.y + this.padding.w
+        const inner_size = this.inner_size.copy()
 
-        view.resize(this)
+        if (this.orientation == ORIENTATION.HORIZONTAL) {
+            this.inner_size.x -= this.used_size.x
+            view.resize(this)
+            this.used_size.x += view.size.x
+            if (view.size.y > this.used_size.y)
+                this.used_size.y = view.size.y
+        } else {
+            this.inner_size.y -= this.used_size.y
+            view.resize(this)
+            this.used_size.y += view.size.y
+            if (view.size.x > this.used_size.x)
+                this.used_size.x = view.size.x
+        }
 
-        this.size.x += this.padding.x + this.padding.h
-        this.size.y += this.padding.y + this.padding.w
+        this.inner_size = inner_size
+        this.resize_up()
     }
 
     update(delta) {
