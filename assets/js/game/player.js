@@ -112,6 +112,9 @@ export class Player extends Entity {
                 const current = this.map.get(cursor)
                 if (current == BLOCKS.air)
                     break
+                // El bedrock no se rompe: es la base irrompible del mundo.
+                if (typeof this.map.isBedrock === 'function' && this.map.isBedrock(cursor))
+                    break
                 this.inventory.add_item(current)
                 this.map.set_map(cursor, BLOCKS.air)
                 break

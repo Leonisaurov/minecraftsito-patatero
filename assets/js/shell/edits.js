@@ -146,6 +146,21 @@ function storeKey(coord, style) {
     return style === 'colon' ? `${coord.x}:${coord.y}` : coordKey(coord)
 }
 
+/** `generatedEntries()` puede venir como Map, objeto plano o lista de pares. */
+function generatedPairs(entries) {
+    if (!entries)
+        return []
+    if (typeof entries.entries === 'function' && typeof entries.forEach === 'function')
+        return Array.from(entries.entries())
+    if (Array.isArray(entries))
+        return entries.map(item => Array.isArray(item)
+            ? item
+            : [item?.cord ?? item?.coord ?? item?.key, item?.block ?? item?.value])
+    if (typeof entries === 'object')
+        return Object.entries(entries)
+    return []
+}
+
 /** Bloques del registro: identidad del objeto → id estable para JSON. */
 function reverseBlocks() {
     const reverse = new Map()
@@ -410,6 +425,30 @@ export function attach(map, worldId, meta, log = null) {
     }
     for (const key of Object.keys(loaded.edits))
         state.edits[key] = true
+
+    // El terreno generado ANTES de attach (spawn, semilla del mundo) nunca
+    // pasó por onSet. Se precarga como baseline para que save() no lo cuente
+    // como edición del jugador. Se lee el bloque REAL de map.cords para que la
+    // comparación por identidad de save() funcione; se omiten las celdas que
+    // ya son una edición hidratada. No se toca el contrato de onSet.
+    let generated = null
+    try {
+        if (typeof map.generatedEntries === 'function')
+            generated = map.generatedEntries()
+    } catch (error) {
+        warn(`generatedEntries: ${error?.message ?? error}`)
+    }
+    const style = coordStyle(map)
+    for (const [key, block] of generatedPairs(generated)) {
+        const parsed = parseCoord(key)
+        if (!parsed)
+            continue
+        const norm = coordKey(parsed)
+        if (state.edits[norm] || owns(state.baseline, norm))
+            continue
+        const actual = map.cords?.[storeKey(parsed, style)]
+        state.baseline[norm] = actual !== undefined ? actual : block
+    }
     trackedByMap.set(map, state)
 
     // La hidratación entra por set_map con un origen explícito que NO dispara

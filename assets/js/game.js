@@ -10,10 +10,13 @@ import { Player } from './game/player.js'
 import { World } from './game/world.js'
 import { Cord } from './ui/measures/cord.js'
 import { VISIBILITY } from './ui/View.js'
-import { installShell } from './shell/game-shell.js'
+import { installShell, resolveWorld } from './shell/game-shell.js'
 import { publishGlobals } from './shell/globals.js'
 
-const map = new Map()
+// La semilla del mundo se resuelve ANTES de construir el Map: el terreno se
+// genera con la semilla guardada (mundo-xxxx), no con el literal por defecto.
+const session = resolveWorld('sample-world')
+const map = new Map(session.seed)
 const player = new Player(map)
 
 const world = new World(map, player)
@@ -109,6 +112,9 @@ const hook = {
         return {
             rawDt,
             lastDt,
+            // Semilla con la que se construyó el Map de esta partida.
+            seed: session.seed,
+            worldId: session.worldId,
             stats: { ...world.stats },
             tiles: camera.tiles,
             snapshot: hook.snapshot(),
@@ -117,6 +123,10 @@ const hook = {
 }
 publishGlobals({ __game: hook }, GAME_OWNER)
 
-await installShell({ map, player, world, camera, seed: 'sample-world' })
+await installShell({
+    map, player, world, camera,
+    worldId: session.worldId,
+    seed: session.seed,
+})
 
 await setUpdate(update)

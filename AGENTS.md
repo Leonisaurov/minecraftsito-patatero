@@ -12,6 +12,7 @@ Rama de trabajo: `integrate-on-remote`. Base = rewrite del usuario (`game/`, `gr
 ## Arquitectura por carpetas
 
 - `assets/js/game/` — entidades, mapa, mundo, cámara, física, crafting, ruido. Dueño de la simulación.
+- `game/map.js` — mundo determinista por semilla (`new Map(seed, onSet)`; la semilla de `mcp.worlds.v1` llega al `Map`, fallback `sample-world`): 8 planos de ruido por capa, biomas, cuevas, menas (`empanadillas`) y árboles por coordenada, chunk-LRU 64, `spawnPoint()` con corredor despejado, `generatedEntries()` como baseline de `edits` e `isBedrock()` estructural e irrompible (`y<=0`; `/set` y `ATTACK` no lo sobrescriben).
 - `assets/js/graphics/` — assets, fuentes, imagen, dibujo. Dueño de texturas y fuentes.
 - `assets/js/ui/` — `View`, `ViewRoot`, `LinearLayout`, `RelativeLayout`, `TextView`, `Button`, `ImageView`, `ScrollView`, `InputView`, `Color`, `measures/`. Dueño exclusivo de la UI; `game.js`/`shell` solo crean estas vistas.
 - `assets/js/inputs.js` — único dueño de teclado/ratón (`keys`, `mouse` relativas al canvas, `keyDown`/`keyUp`, `clearKeys`).

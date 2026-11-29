@@ -76,11 +76,61 @@ function resolve_axis(entity, map, axis, stats) {
   }
 }
 
+/** Busca un x con el suelo plano (±5 teselas) usando heightAt del mapa. */
+function flatSpawn(map, originX) {
+  if (typeof map.heightAt !== 'function')
+    return null
+  const height = x => {
+    try {
+      const h = map.heightAt(x)
+      return Number.isFinite(h) ? Math.round(h) : null
+    } catch {
+      return null
+    }
+  }
+  const base = Number.isFinite(originX) ? Math.round(originX) : 0
+  for (let radius = 0; radius <= 64; radius++) {
+    for (const dx of radius === 0 ? [0] : [radius, -radius]) {
+      const x = base + dx
+      const h = height(x)
+      if (h == null)
+        continue
+      let flat = true
+      for (let k = -5; k <= 5 && flat; k++)
+        flat = height(x + k) === h
+      if (!flat)
+        continue
+      return new Cord(x, h + 1)
+    }
+  }
+  return null
+}
+
 export class World {
     #gravity = new Cord(0, -30);
     constructor(map, player) {
         this.map = map
-        while (map.get(player.position) != BLOCKS.air)
+        // spawnPoint() del mapa manda; si el mapa no lo expone se busca un x
+        // plano con heightAt, y si tampoco existe se conserva el viejo ascend
+        // hasta aire para no romper el mapa anterior al cableado de semilla.
+        let placed = false
+        try {
+            const point = typeof map.spawnPoint === 'function' ? map.spawnPoint() : null
+            if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+                player.position.x = point.x
+                player.position.y = point.y
+                placed = true
+            }
+        } catch {}
+        if (!placed) {
+            const flat = flatSpawn(map, player.position.x)
+            if (flat) {
+                player.position.x = flat.x
+                player.position.y = flat.y
+            }
+        }
+        // El jugador nace sobre aire con suelo debajo; nunca dentro de un bloque.
+        for (let guard = 0; guard < 256 && map.get(player.position) != BLOCKS.air; guard++)
             player.position.y++
 
         // Contadores numericos para el arnes; sin referencias mutables al juego.

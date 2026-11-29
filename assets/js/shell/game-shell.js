@@ -64,6 +64,33 @@ function ensureWorld(worldId, seed) {
 }
 
 /**
+ * Resuelve de forma idempotente el mundo de la partida antes de crear el Map.
+ * La semilla guardada en el mundo manda: así `?world=<id>` regenera el terreno
+ * con la semilla de ese mundo y no con la de la sesión. Llamarlo dos veces con
+ * el mismo `worldId` devuelve el mismo mundo y la misma semilla, sin crear un
+ * duplicado; por eso game.js y installShell pueden compartirlo.
+ *
+ * @param {string} seed semilla de reserva cuando no hay mundo previo.
+ * @param {string|null} worldId mundo explícito (game.js ya lo resolvió).
+ * @returns {{worldId: string|null, meta: object|null, seed: string}}
+ */
+export function resolveWorld(seed, worldId = null) {
+    const fallbackSeed = typeof seed === 'string' && seed ? seed : 'sample-world'
+    const fromUrl = new URLSearchParams(globalThis.location?.search ?? '').get('world')
+    const candidate = worldId ?? fromUrl ?? worlds.last()
+    let id = typeof candidate === 'string' && candidate ? candidate : null
+    let meta = id ? worlds.get(id) : null
+    if (!meta)
+        id = ensureWorld(id, fallbackSeed)
+    if (id) {
+        worlds.play(id)
+        meta = worlds.get(id)
+    }
+    const effectiveSeed = meta?.seed || fallbackSeed
+    return { worldId: id ?? null, meta: meta ?? null, seed: String(effectiveSeed) }
+}
+
+/**
  * Instala mods, mundos, ediciones, consola y táctil sobre la base del usuario.
  * No modifica game.js, canvas.js, inputs.js ni ui/.
  */
@@ -78,7 +105,7 @@ export async function installShell(options = {}) {
     // edits.js avisa aquí; la consola puede no existir todavía al hacer attach.
     const editsLog = line => { try { commands?.pushLog?.(line) } catch {} }
 
-    const seed = options.seed ?? 'sample-world'
+    const fallbackSeed = options.seed ?? 'sample-world'
     // boot.js exporta sus utilidades, pero el bridge con whenReady vive en
     // __mods; importarlo primero garantiza que exista en cualquier orden.
     if (!lookup('__mods'))
@@ -89,11 +116,11 @@ export async function installShell(options = {}) {
     const disposeAssets = installAssetsBridge()
     applyAssets()
 
-    const fromUrl = new URLSearchParams(globalThis.location?.search ?? '').get('world')
-    const worldId = ensureWorld(options.worldId ?? fromUrl ?? worlds.last(), seed)
-    if (worldId)
-        worlds.play(worldId)
-    const meta = worldId ? worlds.get(worldId) : null
+    // game.js ya resolvió mundo/semilla antes de construir el Map; repetir la
+    // misma resolución aquí es idempotente y evita crear un mundo duplicado.
+    const resolved = resolveWorld(fallbackSeed, options.worldId)
+    const { worldId, meta } = resolved
+    const seed = resolved.seed
     const detachEdits = edits.attach(map, worldId, meta, editsLog)
 
     world.map ??= map

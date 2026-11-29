@@ -27,9 +27,15 @@ El estado de entrada vive en `assets/js/inputs.js`: ratón en coordenadas relati
 
 El menú navega por hashes: `#main`, `#play`, `#create`, `#options`, `#controls`, `#mods`. En `#play` se listan los mundos por última partida con Jugar/Eliminar; `#create` pide un nombre (máx 24 caracteres) y genera id y semilla. `game.html?world=<id>` usa ese mundo; sin id se crea o se reanuda el último. Cada mundo guarda el snapshot de mods y generador.
 
+## Generación del mundo
+
+Cada mundo se genera de forma determinista a partir de su semilla (`new Map(seed, onSet)`): la semilla guardada en `mcp.worlds.v1` llega al `Map` (fallback `sample-world`) y la misma semilla produce siempre el mismo terreno. Se combinan 8 planos de ruido por capa (cont, alt, det, hum, temp, cueva, mena, dirt) para la altura `h(x)` y los biomas llano, bosque, seco y húmedo, con pasto, tierra y piedra, cuevas y menas (`empanadillas`), y árboles y flora deterministas por coordenada. El mapa usa chunk-LRU de 64 y cachés auxiliares LRU.
+
+`spawnPoint()` elige un punto con corredor despejado. La capa `y<=0` es bedrock estructural e irrompible: `isBedrock()` depende sólo de la coordenada y ni `/set` ni `ATTACK` lo sobrescriben. `generatedEntries()` entrega las celdas generadas como baseline de `edits`, de modo que el terreno intacto —incluido el spawn— no cuenta como edición del jugador.
+
 ## Mods
 
-Catálogo en `mods/mods.json`; cada mod lleva `mod.json` (id, versión, `apiVersion`, dependencias) e `index.js`. El de prueba (`mods/test-mod/`) cambia la textura de `cobblestone` a `flor`, registra `bloque-patata`, los comandos `/saluda` y `/modsaludo` y el generador `test-mod-plano`. La API (`assets/js/mods/api.js`) permite registrar u overrides de bloques, items, texturas, biomas, generadores, recetas, comandos, vistas y hooks; ids y comandos del núcleo quedan reservados. Activar/desactivar se hace en `#mods` o con `/mod`; al desactivar se revierte lo aportado.
+Catálogo en `mods/mods.json`; cada mod lleva `mod.json` (id, versión, `apiVersion`, dependencias) e `index.js`. El de prueba (`mods/test-mod/`) cambia la textura de `trigo` a `flor` (antes `cobblestone`, que teñía toda la piedra), registra `bloque-patata`, los comandos `/saluda` y `/modsaludo` y el generador `test-mod-plano`. La API (`assets/js/mods/api.js`) permite registrar u overrides de bloques, items, texturas, biomas, generadores, recetas, comandos, vistas y hooks; ids y comandos del núcleo quedan reservados. Activar/desactivar se hace en `#mods` o con `/mod`; al desactivar se revierte lo aportado.
 
 ## Consola y comandos
 
@@ -70,6 +76,7 @@ No hay tests ni CI dentro del repo. Los arneses están fuera, en `/data/home/Dev
 ```
 python3 -m http.server 8765
 node /data/home/Develop/.tmp/menu-verify/integration-verify.mjs http://127.0.0.1:8765/
+node /data/home/Develop/.tmp/menu-verify/worldgen-verify.mjs http://127.0.0.1:8765/
 node /data/home/Develop/.tmp/menu-verify/ui-port-verify.mjs http://127.0.0.1:8768/
 node /data/home/Develop/.tmp/menu-verify/ui-layer-verify.mjs http://127.0.0.1:8770/
 node /data/home/Develop/.tmp/menu-verify/input-design-verify.mjs http://127.0.0.1:8771/
@@ -78,7 +85,7 @@ node /data/home/Develop/.tmp/cam-col-verify/pointer-verify.mjs http://127.0.0.1:
 node /data/home/Develop/.tmp/cam-col-verify/physics-verify.mjs http://127.0.0.1:8765/
 ```
 
-Últimos resultados registrados: `integration` 47/47, `ui-port` 38/38, `ui-layer` 13/13, `input-design` 17/17, `globals` 12/12, `pointer` 14/14, `physics` 5/5, `persist-design` 16/16. Capturas y `resultados-*.txt` viven fuera del repo.
+Últimos resultados registrados: `integration` 47/47, `worldgen` 16/16, `worldgen-core` 15/15, `ui-port` 38/38, `ui-layer` 13/13, `input-design` 17/17, `globals` 12/12, `pointer` 14/14, `physics` 5/5, `persist-design` 16/16. El arnés `worldgen` mide la variedad agregando 40 columnas (`x=0..40`, `y=0..40`): una sola columna no basta, semillas distintas dan perfiles distintos y `max_flores_por_columna=1`. `worldgen-core` y `persist-design` apuntan a rutas `file://` configuradas dentro de sus arneses. Capturas y `resultados-*.txt` viven fuera del repo.
 
 ## Limitaciones conocidas
 
