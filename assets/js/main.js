@@ -10,7 +10,7 @@ import TextView from './ui/TextView.js'
 import Button from './ui/Button.js'
 import { ScrollView } from './ui/ScrollView.js'
 import { InputView } from './ui/InputView.js'
-import { worlds, settings } from './shell/worlds.js'
+import { worlds, settings, NAME_MAX } from './shell/worlds.js'
 import { publishGlobals } from './shell/globals.js'
 import * as modsModule from './shell/mods.js'
 import { loadFont } from './graphics/fonts.js'
@@ -110,6 +110,8 @@ function startWorld(id) {
     location.href = `/game.html?world=${encodeURIComponent(id)}`
 }
 
+let renameTarget = null
+
 function worldRow(world) {
     const row = new LinearLayout({
         size: new Cord(690, 64),
@@ -119,10 +121,14 @@ function worldRow(world) {
         gap: 8,
         orientation: ORIENTATION.HORIZONTAL,
     })
-    row.addView(label(world.name, 260, 56, 20, '#222222', [ALIGN.CENTER_VERTICAL]))
-    row.addView(label(new Date(world.lastPlayed).toLocaleDateString('es-ES'), 130, 56, 16, '#444444', [ALIGN.CENTER_VERTICAL]))
-    row.addView(button('Jugar', 110, 44, () => startWorld(world.id)))
-    row.addView(button('Eliminar', 110, 44, () => {
+    row.addView(label(world.name, 180, 56, 20, '#222222', [ALIGN.CENTER_VERTICAL]))
+    row.addView(label(new Date(world.lastPlayed).toLocaleDateString('es-ES'), 100, 56, 16, '#444444', [ALIGN.CENTER_VERTICAL]))
+    row.addView(button('Jugar', 90, 44, () => startWorld(world.id)))
+    row.addView(button('Renombrar', 130, 44, () => {
+        renameTarget = world.id
+        navigate('rename')
+    }, '#5b6f8c'))
+    row.addView(button('Eliminar', 90, 44, () => {
         worlds.remove(world.id)
         render()
     }, '#8c5b5b'))
@@ -171,6 +177,51 @@ function createScreen() {
         button('Crear', 180, 48, () => create(input.value)),
         button('Cancelar', 180, 48, () => navigate('play')),
     ]))
+    // Al entrar en #create el campo ya tiene el foco; escribir sustituye el
+    // placeholder y no depende de acertar con el clic en el canvas.
+    input.focus()
+    input.el.select()
+    return view
+}
+
+function renameScreen() {
+    const view = panel('Renombrar mundo', 560)
+    const world = worlds.get(renameTarget)
+    if (!world) {
+        view.addView(label('Ese mundo ya no existe.', 490, 40, 18, '#8c2f2f', [ALIGN.CENTER_HORIZONTAL]))
+        view.addView(buttonRow([
+            button('Volver', 180, 48, () => navigate('play')),
+        ]))
+        return view
+    }
+    const warning = label('', 490, 34, 16, '#8c2f2f', [ALIGN.CENTER_HORIZONTAL])
+    const save = name => {
+        if (worlds.rename(renameTarget, name)) {
+            navigate('play')
+        } else {
+            warning.set_text('Escribe un nombre válido (entre 1 y 24 caracteres).')
+            view.invalidate()
+        }
+    }
+    const input = new InputView({
+        size: new Cord(490, 50),
+        value: world.name,
+        maxLength: NAME_MAX,
+        placeholder: 'Nombre del mundo',
+        textProperties: { font_size: 22, color: '#222222', font: FONT },
+        onConfirm: save,
+        onCancel: () => navigate('play'),
+    })
+    view.addView(label('Escribe el nuevo nombre', 490, 30, 18, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(input)
+    view.addView(warning)
+    view.addView(buttonRow([
+        button('Guardar', 180, 48, () => save(input.value)),
+        button('Cancelar', 180, 48, () => navigate('play')),
+    ]))
+    // Foco inmediato y selección del nombre actual: al escribir se reemplaza.
+    input.focus()
+    input.el.select()
     return view
 }
 
@@ -254,6 +305,7 @@ const screens = {
     main: mainScreen,
     play: playScreen,
     create: createScreen,
+    rename: renameScreen,
     options: optionsScreen,
     controls: controlsScreen,
     mods: modsScreen,

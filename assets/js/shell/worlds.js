@@ -5,7 +5,7 @@ import { edits } from './edits.js'
 
 const WORLDS_KEY = 'mcp.worlds.v1'
 const SETTINGS_KEY = 'mcp.settings.v1'
-const NAME_MAX = 24
+export const NAME_MAX = 24
 const TOUCH_MODES = ['auto', 'on', 'off']
 
 const emptyState = () => ({ worlds: [], lastWorldId: null })
@@ -134,6 +134,19 @@ export const worlds = {
         })
         state.lastWorldId = id
         return write(WORLDS_KEY, state) ? id : null
+    },
+
+    /** Cambia solo el nombre de un mundo; conserva id, semilla y metadatos. */
+    rename(id, name) {
+        const clean = typeof name === 'string' ? name.trim().slice(0, NAME_MAX) : ''
+        if (!clean)
+            return false
+        const state = this.load()
+        const world = state.worlds.find(item => item.id === id)
+        if (!world)
+            return false
+        world.name = clean
+        return write(WORLDS_KEY, state)
     },
 
     play(id) {

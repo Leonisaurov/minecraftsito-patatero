@@ -25,7 +25,7 @@ El estado de entrada vive en `assets/js/inputs.js`: ratón en coordenadas relati
 
 ## Menú y mundos
 
-El menú navega por hashes: `#main`, `#play`, `#create`, `#options`, `#controls`, `#mods`. En `#play` se listan los mundos por última partida con Jugar/Eliminar; `#create` pide un nombre (máx 24 caracteres) y genera id y semilla. `game.html?world=<id>` usa ese mundo; sin id se crea o se reanuda el último. Cada mundo guarda el snapshot de mods y generador.
+El menú navega por hashes: `#main`, `#play`, `#create`, `#rename`, `#options`, `#controls`, `#mods`. En `#play` se listan los mundos por última partida con Jugar/Renombrar/Eliminar; `#create` pide un nombre (máx 24 caracteres) y genera id y semilla; `#rename` cambia solo el nombre, conservando id y semilla. `game.html?world=<id>` usa ese mundo; sin id se crea o se reanuda el último. Cada mundo guarda el snapshot de mods y generador.
 
 ## Generación del mundo
 
@@ -91,7 +91,7 @@ node /data/home/Develop/.tmp/cam-col-verify/physics-verify.mjs http://127.0.0.1:
 
 - El terreno generado no se guarda: solo el delta del jugador; al recargar se regenera con la semilla.
 - Varias pestañas: gana el último que escribe (last-writer-wins); no hay bloqueo entre pestañas.
-- `/save` dice "1 bloques" para un solo bloque: cosmético, conservado por el formato del arnés.
-- `assets/js/ui.js` queda como archivo legacy sin referencias; la UI real está en `assets/js/ui/`.
+- `/save` usa singular para un bloque (`Guardado 1 bloque`) y plural para varios.
+- El antiguo `assets/js/ui.js` se eliminó: la UI real está en `assets/js/ui/`.
 - Los arneses de verificación están fuera del repo y no forman parte del deploy.
 - surge.sh sigue sirviendo la versión legacy; aquí no hay herramienta de deploy.

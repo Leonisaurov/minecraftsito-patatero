@@ -166,7 +166,13 @@ export async function installShell(options = {}) {
     })
     bridgeApi(commands, modApi)
 
-    const disposeTouch = installTouchControls({ mode: settings.get().touch })
+    // El parámetro de URL manda sobre la preferencia guardada (útil para
+    // probar y para forzar la UI táctil en escritorio o desactivarla en móvil).
+    const touchParam = new URLSearchParams(location.search).get('touch')
+    const touchMode = touchParam === '1' ? 'on'
+        : touchParam === '0' ? 'off'
+            : settings.get().touch
+    const disposeTouch = installTouchControls({ mode: touchMode })
 
     const facade = {
         installed: true,

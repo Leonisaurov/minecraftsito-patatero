@@ -519,8 +519,8 @@ export function createCommands(options = {}) {
                     return `No se pudo guardar: ${result?.reason ?? 'error'}.`
                 }
                 try { worlds.play(ctx.worldId) } catch {}
-                // Se conserva el literal "bloques" también para 1 (formato del arnés).
-                return `Guardado ${result.count} bloques (${result.chars} chars) en ${ctx.worldId}.`
+                const noun = result.count === 1 ? 'bloque' : 'bloques'
+                return `Guardado ${result.count} ${noun} (${result.chars} chars) en ${ctx.worldId}.`
             },
         })
 

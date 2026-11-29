@@ -1,8 +1,12 @@
 "use strict"
 
+import { ctx } from "../canvas.js"
 import TextView from "./TextView.js"
 import { Cord } from "./measures/cord.js"
 import { VISIBILITY } from "./View.js"
+
+const CARET_WIDTH = 2
+const CARET_BLINK_MS = 500
 
 /**
  * Campo de texto sobre el canvas: un <input> oculto gestiona IME y teclado
@@ -49,10 +53,16 @@ export class InputView extends TextView {
             this.setValue(this.el.value)
         }
         this.onKeyDownCapture = ev => this.key(ev)
+        // El foco también cambia sin pasar por focus()/blur(): clic fuera,
+        // teclado móvil, navegación con Tab. El <input> es la fuente de verdad.
+        this.onFocus = () => { this.focused = true }
+        this.onBlur = () => { this.focused = false }
 
         this.el.addEventListener('input', this.onInput)
         this.el.addEventListener('compositionstart', this.onCompositionStart)
         this.el.addEventListener('compositionend', this.onCompositionEnd)
+        this.el.addEventListener('focus', this.onFocus)
+        this.el.addEventListener('blur', this.onBlur)
         document.addEventListener('keydown', this.onKeyDownCapture, true)
     }
 
@@ -101,6 +111,8 @@ export class InputView extends TextView {
     }
 
     focus() {
+        // No seleccionar aquí: al hacer clic para editar en medio se debe
+        // conservar el caret del <input>; main.js ya selecciona al abrir.
         this.focused = true
         try {
             this.el.focus({ preventScroll: true })
@@ -125,6 +137,24 @@ export class InputView extends TextView {
         this.el.style.top = `${rect.y}px`
         this.el.style.width = `${rect.w}px`
         this.el.style.height = `${rect.h}px`
+
+        if (!(this.focused || document.activeElement === this.el))
+            return
+        if (Math.floor(performance.now() / CARET_BLINK_MS) % 2 != 0)
+            return
+
+        const props = this.textProperties
+        const start = this.position.x + this.text_position.x + this.padding.x
+        // size.x ya está medido por TextView.set_text(): cero measureText por frame.
+        const end = this.value ? start + props.size.x : start
+        const maxX = this.position.x + this.size.x - this.padding.h - CARET_WIDTH
+        ctx.save()
+        ctx.globalAlpha = 1
+        ctx.fillStyle = props.color.toString()
+        ctx.fillRect(Math.min(end, maxX),
+                     this.position.y + this.text_position.y + this.padding.y,
+                     CARET_WIDTH, props.size.y)
+        ctx.restore()
     }
 
     dispose() {
@@ -132,6 +162,8 @@ export class InputView extends TextView {
         this.el.removeEventListener('input', this.onInput)
         this.el.removeEventListener('compositionstart', this.onCompositionStart)
         this.el.removeEventListener('compositionend', this.onCompositionEnd)
+        this.el.removeEventListener('focus', this.onFocus)
+        this.el.removeEventListener('blur', this.onBlur)
         this.el.remove()
         super.dispose()
     }

@@ -7,7 +7,7 @@ Rama de trabajo: `integrate-on-remote`. Base = rewrite del usuario (`game/`, `gr
 - `index.html` y `game.html` cargan `assets/js/inputs.js` como módulo y un único entry inline: `await import('/assets/js/mods/boot.js')` y después `main.js` (índice) o `game.js` (partida).
 - `mods/boot.js` se importa ANTES de graphics/game: publica `window.__mods` con `whenReady`, marca `document.documentElement.dataset.modsBoot` (`pending`/`ready`/`error`) y avisa `game:boot`.
 - `game.js` construye `Map`/`Player`/`World`/`Camera`, crea el hook `__game` (`snapshot`, `solid`, `place`, `setSolid`, `debug`, slot `.shell`), lo publica con `publishGlobals` y llama `await installShell(...)` ANTES de `await setUpdate(update)`.
-- `main.js` monta el menú de 6 hashes: `#main`, `#play`, `#create`, `#options`, `#controls`, `#mods`; expone `__uiPort`.
+- `main.js` monta el menú de 7 hashes: `#main`, `#play`, `#create`, `#rename`, `#options`, `#controls`, `#mods`; expone `__uiPort`. `#play` ofrece Jugar/Renombrar/Eliminar por mundo.
 
 ## Arquitectura por carpetas
 
