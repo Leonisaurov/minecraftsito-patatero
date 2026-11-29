@@ -21,3 +21,231 @@ body::-webkit-scrollbar {
 canvas {
     display: block;
 }
+
+/* -------------------------------------------------------------------------
+   Controles táctiles. El JS crea #mcp-touch-controls solo cuando el modo
+   táctil está activo (con ?touch=0 no hay raíz y aquí no se pinta nada).
+   La raíz deja pasar el puntero; solo la base, el pulgar y los botones lo
+   capturan, para no tapar la consola ni el HUD dibujados en el canvas.
+   ------------------------------------------------------------------------- */
+#mcp-touch-controls {
+    --mcp-stick-size: 104px;
+    --mcp-btn-size: 60px;
+
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 20 !important;
+    display: flex !important;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 16px;
+    padding: max(16px, env(safe-area-inset-top))
+             max(16px, env(safe-area-inset-right))
+             max(16px, env(safe-area-inset-bottom))
+             max(16px, env(safe-area-inset-left));
+    box-sizing: border-box;
+    pointer-events: none !important;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+#mcp-touch-controls *,
+#mcp-touch-controls *::before,
+#mcp-touch-controls *::after {
+    box-sizing: border-box;
+}
+
+/* Joystick: base circular con bisel y pulgar desplazable. ----------------- */
+.mcp-stick {
+    position: relative;
+    flex: 0 0 auto;
+    width: var(--mcp-stick-size);
+    height: var(--mcp-stick-size);
+    pointer-events: none;
+}
+
+.mcp-stick-base {
+    position: absolute;
+    inset: 0;
+    border: 3px solid;
+    border-color: #a7c1b9 #16332f #16332f #a7c1b9;
+    border-radius: 50%;
+    background: radial-gradient(circle at 38% 32%, #4b8e87 0, #2d7d78 58%, #1d5753 100%);
+    box-shadow: inset 0 0 0 4px rgba(0, 0, 0, .30),
+                inset 0 0 0 7px rgba(255, 255, 255, .10),
+                0 3px 0 rgba(0, 0, 0, .35);
+    opacity: .92;
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.mcp-stick-base::before {
+    content: '';
+    position: absolute;
+    inset: 13px;
+    border: 2px solid rgba(10, 35, 32, .40);
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(0, 0, 0, .18), transparent 72%);
+}
+
+.mcp-stick-thumb {
+    /* El JS publica --stick-x / --stick-y en píxeles (desplazamiento
+       [-R, +R], R = mitad del lado de .mcp-stick-base) y los elimina en
+       reposo; el fallback 0px deja el pulgar centrado. */
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 46px;
+    height: 46px;
+    border: 3px solid;
+    border-color: #d6cfae #4a3b22 #4a3b22 #d6cfae;
+    border-radius: 50%;
+    background-image: url('/assets/images/action-btn.png');
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
+    box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .35),
+                0 2px 0 rgba(0, 0, 0, .40);
+    transform: translate(calc(-50% + var(--stick-x, 0px)), calc(-50% + var(--stick-y, 0px)));
+    transition: transform 70ms linear;
+    pointer-events: auto;
+    touch-action: none;
+    will-change: transform;
+}
+
+/* Acciones: rejilla 2x2 abajo a la derecha, como en Minecraft móvil. ------ */
+.mcp-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, var(--mcp-btn-size));
+    grid-template-rows: repeat(2, var(--mcp-btn-size));
+    gap: 10px;
+    pointer-events: none;
+}
+
+.mcp-btn {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: var(--mcp-btn-size) !important;
+    height: var(--mcp-btn-size) !important;
+    padding: 0 !important;
+    border: 3px solid;
+    border-color: #b9cfc7 #17322e #17322e #b9cfc7 !important;
+    border-radius: 6px !important;
+    background-color: #2d7d78 !important;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 66% auto;
+    color: #fff;
+    font: 700 24px/1 ui-monospace, "Courier New", monospace;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, .70);
+    box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .28),
+                0 3px 0 rgba(0, 0, 0, .35);
+    image-rendering: pixelated;
+    pointer-events: auto !important;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    cursor: pointer;
+    transition: transform 60ms ease, filter 60ms ease;
+}
+
+.mcp-btn::after {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+}
+
+.mcp-btn[data-action="interact"] {
+    grid-area: 1 / 1;
+    background-color: #2d7d78 !important;
+    background-image: url('/assets/images/btn.png');
+    border-color: #b9cfc7 #17322e #17322e #b9cfc7 !important;
+}
+
+.mcp-btn[data-action="attack"] {
+    grid-area: 1 / 2;
+    background-color: #6b3b32 !important;
+    background-image: url('/assets/images/action-btn.png');
+    border-color: #d8ada1 #3a1d18 #3a1d18 #d8ada1 !important;
+}
+
+.mcp-btn[data-action="inventory"] {
+    grid-area: 2 / 1;
+    background-color: #3b3b3b !important;
+    background-image: url('/assets/images/inventoryBtn.png');
+    border-color: #b4b4b4 #1c1c1c #1c1c1c #b4b4b4 !important;
+}
+
+.mcp-btn[data-action="jump"] {
+    grid-area: 2 / 2;
+    background-color: #6b7a4e !important;
+    border-color: #c9d6a4 #34401f #34401f #c9d6a4 !important;
+}
+
+.mcp-btn[data-action="jump"]::after {
+    content: '\2191';
+}
+
+.mcp-btn[data-action="interact"]::after,
+.mcp-btn[data-action="attack"]::after,
+.mcp-btn[data-action="inventory"]::after {
+    content: '';
+}
+
+.mcp-btn:active {
+    transform: translateY(2px);
+    filter: brightness(.82) saturate(.90);
+    border-color: #17322e #b9cfc7 #b9cfc7 #17322e;
+    box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .45),
+                inset 2px 2px 0 rgba(0, 0, 0, .25);
+}
+
+.mcp-btn:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+/* Pantallas estrechas (incluye 390x844): mandos compactos pegados a las
+   esquinas para dejar el hotbar lo más libre posible. */
+@media (max-width: 430px), (max-height: 600px) {
+    #mcp-touch-controls {
+        --mcp-stick-size: 88px;
+        --mcp-btn-size: 52px;
+        gap: 8px;
+        padding: max(12px, env(safe-area-inset-top))
+                 max(10px, env(safe-area-inset-right))
+                 max(10px, env(safe-area-inset-bottom))
+                 max(10px, env(safe-area-inset-left));
+    }
+
+    .mcp-stick-base {
+        border-width: 2px;
+        box-shadow: inset 0 0 0 3px rgba(0, 0, 0, .30),
+                    inset 0 0 0 5px rgba(255, 255, 255, .10),
+                    0 0 0 2px rgba(0, 0, 0, .16),
+                    0 2px 0 rgba(0, 0, 0, .30);
+    }
+
+    .mcp-stick-thumb {
+        width: 40px;
+        height: 40px;
+        border-width: 2px;
+    }
+
+    .mcp-btn {
+        border-width: 2px;
+        box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .28),
+                    0 0 0 2px rgba(0, 0, 0, .16),
+                    0 2px 0 rgba(0, 0, 0, .30);
+    }
+
+    .mcp-actions {
+        gap: 8px;
+    }
+}
