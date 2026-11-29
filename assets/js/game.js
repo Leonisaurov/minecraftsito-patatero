@@ -1,13 +1,15 @@
 "use strict"
 
-import { setUpdate, ctx, canvas, notify_resize, notify_click } from './canvas.js'
+import { setUpdate, ctx, canvas, notify_resize, notify_click, rawDt, lastDt } from './canvas.js'
 import { keys, keyUp } from './inputs.js'
+import { BLOCKS } from './graphics/game_assets.js'
 import { Camera } from './game/camera.js'
 import { Map } from './game/map.js'
 import { Player } from './game/player.js'
 import { World } from './game/world.js'
 import { Cord } from './ui/measures/cord.js'
 import { VISIBILITY } from './ui/View.js'
+import { installShell } from './shell/game-shell.js'
 
 const map = new Map()
 const player = new Player(map)
@@ -64,5 +66,51 @@ const update = dt => {
 keyUp('e', () => {
     player.is_inventory_open = !player.is_inventory_open
 })
+
+// Hook de depuracion: datos copiados y un slot `shell` que installShell rellena.
+// No se congela porque el shell necesita publicar su facade aquí.
+const hook = {
+    shell: null,
+    snapshot() {
+        return {
+            t: performance.now(),
+            player: {
+                x: player.position.x,
+                y: player.position.y,
+                vx: player.velocity.x,
+                vy: player.velocity.y,
+                can_jump: player.can_jump,
+            },
+            camera: { x: camera.position.x, y: camera.position.y },
+            selected: { x: camera.selected_tile.x, y: camera.selected_tile.y },
+        }
+    },
+    solid(x, y) {
+        return map.get(new Cord(x, y)) != BLOCKS.air
+    },
+    place(x, y) {
+        const type = player.hand && player.hand.type != BLOCKS.air
+            ? player.hand.type
+            : BLOCKS.tierra
+        map.set_map(new Cord(x, y), type)
+        return true
+    },
+    setSolid(x, y, is_solid) {
+        map.set_map(new Cord(x, y), is_solid ? BLOCKS.tierra : BLOCKS.air)
+        return !!is_solid
+    },
+    debug() {
+        return {
+            rawDt,
+            lastDt,
+            stats: { ...world.stats },
+            tiles: camera.tiles,
+            snapshot: hook.snapshot(),
+        }
+    },
+}
+window.__game = hook
+
+await installShell({ map, player, world, camera, seed: 'sample-world' })
 
 await setUpdate(update)

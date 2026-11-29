@@ -1,64 +1,195 @@
+"use strict"
+
+/**
+ * Estado de entrada (teclado y ratón) sin lógica de juego.
+ *
+ * API pública:
+ *  - `keys`: mapa de tecla/botón -> booleano. Compatible con el nombre que ya
+ *    usaba la base: `keys.a`, `keys[' ']`, `keys.mouseLeft`, ...
+ *  - `mouse`: `{ x, y, inside, left, right }`. `x`/`y` son RELATIVAS al canvas
+ *    (coordenadas internas del canvas), nunca `clientX/clientY` globales.
+ *  - `keyDown(key, cb)` / `keyUp(key, cb)`: registran callbacks (se permiten
+ *    varios por tecla; registrar no sustituye a los anteriores).
+ *  - `clearKeys()`: suelta todo estado pulsado. Lo usa la consola al enfocar.
+ *  - `destroy()`: quita todos los listeners y limpia callbacks y estado.
+ *
+ * Reglas de guardia:
+ *  - El teclado se ignora si `document.activeElement` es un `<input>`, un
+ *    `<textarea>` o es editable, o si el evento ya viene con
+ *    `defaultPrevented` (así escribir en la consola no mueve al jugador).
+ *  - Cualquier evento con `defaultPrevented` se ignora también en ratón.
+ *  - Al perder el foco de la ventana (`blur`) se libera todo el estado.
+ *
+ * Los botones de ratón se publican dos veces, en `keys.mouseLeft` (legado de
+ * la base) y en `mouse.left`, para que ambos consumidores vean lo mismo.
+ */
+
 export const keys = {}
-const kdown_fns = {}
-const kup_fns = {}
+
+export const mouse = {
+    x: 0,
+    y: 0,
+    inside: false,
+    left: false,
+    right: false,
+}
+
+const keyDownFns = new Map()
+const keyUpFns = new Map()
 
 export const keyDown = (key, callback) => {
-    kdown_fns[key] = callback
+    const list = keyDownFns.get(key) ?? []
+    list.push(callback)
+    keyDownFns.set(key, list)
 }
 
 export const keyUp = (key, callback) => {
-    kup_fns[key] = callback
+    const list = keyUpFns.get(key) ?? []
+    list.push(callback)
+    keyUpFns.set(key, list)
 }
 
-document.addEventListener('keydown', ev => {
-    if (ev.repeat)
+const runCallbacks = (list, key) => {
+    if (!list)
+        return
+    // Copia: un callback puede registrar otros mientras se ejecuta.
+    for (const cb of [...list])
+        cb(key)
+}
+
+const isTextTarget = el =>
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    el?.isContentEditable === true
+
+const isTyping = () => isTextTarget(document.activeElement)
+
+const blocked = (ev, keyboard = false) =>
+    ev.defaultPrevented === true || (keyboard && isTyping())
+
+const canvas = document.querySelector('canvas')
+
+/** Coordenadas del evento en el espacio del canvas, usando su rectángulo real. */
+const toCanvas = ev => {
+    if (!canvas)
+        return { x: ev.clientX, y: ev.clientY, inside: true }
+    const rect = canvas.getBoundingClientRect()
+    const sx = rect.width ? canvas.width / rect.width : 1
+    const sy = rect.height ? canvas.height / rect.height : 1
+    return {
+        x: (ev.clientX - rect.left) * sx,
+        y: (ev.clientY - rect.top) * sy,
+        inside: ev.clientX >= rect.left && ev.clientX <= rect.right &&
+            ev.clientY >= rect.top && ev.clientY <= rect.bottom,
+    }
+}
+
+const BUTTON_KEYS = { 0: 'mouseLeft', 1: 'mouseMiddle', 2: 'mouseRight' }
+
+const setButton = (button, down) => {
+    const name = BUTTON_KEYS[button]
+    if (!name)
+        return
+    keys[name] = down
+    if (button === 0)
+        mouse.left = down
+    else if (button === 2)
+        mouse.right = down
+}
+
+const clearButtons = () => {
+    keys.mouseLeft = false
+    keys.mouseMiddle = false
+    keys.mouseRight = false
+    mouse.left = false
+    mouse.right = false
+}
+
+/** Suelta todo el estado pulsado; no toca callbacks ni la última posición. */
+export function clearKeys() {
+    for (const key of Object.keys(keys))
+        keys[key] = false
+    clearButtons()
+}
+
+/** Un único listener por tipo de evento; `destroy()` los retira todos. */
+const listeners = []
+const on = (target, type, fn, options) => {
+    target.addEventListener(type, fn, options)
+    listeners.push([target, type, fn, options])
+}
+
+on(document, 'keydown', ev => {
+    if (blocked(ev, true))
         return
     keys[ev.key] = true
-    if (ev.key in kdown_fns)
-        kdown_fns[ev.key](ev.key)
-    return true
+    if (!ev.repeat)
+        runCallbacks(keyDownFns.get(ev.key), ev.key)
 })
 
-document.addEventListener('keyup', ev => {
-    if (ev.repeat)
-        return
+on(document, 'keyup', ev => {
+    // El keyup SIEMPRE limpia el estado: si se suelta dentro de un campo de
+    // texto, ignorarlo dejaría la tecla pegada al cerrar la consola.
     keys[ev.key] = false
-    if (ev.key in kup_fns)
-        kup_fns[ev.key](ev.key)
-    return true
+    if (!ev.repeat && !isTyping() && !ev.defaultPrevented)
+        runCallbacks(keyUpFns.get(ev.key), ev.key)
 })
 
-document.addEventListener('contextmenu', ev => {
+on(document, 'contextmenu', ev => {
+    // Con un campo de texto enfocado o fuera de la partida se conserva el menú nativo.
+    if (isTyping() || !document.body?.classList.contains('game'))
+        return
     ev.preventDefault()
 })
 
-document.addEventListener('mousedown', ev => {
-    ev.preventDefault()
-    if (ev.repeat)
+on(document, 'mousedown', ev => {
+    if (blocked(ev))
         return
-    if (ev.buttons & 1)
-        keys['mouseLeft'] = true
-    if (ev.buttons & 2)
-        keys['mouseRight'] = true
-    if (ev.buttons & 4)
-        keys['mouseMiddle'] = true
-    return true
+    setButton(ev.button, true)
+    const { x, y, inside } = toCanvas(ev)
+    mouse.x = x
+    mouse.y = y
+    mouse.inside = inside
 })
 
-document.addEventListener('mouseup', ev => {
-    if (ev.repeat)
+on(document, 'mouseup', ev => {
+    if (blocked(ev))
         return
-    if (ev.buttons & 1 || ev.buttons == 0)
-        keys['mouseLeft'] = false
-    if (ev.buttons & 2 || ev.buttons == 0)
-        keys['mouseRight'] = false
-    if (ev.buttons & 4 || ev.buttons == 0)
-        keys['mouseMiddle'] = false
-    return true
+    setButton(ev.button, false)
+    if (ev.buttons === 0)
+        clearButtons()
 })
 
-export const mouse = { x: 0, y: 0 }
-document.addEventListener('mousemove', ev => {
-    mouse.x = ev.clientX
-    mouse.y = ev.clientY
+on(document, 'mousemove', ev => {
+    if (blocked(ev))
+        return
+    const { x, y, inside } = toCanvas(ev)
+    mouse.x = x
+    mouse.y = y
+    mouse.inside = inside
 })
+
+on(document, 'mouseover', ev => {
+    if (blocked(ev))
+        return
+    const { inside } = toCanvas(ev)
+    mouse.inside = inside
+})
+
+on(document, 'mouseout', ev => {
+    if (blocked(ev))
+        return
+    if (!ev.relatedTarget || !canvas?.contains(ev.relatedTarget))
+        mouse.inside = false
+})
+
+on(window, 'blur', clearKeys)
+
+export function destroy() {
+    for (const [target, type, fn, options] of listeners)
+        target.removeEventListener(type, fn, options)
+    listeners.length = 0
+    keyDownFns.clear()
+    keyUpFns.clear()
+    clearKeys()
+}

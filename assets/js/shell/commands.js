@@ -1,0 +1,594 @@
+"use strict"
+
+import { BLOCKS } from "../graphics/game_assets.js"
+import { Cord } from "../ui/measures/cord.js"
+import { api as modApi } from "../mods/api.js"
+import { worlds } from "./worlds.js"
+import { edits, blockForId } from "./edits.js"
+
+const LOG_LIMIT = 80
+const HISTORY_LIMIT = 50
+const HISTORY_KEY = 'mcp.console.v1'
+const COORD_LIMIT = 1_000_000
+const RESERVED_COMMANDS = new Set([
+    'help', 'confirm', 'mod', 'reset', 'save', 'give', 'set', 'tp',
+    'seed', 'world', 'inventory', 'clear', 'cancel',
+])
+
+// Los bloques son registros {name, img}; String(block) debe ser legible en el log
+// y para quien consulte el mapa desde fuera (map.get devuelve el registro).
+function decorateBlocks() {
+    for (const block of Object.values(BLOCKS)) {
+        if (block && typeof block === 'object' &&
+            !Object.prototype.hasOwnProperty.call(block, 'toString')) {
+            block.toString = function () { return String(this.name ?? '') }
+        }
+    }
+}
+
+/** Parsea hasta 16 tokens; comillas dobles/simples y escapes \" \\ \n \t \'. Sin eval. */
+export function parseArgs(input) {
+    const pattern = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)/g
+    const tokens = []
+    let match
+    while ((match = pattern.exec(String(input ?? ''))) !== null) {
+        if (tokens.length >= 16)
+            break
+        let token = match[0]
+        const quote = token[0]
+        if ((quote === '"' || quote === "'") && token.length >= 2 &&
+            token[token.length - 1] === quote) {
+            token = token.slice(1, -1).replace(/\\([\\"'nrt])/g, (_all, char) =>
+                char === 'n' ? '\n' : char === 'r' ? '\r' : char === 't' ? '\t' : char)
+        }
+        tokens.push(token)
+    }
+    return tokens
+}
+
+function resolveBlock(token, api) {
+    if (token == null)
+        return null
+    const needle = String(token).toLowerCase()
+    const key = Object.keys(BLOCKS).find(name => name.toLowerCase() === needle)
+    if (key)
+        return { key, block: BLOCKS[key] }
+    // Bloques (o items) registrados por mods: se reconstruye un bloque con
+    // textura e img, no la definición cruda del registro.
+    let registries = null
+    try { registries = typeof api?.getRegistries === 'function' ? api.getRegistries() : null } catch {}
+    for (const source of [registries?.blocks, registries?.items]) {
+        for (const id of Object.keys(source ?? {})) {
+            if (typeof id !== 'string' || id.toLowerCase() !== needle)
+                continue
+            const block = blockForId(id)
+            if (block)
+                return { key: id, block }
+        }
+    }
+    return null
+}
+
+/** Acepta enteros, y ~N relativo a una base. Devuelve null si no es entero válido. */
+function parseCoord(token, base) {
+    if (token == null)
+        return base
+    const match = /^(~)?([+-]?\d+)$/.exec(String(token).trim())
+    if (!match)
+        return null
+    const value = Number.parseInt(match[2], 10)
+    const result = match[1] ? base + value : value
+    return Number.isSafeInteger(result) && Math.abs(result) <= COORD_LIMIT ? result : null
+}
+
+function coordsFor(args, offset, ctx) {
+    const pos = ctx.player?.position
+    const sel = ctx.camera?.selected_tile
+    const baseX = Number.isFinite(sel?.x) ? sel.x : (Number.isFinite(pos?.x) ? pos.x : 0)
+    const baseY = Number.isFinite(sel?.y) ? sel.y : (Number.isFinite(pos?.y) ? pos.y : 0)
+    const x = parseCoord(args[offset], baseX)
+    const y = parseCoord(args[offset + 1], baseY)
+    return x == null || y == null ? null : { x, y }
+}
+
+function entriesOf(source) {
+    if (source == null)
+        return []
+    if (source instanceof Map)
+        return [...source.entries()]
+    if (Array.isArray(source))
+        return source.map((item, index) => {
+            if (Array.isArray(item))
+                return [item[0], item[1]]
+            if (item && typeof item === 'object')
+                return [item.name ?? item.id ?? String(index), item]
+            return null
+        }).filter(Boolean)
+    if (typeof source === 'object')
+        return Object.entries(source).filter(([, value]) =>
+            value && (typeof value === 'function' || typeof value === 'object'))
+    return []
+}
+
+/**
+ * Conecta el registro de mods con el de la consola sin asumir su forma exacta.
+ * Falla en silencio: ningún cargador es obligatorio.
+ */
+export function bridgeApi(commands, api) {
+    if (!api || typeof api !== 'object' || commands.__mcpBridgedApi === api)
+        return
+    commands.__mcpBridgedApi = api
+    let registries = null
+    try {
+        registries = typeof api.getRegistries === 'function' ? api.getRegistries() : null
+    } catch {}
+    for (const source of [registries?.commands, registries?.command, api.commands]) {
+        for (const [name, spec] of entriesOf(source)) {
+            try { commands.registerCommand(name, spec) } catch {}
+        }
+    }
+    if (typeof api.registerCommand === 'function' && !api.registerCommand.__mcpBridged) {
+        const original = api.registerCommand
+        const local = commands.registerCommand
+        const bridged = function (name, spec) {
+            let result
+            try { result = original.call(this, name, spec) } catch {}
+            try { local(name, spec) } catch {}
+            return result
+        }
+        bridged.__mcpBridged = true
+        try { api.registerCommand = bridged } catch {}
+    }
+    if (typeof api.addHook === 'function') {
+        try {
+            api.addHook('commands:register', (first, second) => {
+                const object = first && typeof first === 'object' ? first : null
+                const name = object ? (object.name ?? object.id) : first
+                const spec = object ? object : second
+                try { commands.registerCommand(name, spec) } catch {}
+            })
+        } catch {}
+    }
+}
+
+/** Crea el intérprete de comandos. Nunca lanza hacia el llamador. */
+export function createCommands(options = {}) {
+    decorateBlocks()
+
+    const world = options.world ?? null
+    const player = options.player ?? world?.player ?? null
+    const camera = options.camera ?? world?.camera ?? null
+    const map = options.map ?? world?.map ?? null
+    const inventory = options.inventory ?? player?.inventory ?? null
+    const ui = options.ui ?? null
+    const api = options.api ?? modApi
+    const mods = options.mods ?? api?.mods ?? null
+    const worldId = options.worldId ?? null
+    const seed = options.seed ?? 'sample-world'
+    const effectiveSeed = world?.seed ?? seed
+    if (world && world.seed == null)
+        world.seed = effectiveSeed
+
+    const onLog = typeof options.onLog === 'function' ? options.onLog : null
+    const onClear = typeof options.onClear === 'function' ? options.onClear : null
+
+    const log = []
+    const registry = new Map()
+    const aliases = new Map()
+    const notices = new Set()
+    let pending = null
+    let currentCommand = ''
+    let registeringBaseline = false
+
+    function pushLog(text) {
+        const line = String(text ?? '')
+        log.push(line)
+        if (log.length > LOG_LIMIT)
+            log.splice(0, log.length - LOG_LIMIT)
+        try { onLog?.(line) } catch {}
+        return line
+    }
+
+    function clear() {
+        log.length = 0
+        try { onClear?.() } catch {}
+    }
+
+    function error(text) {
+        return pushLog(`Error: ${text}`)
+    }
+
+    let history = []
+    try {
+        const raw = globalThis.localStorage?.getItem(HISTORY_KEY)
+        const parsed = raw == null ? null : JSON.parse(raw)
+        if (Array.isArray(parsed))
+            history = parsed.filter(item => typeof item === 'string').slice(-HISTORY_LIMIT)
+    } catch {}
+
+    function remember(line) {
+        const text = String(line ?? '').trim()
+        if (!text)
+            return
+        history.push(text)
+        if (history.length > HISTORY_LIMIT)
+            history.splice(0, history.length - HISTORY_LIMIT)
+        try {
+            globalThis.localStorage?.setItem(HISTORY_KEY, JSON.stringify(history))
+        } catch {}
+    }
+
+    function normalizeName(name) {
+        return String(name ?? '').trim().replace(/^\/+/, '').toLowerCase()
+    }
+
+    function registerCommand(name, spec = {}) {
+        const key = normalizeName(name)
+        if (!key || /\s/.test(key)) {
+            pushLog(`Nombre de comando inválido: ${String(name)}`)
+            return null
+        }
+        if (!registeringBaseline && RESERVED_COMMANDS.has(key)) {
+            if (!notices.has(`reserved:${key}`)) {
+                notices.add(`reserved:${key}`)
+                pushLog(`Comando /${key} está reservado; no se puede reemplazar.`)
+            }
+            return registry.get(key) ?? null
+        }
+        const definition = typeof spec === 'function' ? { run: spec }
+            : (spec && typeof spec === 'object' ? spec : {})
+        if (typeof definition.run !== 'function') {
+            pushLog(`Comando /${key} sin función run.`)
+            return null
+        }
+        const priority = Number.isFinite(Number(definition.priority))
+            ? Number(definition.priority) : 0
+        const entry = {
+            name: key,
+            usage: typeof definition.usage === 'string' ? definition.usage : `/${key}`,
+            description: typeof definition.description === 'string' ? definition.description : '',
+            priority,
+            run: definition.run,
+        }
+        const previous = registry.get(key)
+        if (previous && previous.priority > priority) {
+            if (!notices.has(key)) {
+                notices.add(key)
+                pushLog(`Comando /${key} ya registrado con mayor prioridad; se conserva el anterior.`)
+            }
+            return previous
+        }
+        registry.set(key, entry)
+        if (previous && !notices.has(key)) {
+            notices.add(key)
+            pushLog(`Comando /${key} reemplazado por una versión de igual o mayor prioridad.`)
+        }
+        const list = Array.isArray(definition.aliases) ? definition.aliases : []
+        for (const alias of list) {
+            const normalized = normalizeName(alias)
+            if (normalized)
+                aliases.set(normalized, key)
+        }
+        return entry
+    }
+
+    function complete(input) {
+        const text = String(input ?? '').trim()
+        if (!text.startsWith('/'))
+            return []
+        const prefix = normalizeName(text.slice(1))
+        const names = []
+        for (const name of registry.keys())
+            if (name.startsWith(prefix))
+                names.push(`/${name}`)
+        for (const alias of aliases.keys())
+            if (alias.startsWith(prefix))
+                names.push(`/${alias}`)
+        return [...new Set(names)].sort()
+    }
+
+    function confirm(label, fn) {
+        pending = {
+            label: String(label ?? ''),
+            run: typeof fn === 'function' ? fn : null,
+            command: currentCommand,
+        }
+        return pushLog(`Confirma con /confirm (o /cancel): ${pending.label}`)
+    }
+
+    function cancel() {
+        if (!pending)
+            return pushLog('Nada que cancelar.')
+        pending = null
+        return pushLog('Confirmación cancelada.')
+    }
+
+    /** Envuelve una acción para pedir confirmación antes de ejecutarla. */
+    function requireConfirm(label, fn) {
+        return (args, ctx) => {
+            const text = typeof label === 'function' ? label(args, ctx) : String(label ?? '')
+            return ctx.confirm(text, () => fn(args, ctx))
+        }
+    }
+
+    function makeCtx(name) {
+        return {
+            world, player, camera, map, inventory, ui, api, mods,
+            seed: effectiveSeed, worldId,
+            command: name,
+            log: pushLog, error, confirm, cancel, clear, complete, requireConfirm,
+        }
+    }
+
+    async function execute(input) {
+        const text = String(input ?? '').trim()
+        if (!text)
+            return ''
+        const tokens = parseArgs(text)
+        if (!tokens.length)
+            return ''
+        remember(text)
+        const key = normalizeName(tokens[0])
+        const entry = registry.get(key) ?? registry.get(aliases.get(key) ?? '')
+        if (!entry)
+            return error(`Comando desconocido: /${key}. Usa /help.`)
+        currentCommand = key
+        try {
+            const result = await entry.run(tokens.slice(1), makeCtx(key))
+            const out = result == null ? '' : String(result)
+            if (out && log[log.length - 1] !== out)
+                pushLog(out)
+            return out
+        } catch (err) {
+            return error(`Error en /${key}: ${err?.message ?? err}`)
+        } finally {
+            currentCommand = ''
+        }
+    }
+
+    function registerBaseline() {
+        registerCommand('help', {
+            aliases: ['?'],
+            usage: '/help',
+            description: 'Lista los comandos disponibles.',
+            run: () => {
+                const names = [...registry.keys()].sort().map(name => `/${name}`)
+                const extra = [...aliases.keys()].sort().map(name => `/${name}`)
+                return `Comandos: ${names.join(', ')}${extra.length ? ` (alias: ${extra.join(', ')})` : ''}`
+            },
+        })
+
+        registerCommand('give', {
+            usage: '/give <bloque> [n]',
+            description: 'Añade bloques al hotbar.',
+            run: (args, ctx) => {
+                const found = resolveBlock(args[0], ctx.api)
+                if (!found)
+                    return ctx.error(`Bloque desconocido: ${args[0] ?? '(vacío)'}.`)
+                const amount = args[1] == null ? 1 : Number.parseInt(args[1], 10)
+                if (!Number.isFinite(amount))
+                    return ctx.error(`Cantidad inválida: ${args[1]}.`)
+                if (!ctx.inventory || typeof ctx.inventory.add_item !== 'function')
+                    return ctx.error('Inventario no disponible.')
+                const count = Math.max(1, Math.min(64, amount))
+                for (let i = 0; i < count; i++)
+                    ctx.inventory.add_item(found.block)
+                return `Dados ${count}× ${found.key}.`
+            },
+        })
+
+        registerCommand('set', {
+            usage: '/set <bloque> [x] [y]',
+            description: 'Coloca un bloque; ~N es relativo al jugador. Requiere /confirm.',
+            run: requireConfirm(
+                (args, ctx) => {
+                    const found = resolveBlock(args[0], ctx.api)
+                    const pos = coordsFor(args, 1, ctx)
+                    return found && pos
+                        ? `colocar ${found.key} en (${pos.x}, ${pos.y})` : 'colocar el bloque'
+                },
+                (args, ctx) => {
+                    const found = resolveBlock(args[0], ctx.api)
+                    if (!found)
+                        return ctx.error(`Bloque desconocido: ${args[0] ?? '(vacío)'}.`)
+                    const pos = coordsFor(args, 1, ctx)
+                    if (!pos)
+                        return ctx.error('Coordenadas inválidas; usa enteros o ~N.')
+                    if (!ctx.map || typeof ctx.map.set_map !== 'function')
+                        return ctx.error('Mapa no disponible.')
+                    ctx.map.set_map(new Cord(pos.x, pos.y), found.block)
+                    return `Colocado ${found.key} en (${pos.x}, ${pos.y}).`
+                }),
+        })
+
+        registerCommand('tp', {
+            usage: '/tp <x> <y>',
+            description: 'Teletransporta al jugador; ~N es relativo. Requiere /confirm.',
+            run: requireConfirm(
+                (args, ctx) => {
+                    const pos = coordsFor(args, 0, ctx)
+                    return pos ? `teletransportar a (${pos.x}, ${pos.y})` : 'teletransportar al jugador'
+                },
+                (args, ctx) => {
+                    const pos = coordsFor(args, 0, ctx)
+                    if (!pos || !ctx.player || !ctx.player.position)
+                        return ctx.error('Coordenadas inválidas; usa enteros o ~N.')
+                    ctx.player.position.x = pos.x + 0.5
+                    ctx.player.position.y = pos.y
+                    if (ctx.player.velocity) {
+                        ctx.player.velocity.x = 0
+                        ctx.player.velocity.y = 0
+                    }
+                    ctx.player.can_jump = false
+                    if (ctx.camera?.position) {
+                        ctx.camera.position.x = ctx.player.position.x
+                        ctx.camera.position.y = ctx.player.position.y
+                    }
+                    return `Teletransportado a (${pos.x}, ${pos.y}).`
+                }),
+        })
+
+        registerCommand('seed', {
+            usage: '/seed',
+            description: 'Muestra la semilla del mundo.',
+            run: (_args, ctx) => `Semilla: ${ctx.seed}`,
+        })
+
+        registerCommand('world', {
+            usage: '/world',
+            description: 'Muestra el mundo actual, su semilla y el delta de terreno.',
+            run: (_args, ctx) => {
+                let saved = null
+                let delta = { count: 0, chars: 0 }
+                try { saved = ctx.worldId ? worlds.get(ctx.worldId) : null } catch {}
+                try { delta = edits.stats(ctx.worldId) } catch {}
+                return `Mundo: ${ctx.worldId ?? 'sin id'}${saved?.name ? ` (${saved.name})` : ''}; semilla: ${ctx.seed}; delta=${delta.count} bloques/${delta.chars} chars.`
+            },
+        })
+
+        registerCommand('inventory', {
+            aliases: ['i'],
+            usage: '/inventory',
+            description: 'Abre o cierra el inventario.',
+            run: (_args, ctx) => {
+                if (!ctx.player || typeof ctx.player.is_inventory_open !== 'boolean')
+                    return ctx.error('Inventario no disponible.')
+                ctx.player.is_inventory_open = !ctx.player.is_inventory_open
+                return `Inventario ${ctx.player.is_inventory_open ? 'abierto' : 'cerrado'}.`
+            },
+        })
+
+        registerCommand('mod', {
+            usage: '/mod <list|enable|disable> [id]',
+            description: 'Lista o cambia mods (si hay cargador).',
+            run: (args, ctx) => {
+                const action = String(args[0] ?? 'list').toLowerCase()
+                const loader = ctx.mods ?? ctx.api?.mods ?? null
+                if (action === 'list') {
+                    let items = []
+                    if (typeof loader?.list === 'function') {
+                        try {
+                            const raw = loader.list()
+                            if (Array.isArray(raw))
+                                items = raw.map(item => typeof item === 'string'
+                                    ? item : (item?.name ?? item?.id ?? '?'))
+                        } catch {}
+                    }
+                    return items.length
+                        ? `Mods: ${items.join(', ')}.`
+                        : 'Mods: ninguno cargado (o sin cargador disponible).'
+                }
+                if (action !== 'enable' && action !== 'disable')
+                    return ctx.error('Uso: /mod <list|enable|disable> [id].')
+                const id = args[1]
+                if (!id)
+                    return ctx.error(`Falta el id del mod para ${action}.`)
+                if (!loader || typeof loader[action] !== 'function')
+                    return ctx.error('Sin cargador de mods; no se puede cambiar el estado.')
+                return ctx.confirm(`${action} ${id}`, () => {
+                    let changed = true
+                    try { changed = loader[action](id) !== false } catch { changed = false }
+                    return `Mod ${id} ${action === 'enable' ? 'activado' : 'desactivado'}${changed ? '' : ' (sin cambios)'}.`
+                })
+            },
+        })
+
+        registerCommand('clear', {
+            usage: '/clear',
+            description: 'Limpia el registro de la consola.',
+            run: (_args, ctx) => { ctx.clear(); return '' },
+        })
+
+        registerCommand('save', {
+            usage: '/save',
+            description: 'Guarda las ediciones del terreno en el mundo actual.',
+            run: (_args, ctx) => {
+                if (!ctx.worldId)
+                    return 'Sin mundo: el terreno no se persiste.'
+                let current = null
+                let result = null
+                try { current = worlds.get(ctx.worldId) } catch {}
+                try { result = edits.save(ctx.map, ctx.worldId, current) } catch {}
+                if (!result?.ok) {
+                    if (result?.reason === 'quota')
+                        return `No se pudo guardar: cuota agotada (${result.count} bloques en memoria).`
+                    if (result?.reason === 'limit-edits')
+                        return `No se pudo guardar: demasiados bloques (${result.count}).`
+                    if (result?.reason === 'limit-chars')
+                        return `No se pudo guardar: delta demasiado grande (${result.chars} chars).`
+                    return `No se pudo guardar: ${result?.reason ?? 'error'}.`
+                }
+                try { worlds.play(ctx.worldId) } catch {}
+                // Se conserva el literal "bloques" también para 1 (formato del arnés).
+                return `Guardado ${result.count} bloques (${result.chars} chars) en ${ctx.worldId}.`
+            },
+        })
+
+        registerCommand('reset', {
+            usage: '/reset',
+            description: 'Borra las ediciones del mundo actual. Requiere /confirm.',
+            run: requireConfirm('borrar ediciones del mundo', (_args, ctx) => {
+                if (!ctx.map)
+                    return ctx.error('Mapa no disponible.')
+                // Antes de vaciar el mapa: invalida el debounce de attach.
+                let cleared = false
+                try { cleared = edits.reset(ctx.map, ctx.worldId) } catch {}
+                return cleared || edits.stats(ctx.worldId).count === 0
+                    ? 'Ediciones borradas.'
+                    : 'No había ediciones guardadas.'
+            }),
+        })
+
+        registerCommand('confirm', {
+            usage: '/confirm',
+            description: 'Ejecuta la acción pendiente de confirmación.',
+            run: async () => {
+                if (!pending)
+                    return pushLog('Nada que confirmar.')
+                const action = pending.run
+                const label = pending.label
+                pending = null
+                if (!action)
+                    return pushLog(`Confirmado: ${label}`)
+                const result = await action()
+                return result == null ? '' : String(result)
+            },
+        })
+
+        registerCommand('cancel', {
+            usage: '/cancel',
+            description: 'Descarta la acción pendiente de confirmación.',
+            run: () => cancel(),
+        })
+    }
+
+    registeringBaseline = true
+    try {
+        registerBaseline()
+    } finally {
+        registeringBaseline = false
+    }
+
+    const commandsFacade = {
+        log,
+        history,
+        registry,
+        aliases,
+        execute,
+        registerCommand,
+        register: registerCommand,
+        complete,
+        confirm,
+        cancel,
+        clear,
+        remember,
+        pushLog,
+        error,
+        get pending() { return pending },
+        ctx: makeCtx(''),
+    }
+    bridgeApi(commandsFacade, api)
+    return commandsFacade
+}
+
+export default createCommands

@@ -1,124 +1,288 @@
-import { canvas, ctx, notify_click, notify_resize, setInit, setUpdate } from './canvas.js'
-import { Cord } from "./ui/measures/cord.js";
+"use strict"
+import { canvas, ctx, notify_click, notify_resize, setUpdate } from './canvas.js'
+import { Cord } from './ui/measures/cord.js'
+import { Cord4 } from './ui/measures/cord4.js'
+import { ALIGN, ORIENTATION, VISIBILITY } from './ui/View.js'
+import { Color } from './ui/Color.js'
+import { CONTAINER_REFERENCE } from './ui/measures/AspectRation.js'
+import LinearLayout from './ui/LinearLayout.js'
+import TextView from './ui/TextView.js'
+import Button from './ui/Button.js'
+import { ScrollView } from './ui/ScrollView.js'
+import { InputView } from './ui/InputView.js'
+import { worlds, settings } from './shell/worlds.js'
+import * as modsModule from './shell/mods.js'
 import { loadFont } from './graphics/fonts.js'
 
-import LinearLayout from './ui/LinearLayout.js'
-import { ALIGN } from './ui/View.js'
-import ImageView from './ui/ImageView.js'
-import { ORIENTATION } from './ui/View.js'
-import Button from './ui/Button.js'
-import { CONTAINER_REFERENCE } from './ui/measures/AspectRation.js'
-import { BLOCKS, dry, UI_GRAPHICS } from './graphics/game_assets.js';
-import { Cord4 } from './ui/measures/cord4.js';
-
 loadFont('Caskaydia')
-// TODO: No se
+
+const FONT = 'Caskaydia'
+const WRAP = CONTAINER_REFERENCE.WRAP_CONTENT
+const BTN_BG = '#7a7a7a'
+const BTN_FG = '#f5f5f5'
 
 const ui = new LinearLayout({
     size: new Cord(
         CONTAINER_REFERENCE.MATCH_PARENT,
         CONTAINER_REFERENCE.MATCH_PARENT,
     ),
-    padding: 5,
+    bgcolor: '#2f2f2f',
+    padding: 0,
     align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
     orientation: ORIENTATION.HORIZONTAL,
 })
 notify_resize(ui)
 notify_click(ui)
 
-const close_btn_i = dry('close-button')
-const init = () => {
-    const menu = new LinearLayout({
-        bgcolor: '#c6c6c6',
-        size: new Cord(
-            CONTAINER_REFERENCE.WRAP_CONTENT,
-            CONTAINER_REFERENCE.WRAP_CONTENT,
-        ),
-        orientation: ORIENTATION.VERTICAL,
-    })
-    ui.addView(menu)
-
-    const toolbar = new LinearLayout({
-        bgcolor: '#a6a6a6',
-        size: new Cord(
-            CONTAINER_REFERENCE.MATCH_PARENT,
-            CONTAINER_REFERENCE.WRAP_CONTENT,
-        ),
-        align: [ALIGN.RIGHT],
-        padding: 4,
-    })
-    menu.addView(toolbar)
-
-    const close_btn = new ImageView({
-        src: close_btn_i,
-        size: new Cord(
-            30,
-            30,
-        ),
-        on_click: _ => {
-            menu.remove()
-        },
-    })
-    toolbar.addView(close_btn)
-
-    const player_view = new ImageView({
-        img: UI_GRAPHICS.steve,
-        size: new Cord(
-            60,
-            60,
-        ),
-    })
-    menu.addView(player_view)
-
-    const inventory = new LinearLayout({
-        bgcolor: '#d0d0d0',
-        size: new Cord(
-            CONTAINER_REFERENCE.WRAP_CONTENT,
-            CONTAINER_REFERENCE.WRAP_CONTENT,
-        ),
-        padding: 6,
-    })
-    menu.addView(inventory)
-
-    for (let y = 0; y < 4; y++) {
-        const inventory_row = new LinearLayout({
-            // bgcolor: '#a0a0a0',
-            size: new Cord(
-                CONTAINER_REFERENCE.WRAP_CONTENT,
-                CONTAINER_REFERENCE.WRAP_CONTENT,
-            ),
-            orientation: ORIENTATION.HORIZONTAL,
-            padding: new Cord4(
-                1, 0, 1, y == 2?8:2,
-            ),
-            gap: 2,
-        })
-        inventory.addView(inventory_row)
-
-        for (let x = 0; x < 9; x++) {
-            const inventory_item = new ImageView({
-                src: BLOCKS.air,
-                bgcolor: '#b6b6b6',
-                size: new Cord(
-                    30,
-                    30
-                ),
-            })
-            inventory_row.addView(inventory_item)
-        }
-    }
+const navigate = name => {
+    if (location.hash == `#${name}`)
+        render()
+    else
+        location.hash = name
 }
 
-setInit(init)
+function panel(title, width) {
+    const view = new LinearLayout({
+        size: new Cord(width, WRAP),
+        bgcolor: '#c6c6c6',
+        border: { width: 2, color: '#e8e8e8' },
+        padding: new Cord4(18, 16, 18, 16),
+        orientation: ORIENTATION.VERTICAL,
+        gap: 10,
+    })
+    view.addView(new TextView({
+        size: new Cord(width - 36, 52),
+        text: title,
+        align: [ALIGN.CENTER_HORIZONTAL],
+        textProperties: { font_size: 34, color: '#3b3b3b', font: FONT },
+    }))
+    return view
+}
+
+function label(text, width, height, font_size = 20, color = '#333333', align = []) {
+    return new TextView({
+        size: new Cord(width, height),
+        text,
+        align,
+        textProperties: { font_size, color, font: FONT },
+    })
+}
+
+function button(text, width, height, onclick, bgcolor = BTN_BG) {
+    return new Button({
+        size: new Cord(width, height),
+        text,
+        bgcolor,
+        align: [ALIGN.CENTER_HORIZONTAL],
+        padding: 4,
+        textProperties: { font_size: 22, color: BTN_FG, font: FONT },
+        onclick,
+    })
+}
+
+function buttonRow(buttons) {
+    const row = new LinearLayout({
+        size: new Cord(CONTAINER_REFERENCE.MATCH_PARENT, 52),
+        orientation: ORIENTATION.HORIZONTAL,
+        gap: 12,
+        align: [ALIGN.CENTER_HORIZONTAL],
+    })
+    buttons.forEach(view => row.addView(view))
+    return row
+}
+
+function startWorld(id) {
+    worlds.play(id)
+    location.href = `/game.html?world=${encodeURIComponent(id)}`
+}
+
+function worldRow(world) {
+    const row = new LinearLayout({
+        size: new Cord(690, 64),
+        bgcolor: '#a2a2a2',
+        border: { width: 1, color: '#ffffff' },
+        padding: new Cord4(6, 4, 6, 4),
+        gap: 8,
+        orientation: ORIENTATION.HORIZONTAL,
+    })
+    row.addView(label(world.name, 260, 56, 20, '#222222', [ALIGN.CENTER_VERTICAL]))
+    row.addView(label(new Date(world.lastPlayed).toLocaleDateString('es-ES'), 130, 56, 16, '#444444', [ALIGN.CENTER_VERTICAL]))
+    row.addView(button('Jugar', 110, 44, () => startWorld(world.id)))
+    row.addView(button('Eliminar', 110, 44, () => {
+        worlds.remove(world.id)
+        render()
+    }, '#8c5b5b'))
+    return row
+}
+
+function playScreen() {
+    const view = panel('Mundos', 760)
+    const list = worlds.list().slice().sort((a, b) => b.lastPlayed - a.lastPlayed)
+    const scroll = new ScrollView({
+        size: new Cord(700, 330),
+        bgcolor: '#8b8b8b',
+        border: { width: 2, color: '#555555' },
+        padding: new Cord4(5, 5, 5, 5),
+        gap: 8,
+    })
+    if (list.length)
+        list.forEach(world => scroll.addView(worldRow(world)))
+    else
+        scroll.addView(label('Todavía no hay mundos. ¡Crea el primero!', 660, 60, 20, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(scroll)
+    view.addView(buttonRow([
+        button('Crear mundo', 220, 48, () => navigate('create')),
+        button('Volver', 160, 48, () => navigate('main')),
+    ]))
+    return view
+}
+
+function createScreen() {
+    const view = panel('Crear mundo', 560)
+    const create = name => {
+        if (worlds.create(name))
+            navigate('play')
+    }
+    const input = new InputView({
+        size: new Cord(490, 50),
+        placeholder: 'Nombre del mundo',
+        maxLength: 24,
+        textProperties: { font_size: 22, color: '#222222', font: FONT },
+        onConfirm: create,
+        onCancel: () => navigate('play'),
+    })
+    view.addView(label('Ponle un nombre a tu mundo', 490, 32, 18, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(input)
+    view.addView(buttonRow([
+        button('Crear', 180, 48, () => create(input.value)),
+        button('Cancelar', 180, 48, () => navigate('play')),
+    ]))
+    return view
+}
+
+function optionsScreen() {
+    const view = panel('Opciones', 560)
+    view.addView(label('Controles táctiles', 490, 36, 20, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+    for (const [value, text] of [['auto', 'Auto'], ['on', 'Siempre'], ['off', 'Nunca']]) {
+        const current = settings.get().touch
+        const view_button = button(text, 340, 48, () => {
+            if (settings.set({ touch: value }))
+                render()
+        })
+        view_button.bind('bgcolor', () => Color.from(settings.get().touch == value ? '#4c7a3c' : BTN_BG))
+        view.addView(view_button)
+    }
+    view.addView(button('Volver', 220, 48, () => navigate('main')))
+    return view
+}
+
+function controlsScreen() {
+    const view = panel('Controles', 640)
+    for (const text of [
+        'WASD / Flechas — Moverse',
+        'E — Abrir inventario',
+        'Espacio / Enter — Interactuar',
+        'Clic — Elegir un bloque',
+    ])
+        view.addView(label(text, 580, 42, 20, '#333333', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(button('Volver', 220, 48, () => navigate('main')))
+    return view
+}
+
+function modsScreen() {
+    const view = panel('Mods', 720)
+    const api = modsModule.mods ?? modsModule.default ?? modsModule
+    const installed = typeof api.details == 'function'
+        ? api.details()
+        : typeof api.list == 'function' ? api.list() : []
+    const errors = Array.isArray(api.errors) ? api.errors.slice(-4) : []
+
+    if (!installed.length)
+        view.addView(label('No hay mods instalados.', 650, 44, 20, '#444444', [ALIGN.CENTER_HORIZONTAL]))
+    for (const mod of installed) {
+        const row = new LinearLayout({
+            size: new Cord(660, 72),
+            bgcolor: '#a2a2a2',
+            border: { width: 1, color: '#ffffff' },
+            padding: new Cord4(8, 6, 8, 6),
+            gap: 8,
+            orientation: ORIENTATION.HORIZONTAL,
+        })
+        row.addView(label(`${mod.name ?? mod.id}  v${mod.version ?? '?'}`, 400, 56, 20, '#222222', [ALIGN.CENTER_VERTICAL]))
+        row.addView(button(mod.enabled ? 'Desactivar' : 'Activar', 170, 46, () => {
+            const changed = mod.enabled
+                ? api.disable?.(mod.id)
+                : api.enable?.(mod.id)
+            if (changed)
+                location.reload()
+            else
+                render()
+        }))
+        view.addView(row)
+    }
+    if (errors.length)
+        view.addView(label(`Errores: ${errors.map(error => error.message).join(' | ')}`, 650, 60, 14, '#8c2f2f', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(button('Volver', 220, 48, () => navigate('main')))
+    return view
+}
+
+function mainScreen() {
+    const view = panel('Minecraftsito Patatero', 560)
+    view.addView(label('Edición Patatero', 490, 30, 18, '#666666', [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(button('Jugar', 380, 52, () => navigate('play')))
+    view.addView(button('Opciones', 380, 52, () => navigate('options')))
+    view.addView(button('Controles', 380, 52, () => navigate('controls')))
+    view.addView(button('Mods', 380, 52, () => navigate('mods')))
+    return view
+}
+
+const screens = {
+    main: mainScreen,
+    play: playScreen,
+    create: createScreen,
+    options: optionsScreen,
+    controls: controlsScreen,
+    mods: modsScreen,
+}
+
+let screen = null
+
+function render() {
+    let name = location.hash.replace(/^#/, '') || 'main'
+    if (!screens[name]) {
+        name = 'main'
+        history.replaceState(null, '', '#main')
+    }
+    if (screen)
+        screen.dispose()
+    ui.views.length = 0
+    ui.used_size = Cord.empty()
+    screen = screens[name]()
+    ui.addView(screen)
+    ui.invalidate()
+}
+
+window.addEventListener('hashchange', render)
+if (!location.hash)
+    history.replaceState(null, '', '#main')
+render()
+
+// Superficie de depuración / verificación: no altera el comportamiento del menú.
+globalThis.__uiPort = {
+    ui,
+    screens,
+    render,
+    navigate,
+    get screen() { return screen },
+}
 
 const draw = () => {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    // ui.draw()
+    ui.drawInto(ctx)
 }
 
-const update = (delta) => {
-    // ui.update(delta)
-
+const update = delta => {
+    ui.update(delta)
     draw()
 }
 

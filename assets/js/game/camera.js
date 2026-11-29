@@ -24,8 +24,9 @@ export class Camera extends Entity {
         this.selected_tile = new Cord(0, 26)
         this.tile_offset = Math.floor(tiles / 2)
 
-        this.max_velocity = new Cord(10, 15)
-        this.friction = new Cord(0.001, 0.001)
+        // Seguimiento crítico sin velocidad: α = 1 - e^(-dt/τ). Sin muelle, sin rebote.
+        this.follow_tau = 0.14
+        this.snap_distance = 0.02
 
         this.ui = []
         const position_layout = new LinearLayout({
@@ -106,13 +107,16 @@ export class Camera extends Entity {
     }
 
     update(dt) {
+        // Lerp exponencial independiente del framerate: monotonico, sin overshoot.
         const px = this.player.position.x
         const py = this.player.position.y
-        if (px < this.position.x - 1 || px > this.position.x + 1)
-            this.applyForce(new Cord((px - this.position.x) * 8, 0))
-        if (py < this.position.y - 1 || py > this.position.y + 1)
-            this.applyForce(new Cord(0, (py - this.position.y) * 10))
-        super.update(dt)
+        const alpha = 1 - Math.exp(-dt / this.follow_tau)
+        this.position.x += (px - this.position.x) * alpha
+        this.position.y += (py - this.position.y) * alpha
+        if (Math.abs(px - this.position.x) < this.snap_distance)
+            this.position.x = px
+        if (Math.abs(py - this.position.y) < this.snap_distance)
+            this.position.y = py
 
         let sx = (mouse.x - this.offset.x) / this.tile_size - 2 + this.position.x
         if (sx < px)

@@ -1,7 +1,9 @@
 "use strict"
 import { BLOCKS } from "../graphics/game_assets.js";
 import { Cord } from "../ui/measures/cord.js";
-import { todo } from "../utils.js";
+
+const MAX_SUBSTEP = 1 / 120
+const MAX_STEPS = 6
 
 function rectsCollide(p1x, p1y, p2x, p2y, s1x, s1y, s2x, s2y) {
   return (
@@ -12,43 +14,64 @@ function rectsCollide(p1x, p1y, p2x, p2y, s1x, s1y, s2x, s2y) {
   );
 }
 
-// r: { x, y, width, height } (x,y = esquina superior izquierda)
-function collisionSide(p1x, p1y, p2x, p2y, s1x, s1y, s2x, s2y) {
-  // centros
-  const cx1 = p1x + s1x / 2;
-  const cy1 = p1y + s1y / 2;
-  const cx2 = p2x + s2x / 2;
-  const cy2 = p2y + s2y / 2;
-
-  // mitad tamaños
-  const halfW = (s1x + s2x) / 2;
-  const halfH = (s1y + s2y) / 2;
-
-  // delta entre centros
-  const dx = cx1 - cx2;
-  const dy = cy1 - cy2;
-
-  // si no colisionan, retorna null
-  if (Math.abs(dx) >= halfW || Math.abs(dy) >= halfH) return null;
-
-  // profundidades de solapamiento
-  const overlapX = halfW - Math.abs(dx);
-  const overlapY = halfH - Math.abs(dy);
-
-  if (overlapX < overlapY) {
-    // resolver en X
-    if (dx > 0) {
-      // moving está a la derecha del static => colisión por la izquierda del moving
-      return { side: "left", sep: { x: overlapX, y: 0 } };
-    } else {
-      return { side: "right", sep: { x: -overlapX, y: 0 } };
+// Teselas solidas que solapan el AABB real [x, x+sx] x [y, y+sy]. Se acota con
+// una tesela de margen porque una resolucion previa puede mover la entidad.
+function overlapping_solid_tiles(map, x, y, sx, sy, out) {
+  out.length = 0
+  const x0 = Math.floor(x - 1)
+  const x1 = Math.floor(x + sx + 1)
+  const y0 = Math.floor(y - 1)
+  const y1 = Math.floor(y + sy + 1)
+  for (let ty = y0; ty <= y1; ty++) {
+    for (let tx = x0; tx <= x1; tx++) {
+      if (!rectsCollide(x, y, tx, ty, sx, sy, 1, 1))
+        continue
+      if (map.get(new Cord(tx, ty)) == BLOCKS.air)
+        continue
+      out.push(tx, ty)
     }
-  } else {
-    // resolver en Y
-    if (dy > 0) {
-      return { side: "top", sep: { x: 0, y: overlapY } };
+  }
+}
+
+// Resuelve un eje a la vez usando el AABB real; nunca elige el eje por
+// penetracion minima (eso permitia resolver un muro lateral hacia arriba).
+function resolve_axis(entity, map, axis, stats) {
+  const sx = entity.size.x
+  const sy = entity.size.y
+  const tiles = []
+  for (let iter = 0; iter < 4; iter++) {
+    overlapping_solid_tiles(map, entity.position.x, entity.position.y, sx, sy, tiles)
+    if (tiles.length == 0)
+      break
+    const tx = tiles[0]
+    const ty = tiles[1]
+    let hit_ceiling = false
+    if (axis == 'x') {
+      const push_left = entity.position.x + sx - tx
+      const push_right = tx + 1 - entity.position.x
+      if (entity.velocity.x > 0 || (entity.velocity.x == 0 && push_left <= push_right))
+        entity.position.x = tx - sx
+      else
+        entity.position.x = tx + 1
+      stats.wall++
+      entity.velocity.x = 0
     } else {
-      return { side: "bottom", sep: { x: 0, y: -overlapY } };
+      const vy_before = entity.velocity.y
+      const push_down = entity.position.y + sy - ty
+      const push_up = ty + 1 - entity.position.y
+      if (entity.velocity.y < 0 || (entity.velocity.y == 0 && push_up <= push_down)) {
+        entity.position.y = ty + 1
+        entity.can_jump = true
+        stats.floor++
+      } else {
+        entity.position.y = ty - sy
+        stats.ceiling++
+        stats.last_ceiling_vy_before = vy_before
+        hit_ceiling = true
+      }
+      entity.velocity.y = 0
+      if (hit_ceiling)
+        stats.last_ceiling_vy_after = entity.velocity.y
     }
   }
 }
@@ -59,7 +82,15 @@ export class World {
         this.map = map
         while (map.get(player.position) != BLOCKS.air)
             player.position.y++
-        map.set_map(new Cord(-2, 26), BLOCKS.tnt)
+
+        // Contadores numericos para el arnes; sin referencias mutables al juego.
+        this.stats = {
+            wall: 0,
+            floor: 0,
+            ceiling: 0,
+            last_ceiling_vy_before: null,
+            last_ceiling_vy_after: null,
+        }
 
         this.entities = [player]
     }
@@ -72,101 +103,32 @@ export class World {
     }
 
     check_collide(entity) {
-        let colide
-        const position = entity.position.copy()
-            .apply(Math.ceil)
-        position.y--
-        if (this.map.get(position) != BLOCKS.air) {
-            if ((colide = collisionSide(entity.position.x, entity.position.y, position.x, position.y, entity.size.x, entity.size.y, 1, 1)) != null) {
-                if (colide.side == 'top') {
-                    entity.can_jump = true
-                    entity.position.y = position.y + 1
-                    entity.velocity.y = 0
-                }
-            }
-        }
-        position.x--
-        if (this.map.get(position) != BLOCKS.air) {
-            if ((colide = collisionSide(entity.position.x, entity.position.y, position.x, position.y, entity.size.x, entity.size.y, 1, 1)) != null) {
-                if (colide.side == 'top') {
-                    entity.can_jump = true
-                    entity.position.y = position.y + 1
-                    entity.velocity.y = 0
-                }
-            }
-        }
-        position.y++
-        if (this.map.get(position) != BLOCKS.air) {
-            if ((colide = collisionSide(entity.position.x, entity.position.y, position.x, position.y, entity.size.x, entity.size.y, 1, 1)) != null) {
-                switch (colide.side) {
-                    case 'bottom':
-                        entity.position.y = position.y - 1
-                        entity.velocity.y = 0
-                        break;
-                }
-            }
-        }
-        position.x++
-        if (this.map.get(position) != BLOCKS.air) {
-            if ((colide = collisionSide(entity.position.x, entity.position.y, position.x, position.y, entity.size.x, entity.size.y, 1, 1)) != null) {
-                switch (colide.side) {
-                    case 'bottom':
-                        entity.position.y = position.y - 1
-                        entity.velocity.y = 0
-                        break
-                }
-            }
-        }
-        position.x--
-        if (this.map.get(position) != BLOCKS.air) {
-            if ((colide = collisionSide(entity.position.x, entity.position.y, position.x, position.y, entity.size.x, entity.size.y, 1, 1)) != null) {
-                switch (colide.side) {
-                    case 'left':
-                        entity.position.x = position.x + 1
-                        entity.velocity.x = 0
-                        break;
-                }
-            }
-        }
-        position.x++
-        if (this.map.get(position) != BLOCKS.air) {
-            if ((colide = collisionSide(entity.position.x, entity.position.y, position.x, position.y, entity.size.x, entity.size.y, 1, 1)) != null) {
-                switch (colide.side) {
-                    case 'right':
-                        entity.position.x = position.x - 1
-                        entity.velocity.x = 0
-                        break
-                }
-            }
-        }
-        position.x--
-        position.y--
-        if (this.map.get(position) != BLOCKS.air) {
-            if ((colide = collisionSide(entity.position.x, entity.position.y, position.x, position.y, entity.size.x, entity.size.y, 1, 1)) != null) {
-                switch (colide.side) {
-                    case 'left':
-                        entity.position.x = position.x + 1
-                        break;
-                }
-            }
-        }
-        position.x++
-        if (this.map.get(position) != BLOCKS.air) {
-            if ((colide = collisionSide(entity.position.x, entity.position.y, position.x, position.y, entity.size.x, entity.size.y, 1, 1)) != null) {
-                switch (colide.side) {
-                    case 'right':
-                        entity.position.x = position.x - 1
-                        break
-                }
-            }
-        }
+        resolve_axis(entity, this.map, 'x', this.stats)
+        resolve_axis(entity, this.map, 'y', this.stats)
     }
 
     update(dt) {
+        // Sub-steps para que ningun frame atraviese una tesela. La fuerza externa
+        // (entrada del jugador) se mantiene durante todo el frame original.
+        const steps = Math.min(MAX_STEPS, Math.max(1, Math.ceil(dt / MAX_SUBSTEP)))
+        const step = dt / steps
         for (const entity of this.entities) {
-            entity.applyForce(this.#gravity)
-            entity.update(dt)
-            this.check_collide(entity)
+            const external = entity.acceleration.copy()
+            for (let i = 0; i < steps; i++) {
+                entity.acceleration.x = external.x
+                entity.acceleration.y = external.y
+                entity.applyForce(this.#gravity)
+                // Integracion separada por ejes: X se resuelve con la Y anterior.
+                // Si no, el mini-hundimiento sobre el suelo se resuelve como un
+                // muro lateral y el jugador se desplaza en diagonal.
+                const prev_y = entity.position.y
+                entity.update(step)
+                const next_y = entity.position.y
+                entity.position.y = prev_y
+                resolve_axis(entity, this.map, 'x', this.stats)
+                entity.position.y = next_y
+                resolve_axis(entity, this.map, 'y', this.stats)
+            }
         }
     }
 }

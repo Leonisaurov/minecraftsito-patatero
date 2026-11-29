@@ -1,0 +1,9 @@
+{
+    "id": "test-mod",
+    "name": "Mod de prueba",
+    "version": "1.0.0",
+    "apiVersion": "1.0.0",
+    "description": "Cambia la textura de la piedra y añade un comando de saludo.",
+    "depends": [],
+    "loadAfter": []
+}

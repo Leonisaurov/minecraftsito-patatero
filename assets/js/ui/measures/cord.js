@@ -115,7 +115,9 @@ export class Cord {
             return new_cord
         new_cord.#reference = true
         new_cord.#offset_y = this.#offset_y; new_cord.#offset_x = this.#offset_x
-        new_cord.#parent = this.#parent; new_cord.#self = this.#self
+        new_cord.#parent_size = this.#parent_size
+        new_cord.#parent = this.#parent; new_cord.#parent_ref = this.#parent_ref
+        new_cord.#self = this.#self
         return new_cord
     }
     

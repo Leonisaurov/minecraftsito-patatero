@@ -13,8 +13,12 @@
 
         <link rel="stylesheet" href="/assets/styles/main.css">
     </head>
-    <body>
+    <body class="game">
         <canvas></canvas>
-        <script type='module' src="/assets/js/game.js"></script>
+        <script type='module' src="/assets/js/inputs.js"></script>
+        <script type="module">
+            await import('/assets/js/mods/boot.js')
+            await import('/assets/js/game.js')
+        </script>
     </body>
 </html>

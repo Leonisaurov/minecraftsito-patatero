@@ -1,6 +1,6 @@
 import { ctx } from "../canvas.js";
 import { Cord } from "./measures/cord.js";
-import { ALIGN, ORIENTATION, View } from "./View.js";
+import { ALIGN, ORIENTATION, VISIBILITY, View } from "./View.js";
 
 export class RelativeLayout extends View {
     constructor({
@@ -46,6 +46,8 @@ export class RelativeLayout extends View {
 
 
     draw() {
+        if (this.visibility != VISIBILITY.VISIBLE)
+            return
         const move = super.draw()
 
         ctx.translate(this.position.x + this.padding.x, this.position.y + this.padding.y)
@@ -70,7 +72,7 @@ export class RelativeLayout extends View {
                 ctx.translate(-view.size.x / 2, 0)
             else if (this.align.has(ALIGN.RIGHT))
                 ctx.translate(-view.size.x, 0)
-            view.draw()
+            view.drawInto(ctx)
             if (this.align.has(ALIGN.CENTER_VERTICAL))
                 ctx.translate(0, view.size.y / 2)
             else if (this.align.has(ALIGN.BOTTOM))
@@ -129,5 +131,10 @@ export class RelativeLayout extends View {
         }
 
         return true
+    }
+
+    update(delta) {
+        super.update(delta)
+        this.views.forEach(view => view.update(delta))
     }
 }

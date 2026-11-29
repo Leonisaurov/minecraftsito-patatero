@@ -63,6 +63,7 @@ class Button extends TextView {
     }
 
     update(delta) {
+        super.update(delta)
         if (!this.bgcolor_changed)
             return
 

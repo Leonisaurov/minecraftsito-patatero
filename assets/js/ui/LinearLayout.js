@@ -52,7 +52,7 @@ export class LinearLayout extends View {
                 }
             }
 
-            view.draw()
+            view.drawInto(ctx)
 
             if (this.orientation == ORIENTATION.VERTICAL) {
                 offset.y += view.size.y
@@ -97,14 +97,13 @@ export class LinearLayout extends View {
         this.inner_size = inner_size
     }
 
-    /**
-        * @param {Cord} click 
-        */
-    click(click) {
-        const clicked = super.click(click)
-        if (!clicked)
-            return false
-
+    /***
+     * Convierte un clic (en el espacio de coordenadas del padre) al espacio
+     * de contenido de este layout. Las subclases pueden desplazarlo (scroll).
+     * @param {Cord} click
+     * @returns {Cord}
+     */
+    relativeClick(click) {
         const relative_click = click
             .toSub(this.position)
             .sub(this.padding.x, this.padding.y)
@@ -116,26 +115,36 @@ export class LinearLayout extends View {
             relative_click.x -= this.inner_size.x / 2 - this.used_size.x / 2
         else if (this.align.has(ALIGN.RIGHT))
             relative_click.x -= this.inner_size.x  - this.used_size.x
-        // relative_click.x -= this.position.x; relative_click.y -= this.position.y
-        // relative_click.x -= this.padding.x; relative_click.y -= this.padding.y
+        return relative_click
+    }
 
-        let f_f = true
-        return this.views.some(view => {
-            if (f_f)
-                f_f = false
-            else {
-                if (this.orientation == ORIENTATION.HORIZONTAL) 
-                    relative_click.x -= this.gap
-                else
-                    relative_click.y -= this.gap
-            }
-            const clicked = view.click(relative_click)
-            if (clicked) return true
-            if (this.orientation == ORIENTATION.HORIZONTAL) 
-                relative_click.x -= view.size.x
+    /**
+        * @param {Cord} click
+        */
+    click(click) {
+        const clicked = super.click(click)
+        if (!clicked)
+            return false
+
+        const relative_click = this.relativeClick(click)
+
+        // Las rectas absolutas no cambian: solo se prueba en orden inverso
+        // (el último hijo dibujado es el que queda por encima).
+        const offsets = []
+        let offset = new Cord(0, 0)
+        for (const view of this.views) {
+            offsets.push(offset.copy())
+            if (this.orientation == ORIENTATION.HORIZONTAL)
+                offset.x += view.size.x + this.gap
             else
-                relative_click.y -= view.size.y
-        })
+                offset.y += view.size.y + this.gap
+        }
+
+        for (let i = this.views.length - 1; i >= 0; i--) {
+            if (this.views[i].click(relative_click.toSub(offsets[i])))
+                return true
+        }
+        return false
     }
 
     /**
@@ -173,6 +182,7 @@ export class LinearLayout extends View {
     }
 
     update(delta) {
+        super.update(delta)
         this.views.forEach(view => view.update(delta))
     }
 }

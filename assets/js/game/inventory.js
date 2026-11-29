@@ -156,6 +156,7 @@ export class Inventory {
         */
     add_item(item) {
         let first_empty = null
+        let first_uncomplete = null
         const hotbar = this.hotbar_data
 
         for (let x = 0; x < hotbar.length; x++) {
@@ -183,12 +184,16 @@ export class Inventory {
                             first_empty = entry
                         break
                     case item:
-                        if (entry.amount < MAX_STACK && first_uncomplete == null) {
-                            entry.amount++
-                            return true
-                        }
+                        if (entry.amount < MAX_STACK && first_uncomplete == null)
+                            first_uncomplete = entry
+                        break
                 }
             }
+        }
+
+        if (first_uncomplete != null) {
+            first_uncomplete.amount++
+            return true
         }
 
         if (first_empty != null) {

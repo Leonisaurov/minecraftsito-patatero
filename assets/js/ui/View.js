@@ -86,7 +86,7 @@ export class View {
         this.total_inner_size = this.inner_size.copy()
 
         this.defined_position = position 
-        this.position = this.defined_size.flat()
+        this.position = this.defined_position.flat()
 
         this.border = border
         this.bgcolor = Color.from(bgcolor)
@@ -97,6 +97,117 @@ export class View {
             case null: this.align = new Set(); break
             default: this.align = new Set([align])
         }
+
+        // Extensiones opt-in: sin bindings no hay trabajo extra por frame.
+        /** @type {Array<{prop: string, get: Function, revisionGet: Function|null, value: any, revision: any, first: boolean}>} */
+        this.bindings = []
+        this.dirty = false
+        this.clip_to_bounds = false
+        /** Rect en coordenadas de pantalla, calculado al dibujar. */
+        this.screen_rect = null
+    }
+
+    /***
+     * Enlaza una propiedad a un getter. Con `options.revision` el getter solo
+     * se evalúa cuando cambia esa revisión (útil para estado compartido).
+     */
+    bind(prop, getter, options) {
+        if (typeof getter != 'function')
+            return this
+        this.bindings.push({
+            prop,
+            get: getter,
+            revisionGet: typeof options?.revision == 'function' ? options.revision : null,
+            value: undefined,
+            revision: undefined,
+            first: true,
+        })
+        return this
+    }
+
+    bindVersioned(prop, getter, revisionGetter) {
+        return this.bind(prop, getter, { revision: revisionGetter })
+    }
+
+    /*** Asigna el valor de un binding. Las vistas con medidas propias lo sobrescriben. */
+    setBound(prop, value) {
+        this[prop] = value
+    }
+
+    /*** @returns {boolean} true si alguna propiedad cambió. */
+    applyBindings() {
+        let changed = false
+        for (const binding of this.bindings) {
+            if (binding.revisionGet) {
+                const revision = binding.revisionGet()
+                if (!binding.first && Object.is(revision, binding.revision))
+                    continue
+                binding.revision = revision
+            }
+            const value = binding.get()
+            if (binding.first || !Object.is(value, binding.value)) {
+                binding.first = false
+                binding.value = value
+                this.setBound(binding.prop, value)
+                changed = true
+            }
+        }
+        if (changed)
+            this.dirty = true
+        return changed
+    }
+
+    /*** Marca la vista (y sus ancestros) como necesitada de re-layout. */
+    invalidate() {
+        this.dirty = true
+        this.resize_up()
+        return this
+    }
+
+    /*** @returns {boolean} true si el punto (coordenadas de pantalla) cae dentro de la vista. */
+    contains(x, y) {
+        const rect = this.screen_rect
+        if (!rect)
+            return false
+        return x >= rect.x && x <= rect.x + rect.w &&
+            y >= rect.y && y <= rect.y + rect.h
+    }
+
+    /*** Guarda la recta absoluta usando la transformación vigente del canvas. */
+    syncScreenRect(ctx) {
+        const m = ctx.getTransform()
+        const x = this.position.x * m.a + this.position.y * m.c + m.e
+        const y = this.position.x * m.b + this.position.y * m.d + m.f
+        this.screen_rect = {
+            x, y,
+            w: this.size.x * m.a,
+            h: this.size.y * m.d,
+        }
+        return this.screen_rect
+    }
+
+    /***
+     * envolvente de draw(): save/restore garantiza que los translate de cada
+     * vista no se filtren a los hermanos, y el clip opcional recorta el contenido.
+     */
+    drawInto(ctx) {
+        if (this.visibility != VISIBILITY.VISIBLE)
+            return
+        this.syncScreenRect(ctx)
+        ctx.save()
+        if (this.clip_to_bounds && this.size.x > 0 && this.size.y > 0) {
+            ctx.beginPath()
+            ctx.rect(this.position.x, this.position.y, this.size.x, this.size.y)
+            ctx.clip()
+        }
+        this.draw()
+        ctx.restore()
+    }
+
+    /*** Libera recursos propios y de los hijos (opt-in). */
+    dispose() {
+        for (const view of this.views ?? [])
+            view.dispose?.()
     }
 
     resize_up() {
@@ -136,9 +247,10 @@ export class View {
     draw() {
         if (this.visibility != VISIBILITY.VISIBLE)
             return
-        ctx.globalAlpha = this.bgcolor.alpha / 255
-        if (this.bgcolor != '') {
-            ctx.fillStyle = this.bgcolor
+        const bgcolor = this.bgcolor
+        if (bgcolor != null && bgcolor.alpha > 0 && bgcolor.toString() != '') {
+            ctx.globalAlpha = bgcolor.alpha / 255
+            ctx.fillStyle = bgcolor
             ctx.fillRect(this.position.x, this.position.y, this.size.x, this.size.y)
         }
 
@@ -151,6 +263,9 @@ export class View {
     }
 
     update(delta) {
+        // Los bindings solo se evalúan en update; sin bindings el coste es nulo.
+        if (this.applyBindings())
+            this.resize_up()
     }
 
     remove() {

@@ -21,7 +21,12 @@ canvas.addEventListener('click', ev => {
     const x = ev.offsetX;
     const y = ev.offsetY;
 
-    click_hooks.forEach(obj => obj.click(new Cord(x, y)))
+    // El último hook registrado es el que está encima: parar en el primero
+    // que consuma el clic evita que la consola y el juego reciban el mismo clic.
+    for (let i = click_hooks.length - 1; i >= 0; i--) {
+        if (click_hooks[i].click(new Cord(x, y)))
+            break
+    }
 })
 
 const resizeCanvas = () => {
@@ -46,16 +51,26 @@ export function setInit(init) {
     init_fn = init
 }
 
+// dt real del frame y dt entregado al bucle (limitado a 50 ms). Expuestos como
+// enlaces de modulo en vivo para el arnes de verificacion; setUpdate no cambia.
+export let rawDt = 0
+export let lastDt = 0
+
 export async function setUpdate(update) {
     await AreImagesLoaded()
     await AreFontsLoaded()
 
     let lastTime = null
     const wrapper = (time) => {
-        if (!lastTime)
+        if (!lastTime) {
+            rawDt = 0
+            lastDt = 0
             update(0)
-        else
-            update((time - lastTime) / 1000 % 0.1)
+        } else {
+            rawDt = (time - lastTime) / 1000
+            lastDt = Math.min(rawDt, 0.05)
+            update(lastDt)
+        }
         lastTime = time
         requestAnimationFrame(wrapper)
     }

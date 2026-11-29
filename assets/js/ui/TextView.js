@@ -46,6 +46,16 @@ export class TextView extends View {
         this.used_size = this.textProperties.size
     }
 
+    setBound(prop, value) {
+        if (prop == 'text') {
+            this.text = value
+            this.textProperties.refresh(value)
+            this.used_size = this.textProperties.size
+            return
+        }
+        super.setBound(prop, value)
+    }
+
     set_text(text) {
         this.text = text
         this.textProperties.refresh(text)

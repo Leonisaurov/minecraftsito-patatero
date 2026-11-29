@@ -1,0 +1,140 @@
+"use strict"
+
+import TextView from "./TextView.js"
+import { Cord } from "./measures/cord.js"
+import { VISIBILITY } from "./View.js"
+
+/**
+ * Campo de texto sobre el canvas: un <input> oculto gestiona IME y teclado
+ * nativo, y un listener de keydown en fase capture recoge los atajos.
+ * Constructor compatible con TextView; añade `value`, `placeholder`,
+ * `maxLength`, `onChange`, `onConfirm` y `onCancel`.
+ */
+export class InputView extends TextView {
+    constructor({
+        size = new Cord(240, 50), position, bgcolor = '#ffffff', align, padding = 4,
+        border = { width: 2, color: '#555555' }, text = '', value, placeholder = '',
+        maxLength = 24, textProperties, on_click,
+        onChange, onConfirm, onCancel,
+    } = {}) {
+        const initial = String(value ?? text ?? '')
+        super({
+            size, position, bgcolor, align, padding, border,
+            text: initial || placeholder, textProperties,
+            on_click: () => { this.focus(); return true },
+        })
+        this.tag = 'input'
+        this.value = initial
+        this.placeholder = placeholder
+        this.maxLength = maxLength
+        this.onChange = typeof onChange == 'function' ? onChange : null
+        this.onConfirm = typeof onConfirm == 'function' ? onConfirm : null
+        this.onCancel = typeof onCancel == 'function' ? onCancel : null
+        this.focused = false
+        this.composing = false
+
+        this.el = document.createElement('input')
+        this.el.type = 'text'
+        this.el.maxLength = this.maxLength
+        this.el.autocomplete = 'off'
+        this.el.setAttribute('aria-label', this.placeholder || 'texto')
+        this.el.style.cssText = 'position:fixed;opacity:0;pointer-events:none;font-size:16px;border:0;padding:0;z-index:10;'
+        this.el.value = this.value
+        document.body.appendChild(this.el)
+
+        this.onInput = () => this.setValue(this.el.value)
+        this.onCompositionStart = () => { this.composing = true }
+        this.onCompositionEnd = () => {
+            this.composing = false
+            this.setValue(this.el.value)
+        }
+        this.onKeyDownCapture = ev => this.key(ev)
+
+        this.el.addEventListener('input', this.onInput)
+        this.el.addEventListener('compositionstart', this.onCompositionStart)
+        this.el.addEventListener('compositionend', this.onCompositionEnd)
+        document.addEventListener('keydown', this.onKeyDownCapture, true)
+    }
+
+    setValue(value) {
+        const next = String(value ?? '').slice(0, this.maxLength)
+        if (next == this.value)
+            return false
+        this.value = next
+        this.el.value = next
+        this.set_text(next || this.placeholder)
+        this.onChange?.(next)
+        return true
+    }
+
+    key(ev) {
+        if (this.visibility != VISIBILITY.VISIBLE || this.composing || ev.isComposing)
+            return
+        if (ev.target instanceof HTMLInputElement && ev.target !== this.el)
+            return
+        const ours = ev.target === this.el
+        if (ev.key == 'Enter') {
+            ev.preventDefault()
+            ev.stopImmediatePropagation()
+            this.onConfirm?.(this.value)
+            this.blur()
+            return
+        }
+        if (ev.key == 'Escape') {
+            ev.preventDefault()
+            ev.stopImmediatePropagation()
+            this.onCancel?.()
+            this.blur()
+            return
+        }
+        if (ours)
+            return
+        if (ev.key == 'Backspace') {
+            ev.preventDefault()
+            this.setValue(this.value.slice(0, -1))
+            return
+        }
+        if (ev.key.length == 1 && ev.key.charCodeAt(0) >= 32) {
+            ev.preventDefault()
+            this.setValue(this.value + ev.key)
+        }
+    }
+
+    focus() {
+        this.focused = true
+        try {
+            this.el.focus({ preventScroll: true })
+        } catch {
+            this.el.focus()
+        }
+        return this
+    }
+
+    blur() {
+        this.focused = false
+        this.el.blur()
+        return this
+    }
+
+    draw() {
+        super.draw()
+        const rect = this.screen_rect
+        if (rect == null)
+            return
+        this.el.style.left = `${rect.x}px`
+        this.el.style.top = `${rect.y}px`
+        this.el.style.width = `${rect.w}px`
+        this.el.style.height = `${rect.h}px`
+    }
+
+    dispose() {
+        document.removeEventListener('keydown', this.onKeyDownCapture, true)
+        this.el.removeEventListener('input', this.onInput)
+        this.el.removeEventListener('compositionstart', this.onCompositionStart)
+        this.el.removeEventListener('compositionend', this.onCompositionEnd)
+        this.el.remove()
+        super.dispose()
+    }
+}
+
+export default InputView

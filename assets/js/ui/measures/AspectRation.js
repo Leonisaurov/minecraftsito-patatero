@@ -97,7 +97,7 @@ export const C_PERCENTAGE = percentage => {
  */
 export const C_RATIO = ratio => {
     return (__, parent_left_size, _, _2, axis) => {
-        (axis === 'x'?parent_left_size.x:parent_left_size.y)*ratio
+        return (axis === 'x'?parent_left_size.x:parent_left_size.y)*ratio
     }
 }
 
@@ -125,7 +125,7 @@ export const C_YRATIO = ratio => {
  */
 export const C_pRATIO = ratio => {
     return (parent_size, __, _, _2, axis) => {
-        (axis === 'x'?parent_size.x:parent_size.y)*ratio
+        return (axis === 'x'?parent_size.x:parent_size.y)*ratio
     }
 }
 
