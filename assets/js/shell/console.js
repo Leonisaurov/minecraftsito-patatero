@@ -2,6 +2,14 @@
 
 import { createCommands } from './commands.js'
 import { clear_pressed } from './controls.js'
+import InputView from '../ui/InputView.js'
+import ScrollView from '../ui/ScrollView.js'
+import LinearLayout from '../ui/LinearLayout.js'
+import TextView from '../ui/TextView.js'
+import Button from '../ui/Button.js'
+import { Cord } from '../ui/measures/cord.js'
+import { VISIBILITY } from '../ui/View.js'
+import { ctx } from '../canvas.js'
 
 const MARK = Symbol.for('mcp.shell.console.installed')
 
@@ -12,75 +20,102 @@ const CONTROL_KEYS = new Set([
     'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
 ])
 
-async function tryImport(specifier) {
-    try { return await import(specifier) } catch { return null }
-}
+const panelWidth = (_parent, container) => Math.min(760, Math.max(320, container.x - 40))
+const panelHeight = (_parent, container) => Math.min(460, Math.max(220, container.y - 140))
 
-/** Intenta usar las vistas extendidas de ui/; si falta alguna, cae al DOM simple. */
-async function loadExtendedUi() {
-    const [inputMod, scrollMod, coreMod, components] = await Promise.all([
-        tryImport('../ui/InputView.js'),
-        tryImport('../ui/ScrollView.js'),
-        tryImport('../view/core.js'),
-        tryImport('../view/components.js'),
-    ])
-    const InputView = inputMod?.InputView ?? inputMod?.default
-    const ScrollView = scrollMod?.ScrollView ?? scrollMod?.default
-    const ViewRoot = coreMod?.ViewRoot ?? coreMod?.default
-    const h = components?.h
-    if (typeof InputView !== 'function' || typeof ScrollView !== 'function' ||
-        typeof ViewRoot !== 'function' || typeof h !== 'function')
-        return null
-    return { InputView, ScrollView, ViewRoot, h }
-}
-
-/** Adaptador sobre las vistas de ui/ (canvas). */
-function createCanvasAdapter(kit, overlay, state, handlers) {
-    const { h } = kit
+/** Consola dibujada con las vistas reales de ui/, sobre camera.overlay. */
+function createCanvasAdapter(overlay, state, handlers) {
     const width = () => overlay.viewport?.w || globalThis.innerWidth || 1280
     const height = () => overlay.viewport?.h || globalThis.innerHeight || 720
-    const panelW = () => Math.min(760, Math.max(320, width() - 40))
-    const panelH = () => Math.min(460, Math.max(220, height() - 140))
+    const lineProperties = { font_size: 14, font: 'monospace', color: '#e8e8e8' }
 
-    const input = h('input', {
-        x: 8, y: () => panelH() - 44,
-        w: () => panelW() - 16, h: 30,
-        maxLength: 256,
+    const logLine = text => new TextView({
+        size: new Cord((_parent, container) => Math.max(100, container.x - 8), 18),
+        text,
+        textProperties: lineProperties,
+    })
+
+    // Las líneas largas (p. ej. /help) se parten en palabras al ancho del panel;
+    // TextView recorta con ctx.clip(), así que una sola línea se perdería.
+    const wrapLogLine = (text, maxWidth) => {
+        ctx.save()
+        ctx.font = `${lineProperties.font_size}px ${lineProperties.font}`
+        const lines = []
+        let current = ''
+        for (const word of String(text).split(/\s+/)) {
+            const candidate = current ? `${current} ${word}` : word
+            if (current && ctx.measureText(candidate).width > maxWidth) {
+                lines.push(current)
+                current = word
+            } else {
+                current = candidate
+            }
+        }
+        if (current)
+            lines.push(current)
+        ctx.restore()
+        return lines.length ? lines : ['']
+    }
+
+    const input = new InputView({
+        size: new Cord((_parent, container) => Math.max(100, container.x - 16), 30),
+        position: new Cord(0, 0),
         value: '/',
         placeholder: '/help',
-        bg: '#ffffff', color: '#111111',
-        font: 'monospace', fontSize: 16,
+        maxLength: 256,
+        bgcolor: '#ffffff',
+        border: { width: 1, color: '#8fcc8f' },
+        textProperties: { font_size: 16, font: 'monospace', color: '#111111' },
         onConfirm: value => handlers.onConfirm(value),
         onCancel: () => handlers.onCancel(),
     })
-    const logScroll = h('scroll', {
-        x: 8, y: 38,
-        w: () => panelW() - 16, h: () => panelH() - 90,
-        bg: '#00000088', pad: 4, gap: 2,
+
+    const logScroll = new ScrollView({
+        size: new Cord(
+            (_parent, container) => Math.max(100, container.x - 16),
+            (_parent, container) => Math.max(40, container.y - 90),
+        ),
+        position: new Cord(0, 0),
+        bgcolor: '#00000088',
+        views: [], gap: 2, padding: 4,
     })
-    const panel = h('frame', {
-        x: () => Math.max(8, (width() - panelW()) / 2),
-        y: () => 50,
-        w: panelW, h: panelH,
-        bg: '#121212ee', border: 'bevel',
-        visible: false,
-    },
-        h('text', {
-            x: 10, y: 8, w: () => panelW() - 20, h: 22,
-            text: 'Consola — Enter ejecuta · Esc cierra · ↑/↓ historial · Tab autocompleta',
-            font: 'sans-serif', fontSize: 14, color: '#8fcc8f',
-        }),
-        logScroll,
-        input,
-    )
-    const hudButton = h('button', {
+
+    const title = new TextView({
+        size: new Cord((_parent, container) => Math.max(100, container.x - 20), 22),
+        position: new Cord(0, 0),
+        text: 'Consola — Enter ejecuta · Esc cierra · ↑/↓ historial · Tab autocompleta',
+        textProperties: { font_size: 14, font: 'sans-serif', color: '#8fcc8f' },
+    })
+
+    const panel = new LinearLayout({
+        size: new Cord(panelWidth, panelHeight),
+        position: new Cord(
+            (parent, container) => Math.max(8, (container.x - panelWidth(parent, container)) / 2),
+            50,
+        ),
+        bgcolor: '#121212ee',
+        border: { width: 2, color: '#8fcc8f' },
+        views: [], gap: 4, padding: 6,
+    })
+    panel.addView(title)
+    panel.addView(logScroll)
+    panel.addView(input)
+
+    const hudButton = new Button({
         text: '>_',
-        x: () => width() - 58, y: () => height() - 40,
-        w: 48, h: 28,
-        font: 'monospace', fontSize: 16, color: '#9f9', bg: '#111111cc',
-        onClick: () => handlers.onToggle(),
+        size: new Cord(48, 28),
+        position: new Cord(
+            (_parent, container) => container.x - 58,
+            (_parent, container) => container.y - 40,
+        ),
+        bgcolor: '#111111cc',
+        textProperties: { font_size: 16, font: 'monospace', color: '#99ff99' },
+        onclick: () => handlers.onToggle(),
     })
-    overlay.add(hudButton, panel)
+
+    panel.visibility = VISIBILITY.GONE
+    input.visibility = VISIBILITY.GONE
+    overlay.add(panel, hudButton)
     overlay.invalidate?.()
 
     const adapter = {
@@ -88,124 +123,58 @@ function createCanvasAdapter(kit, overlay, state, handlers) {
         ui: {
             input, panel, logScroll, hudButton,
             get isOpen() { return state.isOpen },
+            getValue: () => adapter.getValue(),
+            setValue: value => adapter.setValue(value),
+            focus: () => adapter.focus(),
+            blur: () => adapter.blur(),
         },
         setVisible(open) {
-            panel.visible = open
-            input.visible = open
+            const visibility = open ? VISIBILITY.VISIBLE : VISIBILITY.GONE
+            panel.visibility = visibility
+            input.visibility = visibility
             panel.invalidate?.()
+            overlay.invalidate?.()
         },
-        focus() { input.focus?.(); },
-        blur() { input.blur?.(); },
-        getValue() { return String(input.value ?? '') },
-        setValue(value) { input.setValue?.(String(value ?? '')); },
+        focus() { input.focus(); },
+        blur() { input.blur(); },
+        getValue() { return String(input.value ?? ''); },
+        setValue(value) { input.setValue(String(value ?? '')); },
         selectAll() {
             try {
-                const el = input.el
-                el?.setSelectionRange?.(0, el.value.length)
+                input.el?.setSelectionRange?.(0, input.el.value.length)
             } catch {}
         },
         caretEnd() {
             try {
-                const el = input.el
-                el?.setSelectionRange?.(el.value.length, el.value.length)
+                input.el?.setSelectionRange?.(input.el.value.length, input.el.value.length)
             } catch {}
         },
         refreshLog(lines) {
-            for (const child of logScroll.children ?? [])
-                child.dispose?.()
-            if (logScroll.children)
-                logScroll.children.length = 0
-            if (lines.length)
-                logScroll.add?.(...lines.map(text => h('text', {
-                    text, w: 'fill', h: 18,
-                    font: 'monospace', fontSize: 14, color: '#e8e8e8',
-                })))
-            logScroll.offset = 1e9
+            for (const view of logScroll.views)
+                view.dispose?.()
+            logScroll.views.length = 0
+            const maxWidth = Math.max(100, Math.min(700, (overlay.viewport?.w || 1280) - 300))
+            for (const text of lines)
+                for (const line of wrapLogLine(text, maxWidth))
+                    logScroll.addView(logLine(line))
+            logScroll.scroll(1e9)
             logScroll.invalidate?.()
+            overlay.invalidate?.()
         },
-        invalidate() { overlay.invalidate?.() },
+        invalidate() { overlay.invalidate?.(); },
         dispose() {
-            input.dispose?.()
-            if (Array.isArray(overlay.children))
-                overlay.children = overlay.children.filter(view => view !== panel && view !== hudButton)
+            input.dispose()
+            logScroll.dispose()
+            overlay.views = overlay.views.filter(view => view !== panel && view !== hudButton)
             overlay.invalidate?.()
         },
     }
     return adapter
 }
 
-/** Adaptador DOM: funciona aunque ui/ no tenga InputView/ScrollView todavía. */
-function createDomAdapter(state, handlers) {
-    const root = document.createElement('div')
-    root.id = 'mcp-console'
-    root.style.cssText = 'position:fixed;inset:0;z-index:40;pointer-events:none;font-family:monospace;'
-
-    const hudButton = document.createElement('button')
-    hudButton.type = 'button'
-    hudButton.textContent = '>_'
-    hudButton.tabIndex = -1
-    hudButton.setAttribute('aria-label', 'Abrir consola')
-    hudButton.style.cssText = 'position:absolute;right:12px;bottom:12px;width:48px;height:28px;pointer-events:auto;background:#111a;color:#9f9;border:2px solid #8fcc8f;font-size:16px;cursor:pointer;'
-    hudButton.addEventListener('click', handlers.onToggle)
-
-    const panel = document.createElement('div')
-    panel.style.cssText = 'display:none;position:absolute;left:50%;top:40px;transform:translateX(-50%);width:min(760px,calc(100vw - 40px));height:min(460px,calc(100vh - 140px));background:#121212ee;border:2px solid #8fcc8f;box-shadow:0 8px 24px #000a;pointer-events:auto;flex-direction:column;'
-
-    const title = document.createElement('div')
-    title.textContent = 'Consola — Enter ejecuta · Esc cierra · ↑/↓ historial · Tab autocompleta'
-    title.style.cssText = 'padding:8px;color:#8fcc8f;font-size:13px;border-bottom:1px solid #8fcc8f55;'
-
-    const logScroll = document.createElement('div')
-    logScroll.setAttribute('aria-label', 'Registro de la consola')
-    logScroll.style.cssText = 'flex:1;overflow:auto;padding:8px;color:#e8e8e8;font-size:14px;white-space:pre-wrap;word-break:break-word;'
-
-    const input = document.createElement('input')
-    input.type = 'text'
-    input.maxLength = 256
-    input.value = '/'
-    input.placeholder = '/help'
-    input.setAttribute('aria-label', 'Comando')
-    input.autocomplete = 'off'
-    input.style.cssText = 'margin:0;border:0;border-top:1px solid #8fcc8f55;background:#ffffff;color:#111111;font:16px monospace;padding:8px;width:calc(100% - 16px);'
-
-    panel.append(title, logScroll, input)
-    root.append(hudButton, panel)
-    document.body.appendChild(root)
-
-    return {
-        mode: 'dom',
-        ui: {
-            input, panel, logScroll, hudButton,
-            get isOpen() { return state.isOpen },
-        },
-        setVisible(open) { panel.style.display = open ? 'flex' : 'none'; },
-        focus() {
-            try { input.focus({ preventScroll: true }) } catch { input.focus() }
-        },
-        blur() { input.blur(); },
-        getValue() { return input.value },
-        setValue(value) { input.value = String(value ?? '') },
-        selectAll() {
-            try { input.setSelectionRange(0, input.value.length) } catch {}
-        },
-        caretEnd() {
-            try { input.setSelectionRange(input.value.length, input.value.length) } catch {}
-        },
-        refreshLog(lines) {
-            logScroll.textContent = lines.join('\n')
-            logScroll.scrollTop = logScroll.scrollHeight
-        },
-        invalidate() {},
-        dispose() {
-            hudButton.removeEventListener('click', handlers.onToggle)
-            root.remove()
-        },
-    }
-}
-
 /**
- * Instala la consola sobre el world del juego. Nunca lanza hacia el llamador:
- * si ui/ extendida no está disponible, degrada a un panel DOM con aviso.
+ * Instala la consola sobre el world del juego usando sólo ui/. Nunca lanza
+ * hacia el llamador: sin overlay de ui/ no hay consola que instalar.
  */
 export async function installConsole(world, ctx = {}) {
     if (!world)
@@ -214,6 +183,10 @@ export async function installConsole(world, ctx = {}) {
         return world[MARK]
     if (globalThis.__commands?.world === world && globalThis.__commands.installed)
         return globalThis.__commands
+
+    const overlay = world.camera?.overlay
+    if (!overlay || typeof overlay.add !== 'function')
+        throw new TypeError('installConsole necesita un camera.overlay de ui/')
 
     const state = { isOpen: false }
     const seed = ctx.seed ?? 'sample-world'
@@ -233,46 +206,17 @@ export async function installConsole(world, ctx = {}) {
         onCancel: () => facade.close(),
     }
 
-    const kit = await loadExtendedUi()
-    const overlay = world.camera?.overlay
-    if (kit && overlay && typeof overlay.add === 'function') {
-        try {
-            commands = createCommands({
-                world, seed, worldId, api, mods, ui: state,
-                map: ctx.map ?? world.map ?? null,
-                player: ctx.player ?? world.player ?? null,
-                camera: world.camera ?? ctx.camera ?? null,
-                inventory: ctx.player?.inventory ?? ctx.inventory ?? null,
-                onLog: line => adapter?.refreshLog(commands.log.slice(-40)),
-                onClear: () => adapter?.refreshLog([]),
-            })
-            adapter = createCanvasAdapter(kit, overlay, state, handlers)
-        } catch (error) {
-            console.warn('[shell] consola canvas no disponible:', error?.message ?? error)
-            adapter?.dispose?.()
-            adapter = null
-            commands = null
-        }
-    }
-
-    if (!adapter) {
-        commands = createCommands({
-            world, seed, worldId, api, mods, ui: state,
-            map: ctx.map ?? world.map ?? null,
-            player: ctx.player ?? world.player ?? null,
-            camera: world.camera ?? ctx.camera ?? null,
-            inventory: ctx.player?.inventory ?? ctx.inventory ?? null,
-            onLog: () => adapter?.refreshLog(commands.log.slice(-40)),
-            onClear: () => adapter?.refreshLog([]),
-        })
-        try {
-            adapter = createDomAdapter(state, handlers)
-        } catch (error) {
-            console.warn('[shell] consola DOM no disponible:', error?.message ?? error)
-            return null
-        }
-        commands.pushLog('Consola simple: ui/ extendida no disponible (InputView/ScrollView).')
-    }
+    commands = createCommands({
+        world, seed, worldId, api, mods, ui: state,
+        map: ctx.map ?? world.map ?? null,
+        player: ctx.player ?? world.player ?? null,
+        camera: world.camera ?? ctx.camera ?? null,
+        inventory: ctx.player?.inventory ?? ctx.inventory ?? null,
+        onLog: () => adapter?.refreshLog(commands.log.slice(-40)),
+        onClear: () => adapter?.refreshLog([]),
+    })
+    adapter = createCanvasAdapter(overlay, state, handlers)
+    adapter.refreshLog(commands.log.slice(-40))
 
     let historyIndex = 0
 

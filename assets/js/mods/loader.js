@@ -1,7 +1,7 @@
 "use strict"
 
 import {
-    api, getRegistries, setCurrentMod, notify, warn, fail,
+    api, getRegistries, setCurrentMod, notify, warn, fail, clearMod,
 } from './api.js'
 
 const SETTINGS_KEY = 'mcp.mods.v1'
@@ -102,6 +102,8 @@ export function disable(id) {
         enabled: { ...settings.enabled }, present: true, unreadable: false,
     }
     next.enabled[id] = false
+    // Revertir en caliente: el registro no debe quedar mutado tras desactivar.
+    clearMod(id)
     return writeSettings(next)
 }
 

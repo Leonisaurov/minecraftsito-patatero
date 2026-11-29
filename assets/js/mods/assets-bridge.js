@@ -2,14 +2,35 @@
 
 // El registro de mods se aplica MUTANDO los objetos BLOCKS/ITEMS que ya usa
 // el mapa del usuario; no se sustituye graphics/game_assets.js ni se recarga.
+// Cada mutación se snapshottea y se revierte: al desactivar un mod, sus ids y
+// texturas desaparecen en lugar de quedar pegados a los gráficos base.
 import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
-import { getRegistries, onChange } from './api.js'
+import { getRegistries, onChange, warn } from './api.js'
 
 const initialTexture = new Map()
 for (const [id, graphic] of Object.entries(BLOCKS))
     initialTexture.set(id, graphic?.name ?? id)
 for (const [id, graphic] of Object.entries(ITEMS))
     initialTexture.set(id, graphic?.name ?? id)
+
+const owns = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key)
+
+// target → clave → descriptor previo. Solo se guarda la PRIMERA mutación de cada
+// propiedad; `applyAssets` se llama en cada cambio del registro y no debe
+// convertir un estado ya parcheado en la nueva "base".
+let mutations = new Map()
+let unsubscribe = null
+
+function record(target, key) {
+    let entries = mutations.get(target)
+    if (!entries)
+        mutations.set(target, entries = new Map())
+    if (!entries.has(key))
+        entries.set(key, {
+            existed: owns(target, key),
+            descriptor: Object.getOwnPropertyDescriptor(target, key),
+        })
+}
 
 function decorate(graphic, id, texture) {
     if (!graphic || typeof graphic !== 'object')
@@ -18,7 +39,7 @@ function decorate(graphic, id, texture) {
         graphic.id = id
     if (graphic.texture !== texture)
         graphic.texture = texture
-    if (!Object.prototype.hasOwnProperty.call(graphic, 'toString'))
+    if (!owns(graphic, 'toString'))
         graphic.toString = function () { return String(this.name ?? '') }
     return graphic
 }
@@ -42,6 +63,7 @@ function applyTo(target, id, def, fallback) {
     const texture = typeof def.texture === 'string' && def.texture ? def.texture : id
     const current = target[id]
     const original = initialTexture.get(id)
+    record(target, id)
     if (current && typeof current === 'object' &&
         (current.texture ?? original ?? current.name) === texture)
         return decorate(current, id, texture)
@@ -61,16 +83,56 @@ export function applyAssets() {
     for (const [id, def] of Object.entries(items)) {
         applyTo(ITEMS, id, def, fallback)
         // Los items deben poder colocarse con /set y renderizarse en el mapa.
-        if (!Object.prototype.hasOwnProperty.call(BLOCKS, id))
+        if (!owns(BLOCKS, id))
             applyTo(BLOCKS, id, def, fallback)
     }
     return { blocks: BLOCKS, items: ITEMS }
 }
 
-/** Mantiene el registro sincronizado cuando un mod registra nuevos bloques. */
+/** Devuelve BLOCKS/ITEMS exactamente a su estado previo al puente. */
+export function revertAssets() {
+    for (const [target, entries] of mutations) {
+        for (const [key, saved] of entries) {
+            if (saved.existed && saved.descriptor)
+                Object.defineProperty(target, key, saved.descriptor)
+            else
+                delete target[key]
+        }
+        entries.clear()
+    }
+    mutations = new Map()
+}
+
+function reportRemoved(event) {
+    for (const id of event?.blocks ?? [])
+        warn(`bloque de mod ${id} retirado del registro; las ediciones que lo usen se omitirán`)
+    for (const id of event?.items ?? [])
+        warn(`ítem de mod ${id} retirado del registro`)
+}
+
+/**
+ * Mantiene el registro sincronizado cuando un mod registra (o retira) bloques.
+ * Devuelve el mismo disposer que el shell ya invocaba como disposeAssets().
+ */
 export function installAssetsBridge() {
     applyAssets()
-    return onChange(applyAssets)
+    unsubscribe?.()
+    unsubscribe = onChange((_registry, event = {}) => {
+        if (event.type === 'mod-disabled')
+            reportRemoved(event)
+        // Reconstruir desde la base evita ids huérfanos y texturas prestadas
+        // cuando un mod se desactiva mientras el juego sigue abierto.
+        revertAssets()
+        applyAssets()
+    })
+    return disposeAssets
+}
+
+export function disposeAssets() {
+    unsubscribe?.()
+    unsubscribe = null
+    revertAssets()
+    return true
 }
 
 export default installAssetsBridge

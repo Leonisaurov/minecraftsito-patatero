@@ -34,13 +34,19 @@ const state = {
     blocks: Object.create(null),
     blockBases: Object.create(null),
     blockOverrides: Object.create(null),
+    blockOwners: Object.create(null),
     items: Object.create(null),
+    itemOwners: Object.create(null),
     textures: Object.create(null),
     biomes: Object.create(null),
+    biomeOwners: Object.create(null),
     generators: Object.create(null),
+    generatorOwners: Object.create(null),
     recipes: [],
     commands: new Map(),
+    commandOwners: new Map(),
     views: Object.create(null),
+    viewOwners: Object.create(null),
     hooks: Object.create(null),
     mods: [],
     warnings: [],
@@ -66,6 +72,7 @@ for (const id of DEFAULT_BLOCKS) {
     state.blocks[id] = def
     state.blockBases[id] = { ...def }
     state.blockOverrides[id] = []
+    state.blockOwners[id] = 'core'
     state.textures[id] = texture
 }
 
@@ -129,10 +136,15 @@ export function onChange(listener) {
     return () => state.listeners.delete(listener)
 }
 
-function emit() {
+/**
+ * Notifica un cambio. El primer argumento sigue siendo el registro (API
+ * existente); el segundo es un evento opcional con el origen del cambio, para
+ * que los puentes puedan revertir exactamente lo que aportó un mod.
+ */
+function emit(payload = {}) {
     for (const listener of state.listeners) {
         try {
-            listener(state)
+            listener(state, payload)
         } catch (error) {
             fail('listener', error)
         }
@@ -171,6 +183,7 @@ export function registerBlock(id, def = {}) {
     const base = { id, texture: id, ...def }
     state.blockBases[id] = base
     state.blockOverrides[id] = []
+    state.blockOwners[id] = currentMod
     recomputeBlock(id)
     emit()
     return state.blocks[id]
@@ -212,6 +225,7 @@ export function registerItem(id, def = {}) {
         return null
     }
     state.items[id] = { id, texture: id, ...def }
+    state.itemOwners[id] = currentMod
     emit()
     return state.items[id]
 }
@@ -222,6 +236,7 @@ export function registerBiome(id, def = {}) {
             warn(`registerBiome: ${id} ya existe`)
         return null
     }
+    state.biomeOwners[id] = currentMod
     state.biomes[id] = {
         id,
         temperature: 0.5,
@@ -245,6 +260,7 @@ export function registerGenerator(name, fn) {
     if (state.generators[name])
         warn(`registerGenerator: ${name} ya existe; se sustituye`)
     state.generators[name] = fn
+    state.generatorOwners[name] = currentMod
     emit()
     return true
 }
@@ -267,7 +283,12 @@ export function addRecipe(scheme, result) {
         warn('addRecipe: resultado no válido')
         return false
     }
-    state.recipes.push([scheme, result])
+    const entry = [scheme, result]
+    // Metadato no enumerable: los consumidores siguen viendo [scheme, result].
+    Object.defineProperty(entry, 'mod', {
+        value: currentMod, enumerable: false, configurable: true,
+    })
+    state.recipes.push(entry)
     emit()
     return true
 }
@@ -311,6 +332,7 @@ export function registerCommand(name, handler) {
         return false
     }
     state.commands.set(clean, handler)
+    state.commandOwners.set(clean, currentMod)
     emit()
     return true
 }
@@ -325,7 +347,130 @@ export function registerView(tag, factory) {
         return false
     }
     state.views[tag] = factory
+    state.viewOwners[tag] = currentMod
     emit()
+    return true
+}
+
+/**
+ * Quita todo lo que registró un mod. Es una operación aditiva: las firmas
+ * anteriores siguen iguales, y el evento emitido permite al puente de assets
+ * revertir las mutaciones que había aplicado sobre BLOCKS/ITEMS.
+ */
+export function clearMod(modId) {
+    if (typeof modId !== 'string' || !modId || modId === 'core')
+        return false
+
+    const overrides = new Set()
+    for (const [id, list] of Object.entries(state.blockOverrides)) {
+        const kept = list.filter(patch => patch.mod !== modId)
+        if (kept.length !== list.length) {
+            state.blockOverrides[id] = kept
+            overrides.add(id)
+        }
+    }
+    for (const id of overrides)
+        recomputeBlock(id)
+
+    const blocks = []
+    for (const id of Object.keys(state.blockBases)) {
+        if (state.blockOwners[id] !== modId)
+            continue
+        delete state.blockBases[id]
+        delete state.blockOverrides[id]
+        delete state.blocks[id]
+        delete state.textures[id]
+        delete state.blockOwners[id]
+        blocks.push(id)
+    }
+    const items = []
+    for (const id of Object.keys(state.items)) {
+        if (state.itemOwners[id] !== modId)
+            continue
+        delete state.items[id]
+        delete state.itemOwners[id]
+        items.push(id)
+    }
+    const hooks = []
+    for (const [name, list] of Object.entries(state.hooks)) {
+        const kept = list.filter(hook => hook.mod !== modId)
+        if (kept.length !== list.length) {
+            hooks.push(name)
+            if (kept.length)
+                state.hooks[name] = kept
+            else
+                delete state.hooks[name]
+        }
+    }
+
+    const commands = []
+    const consoleRegistry = globalThis.__commands?.registry
+    const pruneConsole = consoleRegistry instanceof globalThis.Map
+    for (const [name, owner] of state.commandOwners) {
+        if (owner !== modId)
+            continue
+        const spec = state.commands.get(name)
+        const run = typeof spec === 'function' ? spec : spec?.run
+        state.commands.delete(name)
+        state.commandOwners.delete(name)
+        commands.push(name)
+        // bridgeApi() copia los comandos al registro de la consola y esa copia
+        // no escucha onChange. Se poda solo si sigue apuntando al handler del
+        // mod: si otra implementación lo sustituyó, se conserva.
+        if (pruneConsole) {
+            const installed = consoleRegistry.get(name)
+            if (!installed || !run || installed.run === run)
+                consoleRegistry.delete(name)
+        }
+    }
+
+    const generators = []
+    for (const name of Object.keys(state.generators)) {
+        if (state.generatorOwners[name] !== modId)
+            continue
+        delete state.generators[name]
+        delete state.generatorOwners[name]
+        generators.push(name)
+    }
+    if (generators.includes(state.generation?.generator))
+        state.generation.generator = 'default'
+
+    const biomes = []
+    for (const id of Object.keys(state.biomes)) {
+        if (state.biomeOwners[id] !== modId)
+            continue
+        delete state.biomes[id]
+        delete state.biomeOwners[id]
+        biomes.push(id)
+    }
+
+    const views = []
+    for (const tag of Object.keys(state.views)) {
+        if (state.viewOwners[tag] !== modId)
+            continue
+        delete state.views[tag]
+        delete state.viewOwners[tag]
+        views.push(tag)
+    }
+
+    const recipes = []
+    for (let index = state.recipes.length - 1; index >= 0; index--) {
+        if (state.recipes[index]?.mod !== modId)
+            continue
+        recipes.push(state.recipes[index])
+        state.recipes.splice(index, 1)
+    }
+    recipes.reverse()
+
+    if (!blocks.length && !items.length && !overrides.size && !hooks.length &&
+        !commands.length && !generators.length && !biomes.length &&
+        !views.length && !recipes.length)
+        return false
+    emit({
+        type: 'mod-disabled', mod: modId, blocks, items,
+        overrides: [...overrides], hooks, commands, generators,
+        biomes, recipes, views,
+    })
     return true
 }
 
@@ -343,4 +488,5 @@ export const api = {
     registerView,
     registerTexture,
     getRegistries,
+    clearMod,
 }

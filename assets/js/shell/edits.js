@@ -18,9 +18,22 @@ export const MAX_CHARS = 1_500_000
 // Handles de los attach activos por mundo: /reset y borrados deben poder
 // cancelar el debounce sin depender del closure de game.js.
 const attached = new globalThis.Map()
-// Delta real del jugador, separado de map.cords (que también contiene terreno
-// generado por Map.generate). Solo lo que pasa por set_map fuera de get().
+
+// Callback de avisos entregado por attach(map, worldId, meta, log). Sin log
+// sólo se escribe en console.warn: edits.js no lee globales de la consola.
+let logLine = null
+
+/**
+ * Clasificación por mapa, NO una copia de los bloques: map.cords es la única
+ * fuente de verdad al serializar. `edits` guarda qué celdas son del jugador y
+ * `baseline` el valor generado en las celdas de terreno, para que una escritura
+ * directa a map.cords (sin pasar por set_map) también sea visible en save().
+ * La costura es map.onSet: aquí no se envuelven get ni set_map, así que una
+ * get() anidada durante la generación no puede desactivar ninguna bandera.
+ */
 const trackedByMap = new WeakMap()
+
+const owns = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key)
 
 function registerPending(worldId, stop) {
     const list = attached.get(worldId) ?? []
@@ -38,9 +51,9 @@ function registerPending(worldId, stop) {
 function warn(message) {
     const line = `[edits] ${message}`
     console.warn(line)
-    // La consola del juego no interceptiona console.warn: replica el aviso
-    // en su registro para que el jugador también lo vea en el panel.
-    try { globalThis.__commands?.commands?.pushLog?.(line) } catch {}
+    // La consola del juego no intercepta console.warn: game-shell.js entrega
+    // un callback para replicar el aviso en el panel. Sin callback, silencio.
+    try { logLine?.(line) } catch {}
 }
 
 function keyFor(worldId) {
@@ -115,7 +128,8 @@ function coordKey(coord) {
 
 /** Estilo que realmente usa el mapa del juego para indexar sus celdas. */
 function coordStyle(map) {
-    for (const source of [map?.cords, map?.edits]) {
+    const sources = [map?.cords, map?.edits]
+    for (const source of sources) {
         if (!source || typeof source !== 'object')
             continue
         for (const key of Object.keys(source)) {
@@ -187,27 +201,40 @@ function idForBlock(block, reverse) {
     return reverse.get(block) ?? null
 }
 
-/** Serializa el delta del jugador. Nunca escribe automáticamente desde set_map. */
+/**
+ * Serializa el delta del jugador. map.cords es la fuente de verdad: los valores
+ * se leen de ahí en el momento de guardar, nunca de una copia. Sin un attach
+ * previo no hay clasificación de orígenes y se guarda todo map.cords (el shell
+ * siempre hace attach antes de exponer /save). Con attach, el terreno generado
+ * y sin tocar se omite; una escritura directa a map.cords se conserva porque su
+ * valor ya no coincide con el registrado en baseline.
+ */
 export function save(map, worldId, meta) {
     const failure = (reason, count = 0, chars = 0) => ({ ok: false, count, chars, reason })
     const key = keyFor(worldId)
-    if (!key || !map)
+    if (!key || !map || !map.cords || typeof map.cords !== 'object')
         return failure('no-world')
 
     const reverse = reverseBlocks()
     const edits = {}
     let count = 0
-    const tracked = trackedByMap.get(map)
-    const source = tracked ?? (map.edits && typeof map.edits === 'object'
-        ? map.edits : map.cords)
-    const style = tracked ? coordStyle(map) : 'paren'
-    for (const [coord, block] of Object.entries(source ?? {})) {
+    const state = trackedByMap.get(map)
+    const style = coordStyle(map)
+    for (const [coord, block] of Object.entries(map.cords)) {
         const parsed = parseCoord(coord)
         if (!parsed)
             continue
+        const norm = coordKey(parsed)
+        if (state && !state.edits[norm] &&
+            owns(state.baseline, norm) && state.baseline[norm] === block)
+            continue // terreno generado, intacto
         const id = idForBlock(block, reverse)
-        if (!id)
+        if (!id) {
+            const own = block && typeof block === 'object' ? block.id : null
+            if (typeof own === 'string' && own && !blockForId(own))
+                warn(`bloque de mod ${JSON.stringify(own)} no disponible; se omite ${coord}`)
             continue
+        }
         edits[storeKey(parsed, style)] = id
         count++
     }
@@ -317,16 +344,23 @@ export function clear(worldId) {
 /** Vacia el delta en memoria (y las celdas del mapa) además del persistido. */
 export function reset(map, worldId) {
     cancel(worldId)
-    const tracked = map ? trackedByMap.get(map) : null
-    if (tracked) {
-        for (const key of Object.keys(tracked)) {
-            for (const target of [map.cords, map.edits]) {
-                if (target && typeof target === 'object')
+    const state = map ? trackedByMap.get(map) : null
+    if (state) {
+        for (const target of [map.cords, map.edits]) {
+            if (!target || typeof target !== 'object' || target === state)
+                continue
+            for (const [key, block] of Object.entries(target)) {
+                const parsed = parseCoord(key)
+                if (!parsed)
+                    continue
+                const norm = coordKey(parsed)
+                const generated = owns(state.baseline, norm) && state.baseline[norm] === block
+                if (state.edits[norm] || !generated)
                     delete target[key]
             }
         }
-        for (const key of Object.keys(tracked))
-            delete tracked[key]
+        state.edits = Object.create(null)
+        state.baseline = Object.create(null)
     }
     return clear(worldId)
 }
@@ -348,31 +382,54 @@ export function stats(worldId) {
     }
 }
 
+/** Desmonta un handle devuelto por attach(); tolera llamadas duplicadas. */
+export function detach(handle) {
+    if (typeof handle !== 'function')
+        return false
+    try { handle() } catch {}
+    return true
+}
+
 /**
  * Hidrata el mapa antes del primer frame y programa guardados con debounce.
- * pagehide / visibilitychange hacen flush inmediato; detach() desmonta todo.
+ * pagehide / visibilitychange hacen flush inmediato; detach() desmonta todo y
+ * devuelve el map.onSet anterior. `log` es un callback opcional para avisos;
+ * la API pública sigue admitiendo attach(map, worldId, meta).
  */
-export function attach(map, worldId, meta) {
+export function attach(map, worldId, meta, log = null) {
     const noop = () => {}
     if (!map || !keyFor(worldId))
         return noop
 
+    logLine = typeof log === 'function' ? log : null
     const loaded = load(worldId, meta)
-    const tracked = Object.create(null)
-    for (const [key, block] of Object.entries(loaded.edits)) {
-        tracked[key] = block
-        if (map.cords && typeof map.cords === 'object')
-            map.cords[key] = block
+    const state = {
+        edits: Object.create(null),
+        baseline: Object.create(null),
+        previousOnSet: typeof map.onSet === 'function' ? map.onSet : null,
     }
-    trackedByMap.set(map, tracked)
-    // En la base del usuario set_map escribe en map.cords; mantener ambos
-    // alias apuntando al mismo objeto evita perder ediciones del jugador.
-    map.edits = map.cords
+    for (const key of Object.keys(loaded.edits))
+        state.edits[key] = true
+    trackedByMap.set(map, state)
+
+    // La hidratación entra por set_map con un origen explícito que NO dispara
+    // captura ni guardado: el delta ya está en localStorage y no hay que
+    // reescribirlo. Se usa la clave canónica que Cord.toString produce.
+    for (const [key, block] of Object.entries(loaded.edits)) {
+        const parsed = parseCoord(key)
+        if (!parsed)
+            continue
+        try {
+            map.set_map(coordKey(parsed), block, 'hydrate')
+        } catch {
+            if (map.cords && typeof map.cords === 'object')
+                map.cords[key] = block
+        }
+    }
 
     let timer = null
     let dirty = false
     let disposed = false
-    let generating = false
     let generation = 0
     const cancelPending = () => {
         generation++
@@ -397,15 +454,25 @@ export function attach(map, worldId, meta) {
         }
         save(map, worldId, meta)
     }
-    const onEdit = cord => {
-        if (disposed || generating || !worldExists(worldId))
-            return
-        const parsed = parseCoord(cord?.x != null && cord?.y != null
-            ? { x: cord.x, y: cord.y } : cord)
+    const onSet = (cord, block, origin) => {
+        const parsed = parseCoord(cord)
         if (!parsed)
             return
-        tracked[coordKey(parsed)] = cord && cord.block != null ? cord.block
-            : (map.cords?.[coordKey(parsed)] ?? null)
+        const key = coordKey(parsed)
+        if (origin === 'generate') {
+            // El terreno se clasifica por su valor, nunca por una bandera.
+            if (!state.edits[key] && !owns(state.baseline, key))
+                state.baseline[key] = block
+            return
+        }
+        // 'hydrate' ya venía del almacenamiento y 'mod' no es edición del
+        // jugador: ninguno de los dos debe marcar el delta como sucio.
+        if (origin === 'hydrate' || origin === 'mod')
+            return
+        delete state.baseline[key]
+        state.edits[key] = true
+        if (disposed || !worldExists(worldId))
+            return
         dirty = true
         if (timer != null)
             clearTimeout(timer)
@@ -418,30 +485,22 @@ export function attach(map, worldId, meta) {
             flush()
         }, DEBOUNCE_MS)
     }
+    // Se encadena cualquier onSet previo para no romper otros observadores.
+    const handler = (cord, block, origin) => {
+        if (state.previousOnSet) {
+            try { state.previousOnSet(cord, block, origin) } catch (error) { warn(`onSet previo: ${error?.message ?? error}`) }
+        }
+        if (!disposed) {
+            try { onSet(cord, block, origin) } catch (error) { warn(`onSet: ${error?.message ?? error}`) }
+        }
+    }
+    map.onSet = handler
+
     const onPageHide = () => flush()
     const onVisibility = () => {
         if (globalThis.document?.visibilityState === 'hidden')
             flush()
     }
-
-    // Map.generate() llama a set_map desde get(); ese terreno no es una edición
-    // del jugador y no debe persistirse. El flag se activa solo durante get().
-    const originalGet = map.get
-    const originalSetMap = map.set_map
-    if (typeof originalGet === 'function') {
-        map.get = function (cord) {
-            generating = true
-            try { return originalGet.call(this, cord) } finally { generating = false }
-        }
-    }
-    if (typeof originalSetMap === 'function') {
-        map.set_map = function (cord, block) {
-            const result = originalSetMap.call(this, cord, block)
-            try { onEdit({ x: cord?.x, y: cord?.y, block }) } catch {}
-            return result
-        }
-    }
-
     globalThis.addEventListener?.('pagehide', onPageHide)
     globalThis.document?.addEventListener?.('visibilitychange', onVisibility)
 
@@ -453,15 +512,15 @@ export function attach(map, worldId, meta) {
         unregister()
         globalThis.removeEventListener?.('pagehide', onPageHide)
         globalThis.document?.removeEventListener?.('visibilitychange', onVisibility)
-        if (typeof originalGet === 'function')
-            map.get = originalGet
-        if (typeof originalSetMap === 'function')
-            map.set_map = originalSetMap
-        if (map.edits === map.cords)
-            delete map.edits
+        if (map.onSet === handler)
+            map.onSet = state.previousOnSet
         trackedByMap.delete(map)
+        if (logLine === log)
+            logLine = null
     }
 }
 
-export const edits = { attach, save, load, clear, cancel, stats, reset }
+export const edits = {
+    attach, save, load, clear, cancel, stats, reset, detach,
+}
 export default edits

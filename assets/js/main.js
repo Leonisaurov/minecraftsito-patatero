@@ -11,6 +11,7 @@ import Button from './ui/Button.js'
 import { ScrollView } from './ui/ScrollView.js'
 import { InputView } from './ui/InputView.js'
 import { worlds, settings } from './shell/worlds.js'
+import { publishGlobals } from './shell/globals.js'
 import * as modsModule from './shell/mods.js'
 import { loadFont } from './graphics/fonts.js'
 
@@ -268,13 +269,16 @@ if (!location.hash)
 render()
 
 // Superficie de depuración / verificación: no altera el comportamiento del menú.
-globalThis.__uiPort = {
-    ui,
-    screens,
-    render,
-    navigate,
-    get screen() { return screen },
-}
+const MENU_OWNER = Symbol('mcp.menu.globals')
+publishGlobals({
+    __uiPort: {
+        ui,
+        screens,
+        render,
+        navigate,
+        get screen() { return screen },
+    },
+}, MENU_OWNER)
 
 const draw = () => {
     ctx.clearRect(0, 0, canvas.width, canvas.height)

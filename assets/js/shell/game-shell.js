@@ -7,39 +7,18 @@ import { edits } from './edits.js'
 import { createCommands, bridgeApi } from './commands.js'
 import { installConsole } from './console.js'
 import { installTouchControls, clear_pressed } from './controls.js'
+import { ViewRoot } from '../ui/ViewRoot.js'
 import { api as modApi } from '../mods/api.js'
 import { applyAssets, installAssetsBridge } from '../mods/assets-bridge.js'
+import { publishGlobals, lookup, clearGlobals } from './globals.js'
 
 const SHELL = Symbol.for('mcp.shell.installed')
 
-function fallbackOverlay() {
-    return {
-        viewport: { w: globalThis.innerWidth ?? 1280, h: globalThis.innerHeight ?? 720 },
-        add() {},
-        invalidate() {},
-        tick() {},
-        resize() {},
-        click() { return false },
-    }
-}
-
-/** Crea camera.overlay con ViewRoot de ui/ sin editar game/camera.js. */
-export async function createOverlay(camera) {
-    for (const specifier of ['../ui/ViewRoot.js', '../view/core.js']) {
-        let module = null
-        try { module = await import(specifier) } catch {}
-        const ViewRoot = module?.ViewRoot ?? module?.default
-        if (typeof ViewRoot !== 'function')
-            continue
-        try {
-            const overlay = new ViewRoot({})
-            overlay.resize?.(document.querySelector('canvas'))
-            return overlay
-        } catch (error) {
-            console.warn('[shell] ViewRoot no disponible:', error?.message ?? error)
-        }
-    }
-    return fallbackOverlay()
+/** Crea camera.overlay con la raíz real de ui/ sin editar game/camera.js. */
+export function createOverlay(camera) {
+    const overlay = new ViewRoot({})
+    overlay.resize?.(document.querySelector('canvas'))
+    return overlay
 }
 
 /** Dibuja el overlay tras el frame del juego; respeta un draw_overlay propio. */
@@ -95,12 +74,16 @@ export async function installShell(options = {}) {
     if (world[SHELL])
         return world[SHELL]
 
+    let commands = null
+    // edits.js avisa aquí; la consola puede no existir todavía al hacer attach.
+    const editsLog = line => { try { commands?.pushLog?.(line) } catch {} }
+
     const seed = options.seed ?? 'sample-world'
     // boot.js exporta sus utilidades, pero el bridge con whenReady vive en
-    // window.__mods; importarlo primero garantiza que exista en cualquier orden.
-    if (!globalThis.__mods)
+    // __mods; importarlo primero garantiza que exista en cualquier orden.
+    if (!lookup('__mods'))
         await import('../mods/boot.js')
-    const boot = globalThis.__mods
+    const boot = lookup('__mods')
     // whenReady es la promesa de carga, no una función.
     await boot?.whenReady
     const disposeAssets = installAssetsBridge()
@@ -111,7 +94,7 @@ export async function installShell(options = {}) {
     if (worldId)
         worlds.play(worldId)
     const meta = worldId ? worlds.get(worldId) : null
-    const detachEdits = edits.attach(map, worldId, meta)
+    const detachEdits = edits.attach(map, worldId, meta, editsLog)
 
     world.map ??= map
     world.player ??= player
@@ -149,34 +132,14 @@ export async function installShell(options = {}) {
     } catch (error) {
         console.warn('[shell] consola no instalada:', error?.message ?? error)
     }
-    const commands = consoleFacade?.commands ?? createCommands({
+    commands = consoleFacade?.commands ?? createCommands({
         world, map, player, camera, seed, worldId,
         api: modApi, mods: boot.loader ?? options.mods,
         inventory: player?.inventory ?? null,
     })
     bridgeApi(commands, modApi)
-    if (!consoleFacade)
-        globalThis.__commands = commands
 
     const disposeTouch = installTouchControls({ mode: settings.get().touch })
-
-    globalThis.__world = { map, player, world, camera, seed, worldId }
-    globalThis.__worlds = worlds
-    globalThis.__settings = settings
-    globalThis.__edits = {
-        worldId, map,
-        attach: (target = map, id = worldId, info = meta) => edits.attach(target, id, info),
-        save: (target = map, id = worldId, info = worlds.get(id)) => edits.save(target, id, info),
-        load: (id = worldId, info = meta) => edits.load(id, info),
-        clear: (id = worldId) => edits.clear(id),
-        cancel: (id = worldId) => edits.cancel(id),
-        stats: (id = worldId) => edits.stats(id),
-        reset: () => edits.reset(map, worldId),
-        detach: detachEdits,
-    }
-    globalThis.__mods = boot
-    if (!globalThis.__game)
-        globalThis.__game = { map, player, world, camera, seed, worldId, shell: null }
 
     const facade = {
         installed: true,
@@ -193,18 +156,50 @@ export async function installShell(options = {}) {
         get isOpen() { return !!consoleFacade?.isOpen },
         openConsole: () => consoleFacade?.open(),
         closeConsole: () => consoleFacade?.close(),
+        // Enganche opcional: attachOverlayDraw ya lo llama tras camera.draw().
+        // Si el orquestador prefiere hacerlo desde camera.draw, basta con
+        // `lookup('__game.shell')?.drawOverlay?.()` al final de ese método.
+        drawOverlay: () => overlay.tick(),
         clearPressed: clear_pressed,
         dispose() {
             disposeTouch()
             disposeAssets()
             detachEdits()
             consoleFacade?.dispose?.()
+            overlay.dispose?.()
+            // Sólo lo publicado por el shell; el hook de game.js permanece.
+            clearGlobals(facade)
             if (world[SHELL] === facade)
                 delete world[SHELL]
         },
     }
-    if (globalThis.__game?.shell === null)
-        globalThis.__game.shell = facade
+
+    // Un único dueño publica los aliases de la partida. La facade viva va en
+    // el slot `shell` del hook de depuración, que no se sustituye.
+    const globalsToPublish = {
+        __world: { map, player, world, camera, seed, worldId },
+        __worlds: worlds,
+        __settings: settings,
+        __edits: {
+            worldId, map,
+            attach: (target = map, id = worldId, info = meta, log = editsLog) =>
+                edits.attach(target, id, info, log),
+            save: (target = map, id = worldId, info = worlds.get(id)) => edits.save(target, id, info),
+            load: (id = worldId, info = meta) => edits.load(id, info),
+            clear: (id = worldId) => edits.clear(id),
+            cancel: (id = worldId) => edits.cancel(id),
+            stats: (id = worldId) => edits.stats(id),
+            reset: () => edits.reset(map, worldId),
+            detach: detachEdits,
+        },
+        __mods: boot,
+        '__game.shell': facade,
+    }
+    // Con consola instalada, console.js es el dueño de __commands (su facade).
+    if (!consoleFacade)
+        globalsToPublish.__commands = commands
+    publishGlobals(globalsToPublish, facade)
+
     world[SHELL] = facade
     return facade
 }

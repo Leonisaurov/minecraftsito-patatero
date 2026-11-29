@@ -1,7 +1,12 @@
 "use strict"
 
-import { keys } from '../inputs.js'
+import { keys, keyDown, clearKeys } from '../inputs.js'
 
+/**
+ * Vocabulario canónico de acciones. Los valores son las teclas que ya usaba
+ * `game.js` ('a', 'd', 'w', 's', ' ', 'e'), para que el juego y el shell táctil
+ * compartan un único nombre por acción.
+ */
 export const ACTIONS = Object.freeze({
     UP: 'w',
     DOWN: 's',
@@ -11,11 +16,44 @@ export const ACTIONS = Object.freeze({
     INVENTORY: 'e',
 })
 
-/** Limpia el estado de teclas compartido con inputs.js (no añade listeners). */
-export function clear_pressed() {
-    for (const key of Object.keys(keys))
-        delete keys[key]
+/** Alias de teclado por acción; incluye las flechas que ya aceptaba la base. */
+const ACTION_KEYS = Object.freeze({
+    [ACTIONS.UP]: ['w', 'ArrowUp'],
+    [ACTIONS.DOWN]: ['s', 'ArrowDown'],
+    [ACTIONS.LEFT]: ['a', 'ArrowLeft'],
+    [ACTIONS.RIGHT]: ['d', 'ArrowRight'],
+    [ACTIONS.INTERACT]: [' '],
+    [ACTIONS.INVENTORY]: ['e'],
+})
+
+const held = new Set()
+let device = null
+
+/** Dispositivo táctil opcional que recibe `move(action)` al pulsar una tecla. */
+export const set_device = d => { device = d }
+
+/** Verdadero si la acción está pulsada por teclado o retenida por el D-pad. */
+export const is_pressed = action =>
+    held.has(action) || (ACTION_KEYS[action] ?? []).some(key => !!keys[key])
+
+/** Mantiene una acción pulsada mientras el dedo está sobre un botón táctil. */
+export const set_hold = (action, on) => {
+    if (on)
+        held.add(action)
+    else
+        held.delete(action)
 }
+
+/** Suelta teclado y D-pad a la vez; inputs.js es dueño del estado compartido. */
+export function clear_pressed() {
+    held.clear()
+    clearKeys()
+}
+
+// Sin listeners propios: sólo callbacks sobre el estado que publica inputs.js.
+for (const [action, keyList] of Object.entries(ACTION_KEYS))
+    for (const key of keyList)
+        keyDown(key, () => device?.move?.(action))
 
 function isTouchDevice() {
     if (globalThis.navigator?.maxTouchPoints > 0)
