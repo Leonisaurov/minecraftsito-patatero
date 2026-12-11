@@ -32,6 +32,15 @@ const defaultTypes = () => {
 }
 const finiteOr = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback
 
+// w/h de instancia acotados SIEMPRE (spawn, setters, restore): un tamaño
+// hostil (2000×2000) hacía bodyBlocked cuadrático por update.
+const SIZE_MIN = 0.05
+const SIZE_MAX = 8
+const clampSize = (value, fallback) => {
+    const n = finiteOr(value, fallback)
+    return Math.min(SIZE_MAX, Math.max(SIZE_MIN, n))
+}
+
 function jsonClone(value, fallback) {
     try {
         return value === undefined ? fallback : JSON.parse(JSON.stringify(value))
@@ -61,8 +70,8 @@ function makeInstance(host, def, opts) {
     const position = new Cord(finiteOr(opts.x, 0), finiteOr(opts.y, 0))
     const velocity = new Cord(finiteOr(opts.vx, 0), finiteOr(opts.vy, 0))
     const size = new Cord(
-        finiteOr(opts.w ?? def.width, 1) > 0 ? finiteOr(opts.w ?? def.width, 1) : 1,
-        finiteOr(opts.h ?? def.height, 1) > 0 ? finiteOr(opts.h ?? def.height, 1) : 1,
+        clampSize(opts.w ?? def.width, 1),
+        clampSize(opts.h ?? def.height, 1),
     )
     const inst = {
         uid: opts.uid,
@@ -84,8 +93,8 @@ function makeInstance(host, def, opts) {
     access('y', () => position.y, v => { position.y = finiteOr(v, position.y) })
     access('vx', () => velocity.x, v => { velocity.x = finiteOr(v, velocity.x) })
     access('vy', () => velocity.y, v => { velocity.y = finiteOr(v, velocity.y) })
-    access('w', () => size.x, v => { size.x = finiteOr(v, size.x) })
-    access('h', () => size.y, v => { size.y = finiteOr(v, size.y) })
+    access('w', () => size.x, v => { size.x = clampSize(v, size.x) })
+    access('h', () => size.y, v => { size.y = clampSize(v, size.y) })
 
     const graphic = graphicFor(def.texture)
     let warned = false
@@ -292,7 +301,15 @@ export class EntityHost {
             inst.velocity.y = Math.max(-30, Math.min(30, finiteOr(inst.velocity.y, 0)))
             const collide = def.collide !== false && this.map
             if (collide) {
-                const steps = Math.min(6, Math.max(1, Math.ceil(h / (1 / 120))))
+                // Sub-steps por DISTANCIA recorrida (paso ≤0.25 teselas), no
+                // solo por tiempo: con vx alto un cap fijo de pasos dejaba
+                // saltos de >1 tesela que cruzaban muros (tunneling). El
+                // criterio temporal de 1/120 se conserva como mínimo.
+                const dist = Math.max(
+                    Math.abs(inst.velocity.x), Math.abs(inst.velocity.y)) * h
+                const byDist = Math.ceil(dist / 0.25)
+                const byTime = Math.ceil(h / (1 / 120))
+                const steps = Math.min(240, Math.max(1, byDist, byTime))
                 const sdt = h / steps
                 for (let i = 0; i < steps; i++) {
                     // X con la Y aún no integrada (orden de Entity.update).
@@ -362,8 +379,8 @@ export class EntityHost {
             const inst = this.spawn(rec.typeId, Number(rec.x), Number(rec.y), {
                 uid: Number.isInteger(rec.uid) ? rec.uid : undefined,
                 vx: finiteOr(rec.vx, 0), vy: finiteOr(rec.vy, 0),
-                w: finiteOr(rec.w, this.typeOf(rec.typeId).width),
-                h: finiteOr(rec.h, this.typeOf(rec.typeId).height),
+                w: clampSize(rec.w, this.typeOf(rec.typeId).width),
+                h: clampSize(rec.h, this.typeOf(rec.typeId).height),
                 health: finiteOr(rec.health, undefined),
                 data: jsonClone(rec.data, {}),
             })

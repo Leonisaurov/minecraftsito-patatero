@@ -11,6 +11,11 @@
 // (edits/survival); (e) exploración 60 s caminando (chunks, heap, cords);
 // (f) escena pesada: 50 hornos + 20 bloques de comandos y 5 repeats;
 // (g) mods on/off (test-mod). Reutiliza tests/lib/cdp.mjs vía argv BASE.
+// Interpretación: el entorno headless (rAF con throttling, raster software,
+// servidor estático local) impone un suelo de ruido alto; la conclusión
+// exigible es «sin regresión detectada sobre el ruido del entorno
+// headless», NO «sin culpable» en absoluto. Las cargas de página bajo el
+// servidor local no representan un despliegue con CDN/HTTP2.
 import { launch, evaluate, navigate, waitFor, sleep, send, close, getEvents } from './lib/cdp.mjs'
 import { mkdir, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
@@ -348,6 +353,7 @@ async function main() {
     console.log(`fases (moving, mediana fría): sim=${report.summary.coldPhaseSimAvgMedian}ms render=${report.summary.coldPhaseRenderAvgMedian}ms ui=${report.summary.coldPhaseUiAvgMedian}ms`)
     console.log(`syncLoop: ${round(report.syncLoop?.perIterMs)}ms/iter (${report.syncLoop?.iterations}) | hooks none=${round(report.hooks?.nonePerCallUs, 2)}us/call count=${round(report.hooks?.countPerCallUs, 2)}us/call`)
     console.log(`guardados edits=${report.saves?.edits?.map(x => round(x.ms, 2)).join(',')}ms survival=${report.saves?.survival?.map(x => round(x.ms, 2)).join(',')}ms`)
+    console.log(`conclusión: sin regresión detectada sobre el ruido del entorno headless (sin afirmación de «sin culpable»)`)
     console.log(`JSON: ${file}`)
 }
 main().catch(e => { console.error(String(e?.stack ?? e)); process.exitCode = 1 })

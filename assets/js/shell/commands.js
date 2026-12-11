@@ -228,10 +228,23 @@ export function bridgeApi(commands, api) {
             const registry = commands.registry
             if (!(registry instanceof Map))
                 return
+            const removed = []
             for (const [name, installed] of [...registry.entries()]) {
                 const run = installed?.run
-                if (typeof run === 'function' && runs[name] === run)
+                if (typeof run === 'function' && runs[name] === run) {
                     registry.delete(name)
+                    removed.push(name)
+                }
+            }
+            // Los aliases que apuntaban al comando retirado deben salir
+            // con él: si no, /help los seguía listando y resolvían a un
+            // destino inexistente.
+            const aliasesMap = commands.aliases
+            if (removed.length && aliasesMap instanceof Map) {
+                for (const [alias, target] of [...aliasesMap.entries()]) {
+                    if (removed.includes(target))
+                        aliasesMap.delete(alias)
+                }
             }
         })
         commands.__mcpModsUnsubscribe = typeof unsubscribe === 'function'

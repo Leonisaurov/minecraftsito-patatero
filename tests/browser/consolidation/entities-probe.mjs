@@ -161,6 +161,102 @@ async function main() {
         const help = await evaluate(`window.__commands.execute('/help')`)
         check('/help muestra usage+description de comandos de mod (/saluda)', /\/saluda/.test(String(help)) && /Saluda desde el mod/.test(String(help)), String(help).slice(0, 300))
 
+        // --- Dirigidas cons2-A fix (crítico modo B) -------------------------
+        // Tunneling: vx capada a 150 (speed 50), muro en x=10, update(0.1) y
+        // update(0.05): el sub-step por distancia debe impedir cruzar.
+        // w/h hostil: spawn/setter/restore con 2000 deben acotar a ≤8 y un
+        // update no debe dispararse (antes: cuadrático, ~283 ms).
+        const tunnel = await evaluate(`(async () => {
+          const { EntityHost } = await import('/assets/js/game/entities.js')
+          const wallX = 10
+          const stubMap = { getXY: (x, y) => x >= wallX ? { id: 'cobblestone' } : { id: 'air' } }
+          const types = { 'probe-veloz': {
+            id: 'probe-veloz', texture: 'flor', width: 1, height: 1, health: 10,
+            gravity: 0, speed: 50, collide: true, persistent: false,
+            onUpdate(ctx) { ctx.entity.vx = 150 },
+          } }
+          const host = new EntityHost({ map: stubMap, getTypes: () => types })
+          const e1 = host.spawn('probe-veloz', 8.9, 0.5)
+          host.update(0.1)
+          const x01 = e1.x
+          host.despawn(e1.uid)
+          const e2 = host.spawn('probe-veloz', 8.9, 0.5)
+          host.update(0.05)
+          const x005 = e2.x
+          const big = host.spawn('probe-veloz', 0, 0.5, { w: 2000, h: 2000 })
+          const bigSize = { w: big.w, h: big.h }
+          big.w = 2000; big.h = 2000
+          const setterSize = { w: big.w, h: big.h }
+          const t0 = performance.now()
+          host.update(1 / 60)
+          const bigUpdateMs = performance.now() - t0
+          host.restore([{ typeId: 'probe-veloz', x: 0, y: 0.5, w: 2000, h: 2000 }])
+          const restoredBig = host.list().at(-1)
+          return {
+            x01, x005, wallX, bigSize, setterSize, bigUpdateMs,
+            restoredSize: { w: restoredBig?.w ?? null, h: restoredBig?.h ?? null },
+          }
+        })()`)
+        check('tunneling contenido: vx=150 no cruza el muro a dt=0.1 ni dt=0.05',
+            tunnel.x01 <= tunnel.wallX && tunnel.x005 <= tunnel.wallX, JSON.stringify(tunnel))
+        check('w/h hostil (2000) clampado a ≤8 en spawn, setter y restore; update <16 ms',
+            tunnel.bigSize.w <= 8 && tunnel.bigSize.h <= 8 &&
+            tunnel.setterSize.w <= 8 && tunnel.setterSize.h <= 8 &&
+            tunnel.restoredSize.w <= 8 && tunnel.restoredSize.h <= 8 &&
+            tunnel.bigUpdateMs < 16, JSON.stringify(tunnel))
+
+        // Multiplicador compuesto hostil: speed 10^10 debe clampar a ≤100 y
+        // gravity 0.01^10 a ≥0.01.
+        const hostile = await evaluate(`(async () => {
+          const apiMod = await import('/assets/js/mods/api.js')
+          const api = window.__mods.api
+          apiMod.setCurrentMod('probe-hostil')
+          const reg = api.registerEffect({ id: 'hostil-x', duration: 60, maxLevel: 10, modifiers: { speed: 10, gravity: 0.01 } })
+          apiMod.setCurrentMod('core')
+          const fx = __game.shell.effects
+          fx.clear('player')
+          fx.apply('hostil-x', 'player', { level: 10, duration: 60 })
+          const out = { reg: Boolean(reg), speed: fx.speedOf('player'), gravity: fx.gravityOf('player') }
+          fx.clear('player')
+          const cleared = api.clearMod('probe-hostil')
+          return { ...out, cleared, speedAfterClear: fx.speedOf('player') }
+        })()`)
+        check('multiplicador compuesto clampado [0.01,100]: speed≤100, gravity≥0.01',
+            hostile.reg && hostile.speed <= 100.0001 && hostile.speed >= 99.999 &&
+            hostile.gravity >= 0.01 && hostile.gravity <= 0.010001 &&
+            hostile.cleared && hostile.speedAfterClear === 1, JSON.stringify(hostile))
+
+        // Alias fantasma: al desactivar el mod, sus aliases salen del mapa y
+        // de /help junto con el comando.
+        const aliasTest = await evaluate(`(async () => {
+          const apiMod = await import('/assets/js/mods/api.js')
+          const api = window.__mods.api
+          apiMod.setCurrentMod('probe-alias-mod')
+          const ok = api.registerCommand('hola-alias', {
+            run: () => 'hola', aliases: ['saluda-alias'],
+            usage: '/hola-alias', description: 'Alias de sonda',
+          })
+          apiMod.setCurrentMod('core')
+          await new Promise(r => setTimeout(r, 300))
+          const cmds = window.__game.shell.commands
+          const before = {
+            reg: Boolean(cmds.registry.get('hola-alias')),
+            alias: cmds.aliases.get('saluda-alias') ?? null,
+          }
+          const cleared = api.clearMod('probe-alias-mod')
+          await new Promise(r => setTimeout(r, 300))
+          const after = {
+            reg: Boolean(cmds.registry.get('hola-alias')),
+            alias: cmds.aliases.get('saluda-alias') ?? null,
+          }
+          const help = await window.__commands.execute('/help')
+          return { ok, before, after, cleared, helpHasAlias: String(help).includes('/saluda-alias') }
+        })()`)
+        check('alias de mod desactivado desaparece de aliases, registry y /help',
+            aliasTest.ok && aliasTest.before.reg && aliasTest.before.alias === 'hola-alias' &&
+            aliasTest.cleared && !aliasTest.after.reg && aliasTest.after.alias === null && !aliasTest.helpHasAlias,
+            JSON.stringify(aliasTest))
+
         // Rollback al desactivar el mod
         await evaluate(`(async () => {
           const p = window.__commands.execute('/mod disable test-mod')
@@ -208,7 +304,7 @@ async function main() {
     } finally {
         await close()
         await sleep(300)
-        try { rmSync(profile, { recursive: true, force: true }) } catch {}
+        try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch {}
     }
     console.log(`RESULTADO entities-probe: PASS=${pass} FAIL=${fail}`)
     if (fail)

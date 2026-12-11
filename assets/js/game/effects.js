@@ -113,15 +113,20 @@ export class EffectHost {
         const bucket = this.byTarget.get(String(target ?? 'player'))
         if (!bucket?.size)
             return 1
-        let out = 1
+        // Suma en espacio logarítmico (sin desbordar con definiciones
+        // hostiles: mult 10 × nivel 10 × varios efectos) y clamp final
+        // [0.01, 100] del producto compuesto.
+        let logOut = 0
         for (const entry of bucket.values()) {
             const def = this.defOf(entry.id)
             if (!def)
                 continue
             const mult = def.modifiers?.[keyName]
-            if (Number.isFinite(mult) && mult !== 1)
-                out *= Math.pow(mult, entry.level)
+            if (Number.isFinite(mult) && mult > 0 && mult !== 1)
+                logOut += entry.level * Math.log(mult)
         }
+        const clamped = Math.min(Math.log(100), Math.max(Math.log(0.01), logOut))
+        const out = Math.exp(clamped)
         return Number.isFinite(out) && out > 0 ? out : 1
     }
 
