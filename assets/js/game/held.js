@@ -81,23 +81,38 @@ const kindForId = id => {
 }
 
 const NUM_FIELDS = ['gripX', 'gripY', 'length', 'width', 'angleDeg', 'liftX', 'liftY']
+// Cotas duras para overrides de mods: un .hand.hostil (length 1e9, negativos)
+// no puede tapar la pantalla ni romper el dibujo.
+const FIELD_RANGES = {
+    gripX: [-0.5, 1.5], gripY: [-0.5, 1.5],
+    length: [0, 2], width: [0, 2],
+    angleDeg: [-360, 360], liftX: [-1, 1], liftY: [-1, 1],
+}
+const clampField = (field, value) => {
+    const [lo, hi] = FIELD_RANGES[field]
+    return Math.min(hi, Math.max(lo, value))
+}
 
 export function heldViewFor(type) {
     const def = (type && typeof type === 'object' && 'amount' in type &&
         type.type && typeof type.type === 'object') ? type.type : type
-    const view = { ...BASES[kindForId(idOfType(type))] }
     const hand = def?.hand
+    // Un kind declarado manda: se reelige la base de ese tipo antes de aplicar
+    // los overrides numéricos (si no, kind=long conservaría el tamaño block).
+    const baseKind = (hand && typeof hand === 'object' && KINDS.has(hand.kind))
+        ? hand.kind
+        : kindForId(idOfType(type))
+    const view = { ...BASES[baseKind] }
     if (hand && typeof hand === 'object') {
-        if (KINDS.has(hand.kind))
-            view.kind = hand.kind
+        view.kind = baseKind
         for (const field of NUM_FIELDS)
             if (Number.isFinite(hand[field]))
-                view[field] = hand[field]
+                view[field] = clampField(field, hand[field])
         // Alias del contrato §11.
         if (Number.isFinite(hand.offsetX))
-            view.liftX = hand.offsetX
+            view.liftX = clampField('liftX', hand.offsetX)
         if (Number.isFinite(hand.offsetY))
-            view.liftY = hand.offsetY
+            view.liftY = clampField('liftY', hand.offsetY)
     }
     view.offsetX = view.liftX
     view.offsetY = view.liftY

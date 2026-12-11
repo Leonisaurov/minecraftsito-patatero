@@ -140,7 +140,9 @@ const update = dt => {
         resetMining(miningState)
         suppressHeld = true
     }
-    if (suppressHeld && !anyActionHeld())
+    // Solo se rearme DESBLOQUEADO y sin nada pulsado: una pulsación que nace
+    // dentro del menú y se mantiene al cerrar no debe actuar sobre el mundo.
+    if (suppressHeld && !blocked && !anyActionHeld())
         suppressHeld = false
     wasBlocked = blocked
     // Un menú modal (inventario, horno, creativo, consola) oculta la hotbar

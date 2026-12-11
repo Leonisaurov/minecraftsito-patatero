@@ -200,7 +200,8 @@ on(document, 'mouseup', ev => {
 })
 
 on(document, 'mousemove', ev => {
-    if (blocked(ev))
+    // Con un dedo apuntando, el ratón de escritorio no pisa su mira.
+    if (blocked(ev) || aimPointerId !== null)
         return
     const { x, y, inside } = toCanvas(ev)
     mouse.x = x
