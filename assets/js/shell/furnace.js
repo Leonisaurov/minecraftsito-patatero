@@ -90,7 +90,7 @@ export function installFurnace(world, {
                 furnace.cookTime = Math.max(0, Math.min(COOK_TIME * 10,
                     Number(record.cookTime) || 0))
                 if (Number(record.cookTotal) > 0)
-                    furnace.cookTotal = Number(record.cookTotal)
+                    furnace.cookTotal = Math.min(COOK_TIME * 10, Number(record.cookTotal))
                 furnace.bump()
             }
         }

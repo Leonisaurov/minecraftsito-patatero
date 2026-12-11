@@ -132,10 +132,19 @@ export function writeVersioned(key, version, value) {
     try {
         const raw = globalThis.localStorage?.getItem(key)
         if (raw != null) {
-            const current = JSON.parse(raw)
-            if (current && typeof current === 'object' &&
+            let current = null
+            let corrupt = false
+            try { current = JSON.parse(raw) } catch { corrupt = true }
+            if (!corrupt && current && typeof current === 'object' &&
                 Number.isInteger(current.v) && current.v > version)
                 return false
+            if (corrupt || !current || typeof current !== 'object') {
+                // No se pisa un valor corrupto sin más: se conserva una copia
+                // recuperable antes de escribir el nuevo payload.
+                try {
+                    globalThis.localStorage?.setItem(`${key}.corrupt.${Date.now()}`, raw)
+                } catch {}
+            }
         }
     } catch {}
     const payload = value && typeof value === 'object' && !Array.isArray(value)

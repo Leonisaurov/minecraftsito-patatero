@@ -200,6 +200,17 @@ function validId(id, kind) {
     return true
 }
 
+// La textura de un mod no puede salirse de /assets/images/: solo nombre de
+// fichero plano (admite mayúsculas: texturas core como Empanadillas.png).
+const TEXTURE_FILE_PATTERN = /^[A-Za-z0-9-]+$/
+function sanitizeTextureOwner(def, id, context) {
+    if (def && typeof def === 'object' && 'texture' in def &&
+        (typeof def.texture !== 'string' || !TEXTURE_FILE_PATTERN.test(def.texture))) {
+        warn(`${context}: textura no válida (${String(def.texture)}); se usa el id`)
+        def.texture = id
+    }
+}
+
 function recomputeBlock(id) {
     const base = state.blockBases[id]
     if (!base)
@@ -222,6 +233,7 @@ export function registerBlock(id, def = {}) {
         return null
     }
     const base = { id, texture: id, ...def }
+    sanitizeTextureOwner(base, id, `registerBlock ${id}`)
     state.blockBases[id] = base
     state.blockOverrides[id] = []
     state.blockOwners[id] = currentMod
@@ -240,8 +252,10 @@ export function overrideBlock(id, patch, options = {}) {
         return false
     }
     const priority = Number.isFinite(options.priority) ? options.priority : 100
+    const cleanPatch = { ...patch }
+    sanitizeTextureOwner(cleanPatch, id, `overrideBlock ${id}`)
     state.blockOverrides[id].push({
-        value: { ...patch },
+        value: cleanPatch,
         priority,
         order: order++,
         mod: currentMod,
@@ -300,6 +314,7 @@ export function registerItem(id, def = {}) {
         return null
     }
     const item = { id, texture: id, ...def }
+    sanitizeTextureOwner(item, id, `registerItem ${id}`)
     const tool = sanitizeTool(def.tool, `registerItem ${id}`)
     if (tool)
         item.tool = tool
