@@ -220,6 +220,9 @@ export async function executeBlock(state, coordInput, servicesInput = {}, budget
             fromBlock: { x: coord.x, y: coord.y },
             coord: { x: coord.x, y: coord.y },
             depth,
+            // Un bloque de comandos no puede armar la confirmación global
+            // pendiente del jugador (seguridad: ver commands.js requireConfirm).
+            blockOrigin: true,
         })
         resultText = resultTextOf(result)
         const err = errorTextOf(result)

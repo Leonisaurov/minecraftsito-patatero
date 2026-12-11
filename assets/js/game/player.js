@@ -203,6 +203,15 @@ export class Player extends Entity {
                     def === null || def.instantBreak === true
                 if (!instant)
                     return false
+                // Hook cancelable de mods (antes de cualquier efecto): un mod
+                // puede vetar la rotura poniendo ctx.cancelled = true.
+                const breakCtx = {
+                    cancelled: false, x: cursor.x, y: cursor.y,
+                    blockId: id, player: this, map: this.map,
+                }
+                try { globalThis.__mods?.api?.notify?.('block:break:before', breakCtx) } catch {}
+                if (breakCtx.cancelled)
+                    return false
                 // Cofre: exige que TODO el contenido (más el propio cofre)
                 // quepa en la bolsa; si no, el bloque queda intacto.
                 const chest = !opts?.creativeFreeDrop
@@ -221,6 +230,12 @@ export class Player extends Entity {
                     this.inventory.add_item(drop.type, drop.amount)
                 }
                 this.map.set_map(cursor, BLOCKS.air)
+                try {
+                    globalThis.__mods?.api?.notify?.('block:break:after', {
+                        x: cursor.x, y: cursor.y, blockId: id,
+                        player: this, map: this.map, drop,
+                    })
+                } catch {}
                 return true
             }
             case Player.Action.INTERACT: {
@@ -241,10 +256,25 @@ export class Player extends Entity {
                 if (tx < px + sx && tx + 1 > px && ty < py + sy && ty + 1 > py)
                     return false
                 this.lastSwingAt = performance.now()
+                // Hook cancelable de mods, antes de consumir el ítem.
+                const placeCtx = {
+                    cancelled: false, x: tx, y: ty,
+                    type: this.hand.type, blockId: idOf(this.hand.type),
+                    player: this, map: this.map,
+                }
+                try { globalThis.__mods?.api?.notify?.('block:place:before', placeCtx) } catch {}
+                if (placeCtx.cancelled)
+                    return false
                 this.map.set_map(tileOf(), this.hand.type)
                 this.hand.amount--
                 if (this.hand.amount == 0)
                     this.hand.type = BLOCKS.air
+                try {
+                    globalThis.__mods?.api?.notify?.('block:place:after', {
+                        x: tx, y: ty, type: placeCtx.type,
+                        blockId: placeCtx.blockId, player: this, map: this.map,
+                    })
+                } catch {}
                 return true
             }
         }

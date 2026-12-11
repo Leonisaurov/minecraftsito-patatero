@@ -493,19 +493,27 @@ export function createCommands(options = {}) {
             ? { x: Math.floor(extra.source.x), y: Math.floor(extra.source.y) } : (extra.source ?? null)
         const fromBlock = extra.fromBlock ?? source
         const depth = Number.isFinite(extra.__depth) ? extra.__depth : 0
+        const blockOrigin = extra.blockOrigin === true ||
+            extra.fromBlockOrigin === true
         return {
             world, player, camera, map, inventory, ui, api, mods, survival,
             seed: effectiveSeed, worldId,
             command: name,
-            source, fromBlock, depth,
+            source, fromBlock, depth, blockOrigin,
             getWorldTime, setWorldTime,
-            log: pushLog, error, confirm, cancel, clear, complete, completeInfo, requireConfirm,
+            log: pushLog, error,
+            // Un bloque de comandos jamás arma la confirmación pendiente del
+            // jugador: respondería a su /confirm con el ctx del bloque.
+            confirm: (label, fn) => blockOrigin
+                ? error('un bloque de comandos no puede pedir confirmación; ejecuta la acción directamente o retírala de su texto')
+                : confirm(label, fn),
+            cancel, clear, complete, completeInfo, requireConfirm,
             // Ejecución anidada (/execute, bloque de comandos) sin ensuciar el
             // historial; propaga source/fromBlock salvo que se sobrescriban.
             runCommand: (text, next = {}) => executeInternal(
-                text, { source, fromBlock, ...next, __depth: depth + 1 }, false),
+                text, { source, fromBlock, blockOrigin, ...next, __depth: depth + 1 }, false),
             execute: (text, next = {}) => executeInternal(
-                text, { source, fromBlock, ...next, __depth: depth + 1 }, false),
+                text, { source, fromBlock, blockOrigin, ...next, __depth: depth + 1 }, false),
         }
     }
 
@@ -845,12 +853,16 @@ export function createCommands(options = {}) {
                     let registered = []
                     try { registered = Object.keys(ctx.api?.getRegistries?.()?.gamemodes ?? {}) } catch {}
                     if (registered.includes(wanted)) {
-                        if (typeof ctx.survival.applyGamemode === 'function') {
-                            try { return `Modo: ${ctx.survival.applyGamemode(wanted)}.` } catch (e) {
-                                return ctx.error(`No se pudo aplicar el modo registrado ${wanted}: ${e?.message ?? e}`)
-                            }
+                        try {
+                            if (typeof ctx.survival.applyGamemode === 'function')
+                                return `Modo: ${ctx.survival.applyGamemode(wanted)}.`
+                            if (typeof ctx.survival.setMode === 'function' &&
+                                ctx.survival.setMode(wanted))
+                                return `Modo: ${wanted}.`
+                        } catch (e) {
+                            return ctx.error(`No se pudo aplicar el modo registrado ${wanted}: ${e?.message ?? e}`)
                         }
-                        return ctx.error(`Modo «${wanted}» registrado, pero Survival no expone applyGamemode() todavía: registro aceptado, modo no aplicado.`)
+                        return ctx.error(`Modo «${wanted}» registrado, pero Survival no pudo aplicarlo.`)
                     }
                     return ctx.error(`Modo desconocido: usa survival, creative${registered.length ? ` o ${registered.join(', ')}` : ''}.`)
                 }
