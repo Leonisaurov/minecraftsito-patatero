@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [integrate-on-remote, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar Chrome para las pruebas de navegador
+        run: |
+          npx -y @puppeteer/browsers install chrome@stable --path "$HOME/.cache/puppeteer"
+          echo "CHROME_PATH=$(find "$HOME/.cache/puppeteer" -name chrome -type f | head -1)" >> "$GITHUB_ENV"
+      - name: Sintaxis e integridad de recursos
+        run: node tests/assets-check.mjs
+      - name: Batería completa en navegador
+        run: node tests/run-all.mjs

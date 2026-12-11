@@ -1,0 +1,269 @@
+"use strict"
+// CDP harness: Chrome DevTools Protocol over the global WebSocket in Node 22.
+// Sin dependencias de terceros. Configuración por entorno:
+//   CHROME_PATH     ruta al ejecutable de Chromium/Chrome
+//   MCP_TEST_OUT    directorio de resultados (defecto: <repo>/tests/results)
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import net from 'node:net'
+import path from 'node:path'
+
+const CHROMIUM_CANDIDATES = [
+  process.env.CHROME_PATH,
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+].filter(Boolean)
+const CHROMIUM = CHROMIUM_CANDIDATES.find(p => existsSync(p)) ?? CHROMIUM_CANDIDATES[0]
+export const OUT = process.env.MCP_TEST_OUT
+  ?? new URL('../results/', import.meta.url).pathname
+
+let child = null
+let ws = null
+let nextId = 1
+let endpoint = null
+const pending = new Map()
+const events = { console: [], log: [], exception: [], network: [], all: [] }
+let stderrTail = ''
+
+export const getEvents = () => events
+export const clearEvents = () => {
+  events.console.length = 0
+  events.log.length = 0
+  events.exception.length = 0
+  events.network.length = 0
+  events.all.length = 0
+}
+
+export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+async function freePort() {
+  const server = net.createServer()
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  await new Promise(resolve => server.close(resolve))
+  return port
+}
+
+async function waitForEndpoint(port, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/list`)
+      if (res.ok) {
+        const targets = await res.json()
+        const page = targets.find(t => t.type === 'page') ?? targets[0]
+        if (page?.webSocketDebuggerUrl)
+          return page.webSocketDebuggerUrl
+      }
+    } catch {}
+    await sleep(100)
+  }
+  throw new Error(`CDP endpoint not ready on port ${port}. chromium stderr: ${stderrTail.slice(-1000)}`)
+}
+
+export async function launch({
+  url = null,
+  port = null,
+  width = 1280,
+  height = 720,
+  profile = null,
+} = {}) {
+  endpoint = port ?? await freePort()
+  profile ??= path.join(OUT, `chrome-profile-${process.pid}`)
+  await mkdir(profile, { recursive: true })
+  const args = [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--hide-scrollbars',
+    `--remote-debugging-port=${endpoint}`,
+    `--user-data-dir=${profile}`,
+    `--window-size=${width},${height}`,
+    'about:blank',
+  ]
+  child = spawn(CHROMIUM, args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  child.stderr.on('data', chunk => {
+    stderrTail = (stderrTail + chunk.toString()).slice(-8000)
+  })
+  const debuggerUrl = await waitForEndpoint(endpoint)
+  await connect(debuggerUrl)
+  await send('Page.enable')
+  await send('Runtime.enable')
+  await send('Log.enable')
+  await send('Network.enable')
+  await send('Emulation.setDeviceMetricsOverride', {
+    width, height, deviceScaleFactor: 1, mobile: false,
+  })
+  if (url)
+    await navigate(url)
+  return { port: endpoint, profile, pid: child.pid }
+}
+
+export async function connect(debuggerUrl) {
+  if (ws)
+    return ws
+  ws = new WebSocket(debuggerUrl)
+  await new Promise((resolve, reject) => {
+    ws.addEventListener('open', resolve, { once: true })
+    ws.addEventListener('error', err => reject(new Error(`WebSocket error: ${err.message}`)), { once: true })
+  })
+  ws.addEventListener('message', ev => {
+    let msg
+    try { msg = JSON.parse(ev.data) } catch { return }
+    if (msg.id != null) {
+      const slot = pending.get(msg.id)
+      if (!slot)
+        return
+      pending.delete(msg.id)
+      clearTimeout(slot.timer)
+      if (msg.error)
+        slot.reject(new Error(`CDP ${msg.error.code}: ${msg.error.message}`))
+      else
+        slot.resolve(msg.result ?? {})
+      return
+    }
+    if (!msg.method)
+      return
+    const p = msg.params ?? {}
+    let record = null
+    if (msg.method === 'Runtime.consoleAPICalled') {
+      record = {
+        source: 'console',
+        type: p.type,
+        text: (p.args ?? []).map(a => a.value ?? a.description ?? a.type).join(' '),
+      }
+      events.console.push(record)
+    } else if (msg.method === 'Log.entryAdded') {
+      record = { source: 'log', level: p.entry?.level, text: p.entry?.text ?? '' }
+      events.log.push(record)
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      const d = p.exceptionDetails ?? {}
+      record = {
+        source: 'exception',
+        text: d.exception?.description ?? d.text ?? 'exception',
+        url: d.url ?? '',
+        line: d.lineNumber ?? null,
+      }
+      events.exception.push(record)
+    } else if (msg.method === 'Network.loadingFailed') {
+      record = { source: 'network', text: p.errorText ?? 'network error' }
+      events.network.push(record)
+    }
+    if (record)
+      events.all.push(record)
+  })
+  return ws
+}
+
+export function send(method, params = {}, timeoutMs = 15000) {
+  if (!ws || ws.readyState !== WebSocket.OPEN)
+    throw new Error(`CDP socket not open (${ws?.readyState})`)
+  const id = nextId++
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error(`CDP timeout: ${method}`))
+    }, timeoutMs)
+    pending.set(id, { resolve, reject, timer })
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+}
+
+export async function evaluate(expr) {
+  const r = await send('Runtime.evaluate', {
+    expression: expr,
+    returnByValue: true,
+    awaitPromise: true,
+    userGesture: true,
+  })
+  if (r.exceptionDetails) {
+    const d = r.exceptionDetails
+    throw new Error(`evaluate exception: ${d.exception?.description ?? d.text}`)
+  }
+  if (r.result?.subtype === 'error')
+    throw new Error(`evaluate error: ${r.result.description}`)
+  return r.result?.value
+}
+
+export async function navigate(url) {
+  await send('Page.navigate', { url })
+  await waitFor(() => document.readyState === 'complete', 15000)
+  await sleep(150)
+}
+
+export async function waitFor(expr, timeoutMs = 5000, stepMs = 100) {
+  const deadline = Date.now() + timeoutMs
+  let last
+  while (Date.now() < deadline) {
+    try {
+      last = await evaluate(`Boolean(${expr})`)
+      if (last)
+        return true
+    } catch (err) {
+      last = err.message
+    }
+    await sleep(stepMs)
+  }
+  throw new Error(`waitFor timeout (${timeoutMs}ms): ${expr}; last=${last}`)
+}
+
+export async function shot(file) {
+  const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+  const target = path.isAbsolute(file) ? file : path.join(OUT, file)
+  await writeFile(target, Buffer.from(r.data, 'base64'))
+  return target
+}
+
+const VK = {
+  Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ' ': 32,
+  ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39,
+}
+
+export async function key(keyName, code = null) {
+  const codeName = code ?? keyName
+  const vk = VK[keyName] ?? (keyName.length === 1 ? keyName.toUpperCase().charCodeAt(0) : 0)
+  const printable = keyName.length === 1
+  const base = {
+    key: keyName,
+    code: codeName,
+    windowsVirtualKeyCode: vk,
+    nativeVirtualKeyCode: vk,
+  }
+  const down = {
+    type: 'keyDown', ...base,
+    ...(printable ? { text: keyName, unmodifiedText: keyName } : {}),
+  }
+  await send('Input.dispatchKeyEvent', down)
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+}
+
+export async function typeText(str) {
+  await send('Input.insertText', { text: String(str) })
+}
+
+export async function click(x, y) {
+  const px = Math.round(x)
+  const py = Math.round(y)
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py })
+  await send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: px, y: py, button: 'left', buttons: 1, clickCount: 1,
+  })
+  await send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: px, y: py, button: 'left', buttons: 0, clickCount: 1,
+  })
+  await sleep(80)
+}
+
+export async function close() {
+  try { ws?.close() } catch {}
+  try { child?.kill('SIGTERM') } catch {}
+  ws = null
+  child = null
+}

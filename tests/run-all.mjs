@@ -1,0 +1,75 @@
+"use strict"
+// Runner central de la batería integrada: levanta un servidor estático
+// sobre la raíz del repo, ejecuta assets-check y todas las suites de
+// navegador en secuencia, y resume PASS/FAIL por suite.
+// Uso: node tests/run-all.mjs [--keep-server]   (puerto MCP_TEST_PORT, def. 8977)
+import { spawn } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PORT = process.env.MCP_TEST_PORT ?? '8977'
+const BASE = `http://127.0.0.1:${PORT}`
+const KEEP = process.argv.includes('--keep-server')
+
+const SUITES = [
+  ['assets-check', ['tests/assets-check.mjs']],
+  ['physics', ['tests/browser/physics-verify.mjs', BASE + '/']],
+  ['pointer', ['tests/browser/pointer-verify.mjs', BASE + '/']],
+  ['consolidation-a', ['tests/browser/consolidation/verify-a.mjs', BASE]],
+  ['consolidation-a2', ['tests/browser/consolidation/verify-a2.mjs', BASE]],
+  ['consolidation-b', ['tests/browser/consolidation/verify-b.mjs', BASE]],
+  ['consolidation-b2', ['tests/browser/consolidation/verify-b2.mjs', BASE]],
+  ['consolidation-b3', ['tests/browser/consolidation/verify-b3.mjs', BASE]],
+  ['consolidation-c', ['tests/browser/consolidation/verify-c.mjs', BASE]],
+  ['probes', ['tests/browser/consolidation/fuga-probe.mjs', BASE + '/']],
+  ['probes', ['tests/browser/consolidation/mesa-probe.mjs', BASE + '/']],
+  ['probes', ['tests/browser/consolidation/c1-probe.mjs', BASE + '/']],
+  ['probes', ['tests/browser/consolidation/hooks-probe.mjs', BASE + '/']],
+]
+
+function run(cmd, args) {
+  return new Promise(resolve => {
+    const t0 = Date.now()
+    const child = spawn(cmd, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    const cap = d => { out += d; if (out.length > 200_000) out = out.slice(-200_000) }
+    child.stdout.on('data', cap)
+    child.stderr.on('data', cap)
+    const timer = setTimeout(() => { child.kill('SIGKILL') }, 600_000)
+    child.on('close', code => {
+      clearTimeout(timer)
+      resolve({ code: code ?? 1, ms: Date.now() - t0, tail: out.trim().split('\n').slice(-3).join(' | ') })
+    })
+  })
+}
+
+async function waitServer(url, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try { const r = await fetch(url); if (r.ok) return true } catch {}
+    await new Promise(r => setTimeout(r, 200))
+  }
+  return false
+}
+
+const server = spawn('python3', ['-m', 'http.server', PORT, '--bind', '127.0.0.1'],
+  { cwd: ROOT, stdio: 'ignore' })
+let failures = 0
+try {
+  if (!await waitServer(BASE + '/index.html'))
+    throw new Error(`servidor no respondió en ${BASE}`)
+  console.log(`servidor de pruebas en ${BASE} (raíz: ${ROOT})`)
+  for (const [name, args] of SUITES) {
+    process.stdout.write(`… ${name}: `)
+    const r = await run(process.execPath, args)
+    const pass = r.code === 0
+    if (!pass) failures++
+    console.log(`${pass ? 'PASS' : 'FAIL'} (${(r.ms / 1000).toFixed(1)}s) ${r.tail.slice(0, 220)}`)
+  }
+} finally {
+  if (!KEEP) server.kill('SIGTERM')
+  else console.log(`servidor dejado vivo (PID ${server.pid}) en ${BASE}`)
+}
+console.log(failures === 0 ? 'RUN-ALL OK' : `RUN-ALL ${failures} SUITES EN FALLO`)
+process.exitCode = failures === 0 ? 0 : 1

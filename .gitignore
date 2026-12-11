@@ -1,0 +1,5 @@
+# Resultados de pruebas (capturas, perfiles de Chromium, JSON de perf)
+tests/results/
+# Cachés de Python de los generadores
+tools/__pycache__/
+__pycache__/
