@@ -37,7 +37,10 @@ const finiteOr = (value, fallback) => Number.isFinite(Number(value)) ? Number(va
 const SIZE_MIN = 0.05
 const SIZE_MAX = 8
 const clampSize = (value, fallback) => {
-    const n = finiteOr(value, fallback)
+    let n
+    try { n = finiteOr(value, fallback) } catch {
+        try { n = finiteOr(fallback, 1) } catch { n = 1 }
+    }
     return Math.min(SIZE_MAX, Math.max(SIZE_MIN, n))
 }
 
@@ -296,7 +299,10 @@ export class EntityHost {
             this.callHandler(def, 'onUpdate', inst, { dt: h })
             if (this.byUid.get(inst.uid) !== inst)
                 continue
-            const vxCap = Math.max(4, finiteOr(def.speed, 2) * 3)
+            // Cap absoluto: def es la entry viva del registro y un mod puede
+            // mutar def.speed tras registrarse; sin techo, el tope de 240
+            // sub-steps dejaba pasos >0.25 y volvía el tunneling.
+            const vxCap = Math.min(150, Math.max(4, finiteOr(def.speed, 2) * 3))
             inst.velocity.x = Math.max(-vxCap, Math.min(vxCap, finiteOr(inst.velocity.x, 0)))
             inst.velocity.y = Math.max(-30, Math.min(30, finiteOr(inst.velocity.y, 0)))
             const collide = def.collide !== false && this.map
