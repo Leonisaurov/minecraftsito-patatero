@@ -14,6 +14,7 @@ export const BLOCKS = {
     air: dry('air'),
     cobblestone: dry('cobblestone'),
     command: dry('command'),
+    'bloque-comandos': dry('bloque-comandos'),
     flor: dry('flor'),
     agua: dry('agua'),
     hojas: dry('hojas'),

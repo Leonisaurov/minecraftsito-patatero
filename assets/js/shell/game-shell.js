@@ -4,11 +4,12 @@
 // installShell({ map, player, world, camera, seed, worldId }).
 import { worlds, settings } from './worlds.js'
 import { edits } from './edits.js'
-import { createCommands, bridgeApi } from './commands.js'
+import { createCommands, bridgeApi, getWorldTime, setWorldTime } from './commands.js'
 import { installConsole } from './console.js'
 import { installTouchControls, clear_pressed } from './controls.js'
 import { installCreative } from './creative.js'
 import { installFurnace } from './furnace.js'
+import { installCommandBlock } from './command-block.js'
 import { ViewRoot } from '../ui/ViewRoot.js'
 import { api as modApi, getRegistries, onChange } from '../mods/api.js'
 import { applyAssets, installAssetsBridge } from '../mods/assets-bridge.js'
@@ -240,6 +241,58 @@ export async function installShell(options = {}) {
     const disposeTouch = installTouchControls({ mode: touchMode })
     const creative = installCreative(world, { overlay, player })
     const furnace = installFurnace(world, { overlay, player, map, camera, worldId })
+    const commandBlock = installCommandBlock({ map, player, camera, worldId, overlay, commands, world })
+
+    // HUDs de mods (api.registerHud): create() debe devolver una vista con
+    // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al
+    // desactivar el mod. Sin draw() no se monta nada en el árbol de dibujo.
+    const mountedHuds = new Map()
+    const mountHud = entry => {
+        if (!entry || mountedHuds.has(entry.id) || typeof entry.create !== 'function')
+            return
+        let view = null
+        try { view = entry.create() } catch (error) {
+            console.warn('[shell] hud de mod no creado:', entry.id, error?.message ?? error)
+            return
+        }
+        if (!view || typeof view.draw !== 'function' || typeof view.resize !== 'function'
+            || typeof view.click !== 'function' || !Array.isArray(camera.ui))
+            return
+        view.modOwner = entry.mod ?? null
+        camera.ui.push(view)
+        mountedHuds.set(entry.id, { view, mod: entry.mod ?? null })
+    }
+    const mountModHuds = () => {
+        try {
+            for (const entry of Object.values(getRegistries().huds ?? {}))
+                mountHud(entry)
+        } catch {}
+    }
+    mountModHuds()
+    const unlinkModHuds = onChange((_registry, event = {}) => {
+        if (event.type === 'mod-disabled' && event.mod) {
+            for (const [id, rec] of [...mountedHuds]) {
+                if (rec.mod !== event.mod)
+                    continue
+                const index = Array.isArray(camera.ui) ? camera.ui.indexOf(rec.view) : -1
+                if (index >= 0)
+                    camera.ui.splice(index, 1)
+                rec.view.dispose?.()
+                mountedHuds.delete(id)
+            }
+            return
+        }
+        mountModHuds()
+    })
+
+    const timeFacade = {
+        get value() { return getWorldTime() },
+        get time() { return getWorldTime() },
+        getWorldTime,
+        setWorldTime,
+        get: () => getWorldTime(),
+        set: value => setWorldTime(value),
+    }
 
     const facade = {
         installed: true,
@@ -255,6 +308,10 @@ export async function installShell(options = {}) {
         console: consoleFacade,
         creative,
         furnace,
+        commandBlock,
+        time: timeFacade,
+        getWorldTime,
+        setWorldTime,
         mods: boot,
         get isOpen() { return !!consoleFacade?.isOpen },
         openConsole: () => consoleFacade?.open(),
@@ -268,6 +325,15 @@ export async function installShell(options = {}) {
             disposeTouch()
             creative.dispose()
             furnace.dispose()
+            commandBlock.dispose()
+            unlinkModHuds()
+            for (const rec of mountedHuds.values()) {
+                const index = Array.isArray(camera.ui) ? camera.ui.indexOf(rec.view) : -1
+                if (index >= 0)
+                    camera.ui.splice(index, 1)
+                rec.view.dispose?.()
+            }
+            mountedHuds.clear()
             survival?.dispose?.()
             disposeAssets()
             unlinkModViews()

@@ -1,0 +1,416 @@
+"use strict"
+
+/**
+ * Bloque de comandos: instala su UI en camera.overlay (primitivas ui/
+ * existentes, patrón de shell/furnace.js + shell/console.js), la abre con
+ * clic derecho sobre el bloque `bloque-comandos` consumiendo el clic, y
+ * ejecuta vía el registro central (commands.execute con ctx.source).
+ *
+ * Persiste por mundo en `mcp.world.cmdblocks.<id>` (v1 vía storage.js); el
+ * mundo `debug` es efímero. Si el bloque deja de ser `bloque-comandos` se
+ * purga su estado. Los bloques en modo `repeat` se ejecutan cada 2000 ms
+ * con un setInterval limpiable en dispose().
+ */
+import { addHook, removeHook } from "../mods/api.js"
+import { keys } from "../inputs.js"
+import { idOf } from "../game/blocks.js"
+import {
+    COMMAND_BLOCK_ID, COMMAND_BLOCK_MODES, MAX_COMMANDS_PER_TICK,
+    createBudget, createCommandBlocks, executeBlock, repeatDue,
+} from "../game/commandblock.js"
+import InputView from "../ui/InputView.js"
+import LinearLayout from "../ui/LinearLayout.js"
+import TextView from "../ui/TextView.js"
+import Button from "../ui/Button.js"
+import { Cord } from "../ui/measures/cord.js"
+import { VISIBILITY } from "../ui/View.js"
+import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
+
+const panelWidth = (_parent, container) => Math.min(640, Math.max(320, container.x - 40))
+const panelHeight = () => 230
+const nextMode = mode => COMMAND_BLOCK_MODES[
+    (COMMAND_BLOCK_MODES.indexOf(mode) + 1) % COMMAND_BLOCK_MODES.length]
+
+export function installCommandBlock(options = {}) {
+    // Acepta installCommandBlock({map, player, camera, worldId, overlay, ...})
+    // y, por compatibilidad con el patrón de furnace, (world, {...}).
+    let worldArg = null
+    let opts = options
+    if (options && options.map === undefined && options.world && typeof options.world === 'object') {
+        worldArg = options.world
+        opts = options
+    }
+    const map = opts.map ?? worldArg?.map ?? null
+    const player = opts.player ?? worldArg?.player ?? null
+    const camera = opts.camera ?? worldArg?.camera ?? null
+    const overlay = opts.overlay ?? camera?.overlay ?? null
+    const worldId = opts.worldId ?? null
+    const commands = opts.commands ?? null
+
+    const stub = {
+        blocks: createCommandBlocks(), view: null, panel: null, input: null,
+        open: () => null, close: () => false, state: () => null,
+        at: () => null, get: () => null, list: () => [],
+        configure: () => null, executeAt: async () => ({ ok: false, executed: 0 }),
+        save: () => false, dispose() {}, get isOpen() { return false },
+    }
+    if (!overlay || !map || typeof overlay.add !== 'function')
+        return stub
+
+    const blocks = createCommandBlocks()
+
+    const runCommand = typeof opts.runCommand === 'function'
+        ? opts.runCommand
+        : (text, ctx) => {
+            const target = commands ?? globalThis.__commands ?? globalThis.__game?.shell?.commands ?? null
+            if (!target || typeof target.execute !== 'function')
+                return `Error: sin registro de comandos para ejecutar «${text}».`
+            return target.execute(text, ctx)
+        }
+
+    const blockIdAt = (x, y) => {
+        try {
+            const block = typeof map.getXY === 'function'
+                ? map.getXY(x, y) : map.get?.(new Cord(x, y))
+            return idOf(block)
+        } catch {
+            return null
+        }
+    }
+
+    const services = {
+        runCommand,
+        getBlockId: (x, y) => blockIdAt(x, y),
+        getStateAt: (x, y) => blocks.get(x, y),
+    }
+
+    // --- Persistencia -----------------------------------------------------
+    const persist = typeof worldId === 'string' && worldId !== '' && worldId !== 'debug'
+    const key = persist ? `mcp.world.cmdblocks.${worldId}` : null
+    let saveTimer = null
+    if (persist) {
+        registerSchema(key, {
+            version: 1,
+            migrations: {
+                0: data => data && typeof data === 'object' ? data : { blocks: {} },
+            },
+            validate: value => value && typeof value === 'object' ? null
+                : new Error('estado del bloque de comandos inválido'),
+        })
+        const saved = readVersioned(key).value
+        const entries = saved?.blocks
+        if (entries && typeof entries === 'object') {
+            for (const [coord, record] of Object.entries(entries)) {
+                const [xs, ys] = String(coord).split(',')
+                const x = Number(xs), y = Number(ys)
+                if (!Number.isFinite(x) || !Number.isFinite(y) || !record || typeof record !== 'object')
+                    continue
+                if (blockIdAt(x, y) !== COMMAND_BLOCK_ID)
+                    continue
+                const state = blocks.at(Math.floor(x), Math.floor(y))
+                state.text = typeof record.text === 'string' ? record.text.slice(0, 256) : ''
+                state.mode = COMMAND_BLOCK_MODES.includes(record.mode) ? record.mode : 'impulse'
+                state.lastResult = record.lastResult ?? null
+                state.lastError = record.lastError ?? null
+                state.lastRunAt = Number(record.lastRunAt) || 0
+                state.runCount = Number(record.runCount) || 0
+            }
+        }
+    }
+
+    const save = () => {
+        if (!persist)
+            return false
+        saveTimer = null
+        const snapshots = {}
+        for (const entry of blocks.list())
+            snapshots[entry.key] = {
+                text: entry.text, mode: entry.mode,
+                lastResult: entry.lastResult, lastError: entry.lastError,
+                lastRunAt: entry.lastRunAt, runCount: entry.runCount,
+            }
+        return writeVersioned(key, 1, { blocks: snapshots, savedAt: Date.now() })
+    }
+    const scheduleSave = () => {
+        if (!persist || saveTimer != null)
+            return
+        saveTimer = setTimeout(save, 700)
+    }
+
+    // --- UI ---------------------------------------------------------------
+    const textProps = (size, color, font = 'monospace') =>
+        ({ font_size: size, font, color })
+
+    const title = new TextView({
+        size: new Cord((_p, c) => Math.max(100, c.x - 16), 22),
+        text: 'Bloque de comandos',
+        textProperties: textProps(15, '#8fcc8f', 'sans-serif'),
+    })
+    const coordView = new TextView({
+        size: new Cord((_p, c) => Math.max(100, c.x - 16), 18),
+        text: '',
+        textProperties: textProps(12, '#ffd777'),
+    })
+    const resultView = new TextView({
+        size: new Cord((_p, c) => Math.max(100, c.x - 16), 36),
+        text: '',
+        textProperties: textProps(12, '#e8e8e8'),
+    })
+    resultView.resize_up = () => resultView.invalidatePaint?.()
+
+    const input = new InputView({
+        size: new Cord((_p, c) => Math.max(100, c.x - 16), 30),
+        position: new Cord(0, 0),
+        value: '',
+        placeholder: '/say hola',
+        maxLength: 256,
+        bgcolor: '#ffffff',
+        border: { width: 1, color: '#8fcc8f' },
+        textProperties: textProps(15, '#111111'),
+        onConfirm: () => { void executeCurrent() },
+        onCancel: () => close(),
+    })
+
+    const modeButton = new Button({
+        text: 'Modo: impulse',
+        size: new Cord(220, 28),
+        bgcolor: '#222222',
+        border: { width: 1, color: '#8fcc8f' },
+        textProperties: textProps(13, '#e8e8e8', 'sans-serif'),
+        onclick: () => {
+            if (!current)
+                return
+            syncFromInput()
+            current.mode = nextMode(current.mode)
+            modeButton.set_text(`Modo: ${current.mode}`)
+            scheduleSave()
+            overlay.invalidate?.()
+        },
+    })
+    const executeButton = new Button({
+        text: 'Ejecutar',
+        size: new Cord(140, 28),
+        bgcolor: '#1d331d',
+        border: { width: 1, color: '#8fcc8f' },
+        textProperties: textProps(13, '#c8ffc8', 'sans-serif'),
+        onclick: () => { void executeCurrent() },
+    })
+    const closeButton = new Button({
+        text: 'Cerrar',
+        size: new Cord(100, 28),
+        bgcolor: '#331d1d',
+        border: { width: 1, color: '#ff9c9c' },
+        textProperties: textProps(13, '#ffd0d0', 'sans-serif'),
+        onclick: () => close(),
+    })
+
+    const panel = new LinearLayout({
+        size: new Cord(panelWidth, panelHeight()),
+        position: new Cord(
+            (parent, container) => Math.max(8, (container.x - panelWidth(parent, container)) / 2),
+            60,
+        ),
+        bgcolor: '#121212ee',
+        border: { width: 2, color: '#8fcc8f' },
+        views: [], gap: 4, padding: 6,
+    })
+    panel.blocksWorld = true
+    panel.addView(title)
+    panel.addView(coordView)
+    panel.addView(input)
+    panel.addView(modeButton)
+    panel.addView(executeButton)
+    panel.addView(resultView)
+    panel.addView(closeButton)
+    panel.visibility = VISIBILITY.GONE
+    input.visibility = VISIBILITY.GONE
+    overlay.add(panel)
+
+    let current = null
+    let currentCoord = null
+    let rightWasDown = false
+    let disposed = false
+    let repeatRunning = false
+
+    function refreshResult() {
+        const text = current?.lastError ?? current?.lastResult ?? ''
+        resultView.set_text(text ? String(text).slice(0, 90) : 'Sin resultado todavía.')
+        if (current)
+            resultView.textProperties.color = current.lastError ? '#ff9c9c' : '#e8e8e8'
+    }
+
+    function syncFromInput() {
+        if (!current)
+            return
+        current.text = String(input.value ?? '').slice(0, 256)
+    }
+
+    async function executeCurrent() {
+        if (!current || !currentCoord)
+            return { ok: false, executed: 0 }
+        syncFromInput()
+        const result = await executeBlock(current, currentCoord, services, createBudget())
+        refreshResult()
+        modeButton.set_text(`Modo: ${current.mode}`)
+        scheduleSave()
+        overlay.invalidate?.()
+        return result
+    }
+
+    function open(x, y) {
+        const cx = Math.floor(Number(x)), cy = Math.floor(Number(y))
+        if (!Number.isFinite(cx) || !Number.isFinite(cy))
+            return null
+        current = blocks.at(cx, cy)
+        currentCoord = { x: cx, y: cy }
+        panel.visibility = VISIBILITY.VISIBLE
+        input.visibility = VISIBILITY.VISIBLE
+        input.setValue(current.text ?? '')
+        modeButton.set_text(`Modo: ${current.mode}`)
+        coordView.set_text(`Bloque en (${cx}, ${cy}) · presupuesto ${MAX_COMMANDS_PER_TICK}/tick`)
+        refreshResult()
+        overlay.invalidate?.()
+        input.focus()
+        return current
+    }
+
+    function close() {
+        if (current)
+            syncFromInput()
+        if (current)
+            scheduleSave()
+        panel.visibility = VISIBILITY.GONE
+        input.visibility = VISIBILITY.GONE
+        input.blur()
+        current = null
+        currentCoord = null
+        overlay.invalidate?.()
+        return true
+    }
+
+    /** Si el bloque ya no es bloque-comandos, se purga su estado. */
+    const purgeBroken = () => {
+        let changed = false
+        for (const entry of blocks.list()) {
+            if (blockIdAt(entry.x, entry.y) === COMMAND_BLOCK_ID)
+                continue
+            blocks.remove(entry.x, entry.y)
+            changed = true
+            if (currentCoord && currentCoord.x === entry.x && currentCoord.y === entry.y) {
+                panel.visibility = VISIBILITY.GONE
+                input.visibility = VISIBILITY.GONE
+                input.blur()
+                current = null
+                currentCoord = null
+            }
+        }
+        if (changed) {
+            overlay.invalidate?.()
+            scheduleSave()
+        }
+        return changed
+    }
+
+    const hook = ctx => {
+        if (ctx.phase !== 'after')
+            return
+        purgeBroken()
+        const down = !!keys.mouseRight
+        if (down && !rightWasDown && panel.visibility !== VISIBILITY.VISIBLE &&
+            !globalThis.__commands?.isOpen &&
+            !ctx.player?.is_inventory_open &&
+            !globalThis.__game?.isUiBlocking?.()) {
+            const selected = ctx.camera?.selected_tile
+            if (selected && blockIdAt(selected.x, selected.y) === COMMAND_BLOCK_ID)
+                open(selected.x, selected.y)
+        }
+        rightWasDown = down
+    }
+    addHook('frame', hook)
+
+    const tickRepeats = async () => {
+        if (disposed || repeatRunning)
+            return
+        repeatRunning = true
+        try {
+            purgeBroken()
+            const budget = createBudget()
+            for (const entry of blocks.list()) {
+                const state = blocks.get(entry.x, entry.y)
+                if (!state || !repeatDue(state))
+                    continue
+                await executeBlock(state, { x: entry.x, y: entry.y }, services, budget)
+                if (currentCoord && currentCoord.x === entry.x && currentCoord.y === entry.y)
+                    refreshResult()
+                scheduleSave()
+            }
+            if (budget.used)
+                overlay.invalidate?.()
+        } finally {
+            repeatRunning = false
+        }
+    }
+    const repeatTimer = setInterval(() => { void tickRepeats() }, 500)
+
+    const onVisibility = () => { if (document.hidden) save() }
+    const onPageHide = () => save()
+    document.addEventListener('visibilitychange', onVisibility)
+    globalThis.addEventListener?.('pagehide', onPageHide)
+
+    const facade = {
+        blocks,
+        view: panel,
+        panel,
+        input,
+        open,
+        close,
+        state: () => current,
+        at: (x, y) => (x && typeof x === 'object' ? blocks.at(x.x, x.y) : blocks.at(x, y)),
+        get: (x, y) => (x && typeof x === 'object' ? blocks.get(x) : blocks.get(x, y)),
+        configure(x, y, patch = {}) {
+            const coord = x && typeof x === 'object' ? { x: Math.floor(x.x), y: Math.floor(x.y) } : { x: Math.floor(x), y: Math.floor(y) }
+            const state = blocks.configure(coord.x, coord.y, patch)
+            if (currentCoord && currentCoord.x === coord.x && currentCoord.y === coord.y) {
+                input.setValue(state.text ?? '')
+                modeButton.set_text(`Modo: ${state.mode}`)
+                refreshResult()
+            }
+            scheduleSave()
+            return state
+        },
+        async executeAt(x, y) {
+            const coord = x && typeof x === 'object' ? { x: Math.floor(x.x), y: Math.floor(x.y) } : { x: Math.floor(x), y: Math.floor(y) }
+            const state = blocks.at(coord.x, coord.y)
+            if (currentCoord && currentCoord.x === coord.x && currentCoord.y === coord.y)
+                syncFromInput()
+            const result = await executeBlock(state, coord, services, createBudget())
+            scheduleSave()
+            overlay.invalidate?.()
+            return result
+        },
+        list: () => blocks.list(),
+        save,
+        get isOpen() { return panel.visibility === VISIBILITY.VISIBLE },
+        dispose() {
+            if (disposed)
+                return
+            disposed = true
+            clearInterval(repeatTimer)
+            if (saveTimer != null)
+                clearTimeout(saveTimer)
+            if (current)
+                syncFromInput()
+            save()
+            removeHook('frame', hook)
+            document.removeEventListener('visibilitychange', onVisibility)
+            globalThis.removeEventListener?.('pagehide', onPageHide)
+            try { panel.dispose?.() } catch {}
+            try { input.dispose?.() } catch {}
+            overlay.views = (overlay.views ?? []).filter(v => v !== panel)
+            overlay.invalidate?.()
+        },
+    }
+    return facade
+}
+
+export default installCommandBlock
