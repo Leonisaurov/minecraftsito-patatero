@@ -240,13 +240,13 @@ export async function executeBlock(state, coordInput, servicesInput = {}, budget
     state.runCount = (state.runCount ?? 0) + 1
 
     let executed = 1
-    // Cadena: el siguiente bloque en +x sólo entra si sigue siendo un
-    // bloque-comandos y su modo es 'chain'. Sin servicios de mapa no hay
-    // cadena (nunca se inventa un vecino).
-    if (depth < MAX_CHAIN_DEPTH) {
+    // Cadena: el siguiente bloque en +x sólo entra si hay getBlockId y el
+    // vecino sigue siendo un bloque-comandos en modo 'chain'. Sin
+    // getBlockId no hay cadena: nunca se inventa un vecino fantasma.
+    if (depth < MAX_CHAIN_DEPTH && typeof services.getBlockId === 'function') {
         const nx = coord.x + 1
         const id = blockIdAt(services, nx, coord.y)
-        if (!id || id === COMMAND_BLOCK_ID) {
+        if (id === COMMAND_BLOCK_ID) {
             const next = nextChainState(services, nx, coord.y)
             if (next && next !== state && next.mode === 'chain' && String(next.text ?? '').trim()) {
                 const chained = await executeBlock(
