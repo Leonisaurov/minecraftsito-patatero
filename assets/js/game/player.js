@@ -4,6 +4,7 @@ import { Inventory, INVENTORY_SIZE } from "./inventory.js";
 import { Cord } from "../ui/measures/cord.js";
 import { Entity } from "./entity.js";
 import { VISIBILITY } from "../ui/View.js";
+import { heldViewFor, swingAngleAt } from "./held.js";
 import { dropFor, hardnessFor, idOf } from "./blocks.js";
 
 // steve.png mide 233×231 y su zona opaca va de x=15 a x=218 (brazos), centrada
@@ -138,10 +139,19 @@ export class Player extends Entity {
         // El sprite se dibuja desplazado para que su zona opaca (x=15..218 de
         // 233 px) coincida exactamente con el AABB [x, x+BODY_W].
         draw_image(UI_GRAPHICS.steve, -SPRITE_INSET_X, 0, 1, 1);
-        ctx.fillStyle = '#333333bb'
-        ctx.fillRect(1/8, 5/8, 1/8, 1/8);
-        if (this.hand != null)
-            draw_image(this.hand.type, 1/8, 5/8, 1/8, 1/8);
+        // Objeto en mano por tipo (game/held.js): bloque, herramienta larga o
+        // pieza pequeña, con barrido al atacar. El contexto ya viene espejado
+        // si mira a la izquierda, así que aquí no se espeja nada.
+        const heldType = this.hand?.type
+        if (heldType != null && heldType !== BLOCKS.air && heldType.name !== 'air') {
+            const view = heldViewFor(heldType)
+            const swing = swingAngleAt(this.lastSwingAt ?? -Infinity, performance.now())
+            ctx.save()
+            ctx.translate(view.gripX, view.gripY)
+            ctx.rotate(((view.angleDeg ?? 0) + swing) * Math.PI / 180)
+            draw_image(heldType, view.liftX - view.length / 2, view.liftY - view.width / 2, view.length, view.width)
+            ctx.restore()
+        }
     }
 
     /** Modo vigente vía la facade del shell; null si no está instalado. */

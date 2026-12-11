@@ -2,7 +2,7 @@
 
 import { setUpdate, ctx, canvas, notify_resize, notify_click, rawDt, lastDt } from './canvas.js'
 import { keys, mouse, keyUp, keyDown } from './inputs.js'
-import { ACTIONS, ATTACK_KEY, is_pressed } from './shell/controls.js'
+import { ACTIONS, ATTACK_KEY, is_pressed, axisX } from './shell/controls.js'
 import { BLOCKS } from './graphics/game_assets.js'
 import { isSolidBlock } from './game/blocks.js'
 import { api as modsApi } from './mods/api.js'
@@ -150,7 +150,11 @@ const update = dt => {
             blocked ? VISIBILITY.INVISIBLE : VISIBILITY.VISIBLE
     const left = !suppressHeld && is_pressed(ACTIONS.LEFT)
     const right = !suppressHeld && is_pressed(ACTIONS.RIGHT)
-    a.x = blocked ? 0 : ((right ? 1 : 0) - (left ? 1 : 0)) * ACCEL
+    // Eje analógico del joystick táctil (0 sin cluster): manda sobre el
+    // digital cuando hay inclinación; el teclado sigue siendo todo/nada.
+    const analog = (blocked || suppressHeld) ? 0 : axisX()
+    const digital = (right ? 1 : 0) - (left ? 1 : 0)
+    a.x = blocked ? 0 : (analog !== 0 ? analog : digital) * ACCEL
     a.y = 0
     player.applyForce(a)
     if (!blocked) {

@@ -32,11 +32,13 @@ const BASES = Object.freeze({
         length: 0.34, width: 0.34, angleDeg: 0, liftX: 0, liftY: 0,
     }),
     long: Object.freeze({
-        // Mango de 0.52 teselas a -52°: sale de la mano hacia abajo-delante
-        // en vista derecha; el centro se desplaza 18% del largo hacia la
-        // cabeza para que la empuñadura quede cerca del extremo del mango.
+        // Las texturas de herramientas ya vienen diagonales en el cuadrado
+        // (mango abajo-izquierda, cabeza arriba-derecha): se dibujan en
+        // cuadrado sin rotación base y el centro se desplaza hacia la cabeza
+        // para que la empuñadura (esquina del mango) quede en la mano. El
+        // barrido de swing rota alrededor de ese punto de agarre.
         kind: 'long', gripX: 0.1875, gripY: 0.6875,
-        length: 0.52, width: 0.1, angleDeg: -52, liftX: 0.058, liftY: -0.074,
+        length: 0.52, width: 0.52, angleDeg: 0, liftX: 0.16, liftY: -0.16,
     }),
     small: Object.freeze({
         kind: 'small', gripX: 0.1875, gripY: 0.6875,
