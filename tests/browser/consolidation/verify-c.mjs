@@ -206,8 +206,13 @@ async function main() {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.mx, y: spot.my, button: 'none' })
       await sleep(200)
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: spot.mx, y: spot.my, button: 'left', buttons: 1, clickCount: 1 })
-      await sleep(500)
-      controlResult = await blockAt(spot.x, spot.y)
+      // Polling en vez de sleep fijo: con dt clampado y CPU cargada el tiempo
+      // de juego avanza más lento que el reloj real.
+      for (let i = 0; i < 40; i++) {
+        await sleep(150)
+        controlResult = await blockAt(spot.x, spot.y)
+        if (controlResult === 'air') break
+      }
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: spot.mx, y: spot.my, button: 'left', buttons: 0 })
       await sleep(200)
       // Fuga: recolocar, mantener en aire, abrir, mover al tile, cerrar sin soltar.
