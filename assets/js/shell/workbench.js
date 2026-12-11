@@ -12,6 +12,44 @@ import { idOf } from "../game/blocks.js"
 import { WorkbenchView } from "../ui/WorkbenchView.js"
 import { Cord } from "../ui/measures/cord.js"
 
+/**
+ * Stash de sesión de la rejilla: solo vive en memoria del módulo (sin
+ * persistencia, igual que la propia rejilla). Si `dispose()` desmonta la
+ * vista con la bolsa llena y quedan celdas sin devolver, se guardan aquí
+ * y la siguiente instalación/apertura las restaura sin pisar celdas
+ * ocupadas. Si se devuelve todo, el stash queda vacío. Un segundo
+ * dispose de la misma facade re-guarda el mismo resto (reemplaza, no
+ * duplica).
+ */
+let sessionStash = null
+
+function stashCells(cells) {
+    sessionStash = (cells ?? []).map(cell => cell && cell.amount > 0
+        ? { type: cell.type, amount: cell.amount } : null)
+    if (!sessionStash.some(Boolean))
+        sessionStash = null
+}
+
+function restoreStash(view) {
+    if (!sessionStash || !view?.cells)
+        return
+    let remaining = false
+    for (let i = 0; i < sessionStash.length; i++) {
+        const stashed = sessionStash[i]
+        if (!stashed)
+            continue
+        if (view.cells[i] && view.cells[i].amount > 0) {
+            remaining = true
+            continue
+        }
+        view.cells[i] = { type: stashed.type, amount: stashed.amount }
+        sessionStash[i] = null
+    }
+    if (!remaining)
+        sessionStash = null
+    try { view.refresh?.() } catch {}
+}
+
 export function installWorkbench(world, {
     overlay, player, map, camera, worldId = null,
 } = {}) {
@@ -20,11 +58,13 @@ export function installWorkbench(world, {
 
     const view = new WorkbenchView({ inventory: player.inventory, player })
     overlay.add(view)
+    restoreStash(view)
     let at = null
     let rightWasDown = false
 
     const open = (x, y) => {
         at = { x: Math.floor(x), y: Math.floor(y) }
+        restoreStash(view)
         view.open()
         overlay.invalidate?.()
         return true
@@ -65,8 +105,10 @@ export function installWorkbench(world, {
         dispose() {
             removeHook("frame", hook)
             // Best effort: entrega a la bolsa lo que quepa antes de
-            // desmontar; lo que no quepa queda en las celdas de la vista.
+            // desmontar; el resto va al stash de sesión para la siguiente
+            // mesa (la vista se descarta en el teardown de game-shell).
             try { view.tryReturnAll?.() } catch {}
+            stashCells(view.cells)
             view.hide()
             overlay.views = (overlay.views ?? []).filter(v => v !== view)
             overlay.invalidate?.()

@@ -147,13 +147,16 @@ export function chestFitsInInventory(chest, inventory, extra = null) {
         return true
     }
 
-    // Copia virtual por id: {id, amount}; vacía = id 'air' o amount 0.
+    // Copia virtual por id: {id, amount}. Vacía SOLO por tipo ('air' o
+    // tipo null): el add_item real ignora amount<=0 para decidir vacío —
+    // una entrada tierra×0 es un stack fusionable de tierra, no un hueco
+    // para cobblestone (espejo de Inventory.#addOne).
     const rows = inventory.data.map(row => (row ?? []).map(entry => ({
         id: idOf(entry?.type) ?? 'air',
         amount: Math.max(0, Math.floor(Number(entry?.amount) || 0)),
     })))
     const hotbarRow = rows.length - 1
-    const isEmpty = cell => !cell || cell.id === 'air' || cell.amount <= 0
+    const isEmpty = cell => !cell || cell.id === 'air'
     // Réplica de Inventory.#addOne: hotbar (mismo tipo incompleto primero),
     // luego stacks incompletos del resto, luego el primer hueco vacío
     // (la hotbar se escanea antes, así que su hueco manda).

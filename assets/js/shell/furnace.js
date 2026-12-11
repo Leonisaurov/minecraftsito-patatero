@@ -219,8 +219,19 @@ export function installFurnace(world, {
     const hook = ctx => {
         if (ctx.phase !== "after")
             return
-        // Cocina también con el menú cerrado.
-        furnaces.update(ctx.dt ?? 0)
+        // Cocina también con el menú cerrado, pero SOLO los hornos cuyo
+        // bloque sigue en el map: un huérfano restaurado queda congelado
+        // (no transforma ni quema) hasta que purgeBroken lo entregue.
+        const dt = ctx.dt ?? 0
+        if (dt > 0) {
+            for (const furnace of furnaces.byKey.values()) {
+                const block = typeof map.getXY === 'function'
+                    ? map.getXY(furnace.x, furnace.y)
+                    : map.get(new Cord(furnace.x, furnace.y))
+                if (idOf(block) === "horno")
+                    furnace.update(dt)
+            }
+        }
         purgeBroken()
         trackRevisions()
 
