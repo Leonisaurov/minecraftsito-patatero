@@ -259,9 +259,18 @@ export async function installShell(options = {}) {
             console.warn('[shell] hud de mod no creado:', entry.id, error?.message ?? error)
             return
         }
-        if (!view || typeof view.draw !== 'function' || typeof view.resize !== 'function'
-            || typeof view.click !== 'function' || !Array.isArray(camera.ui))
+        if (!view || typeof view.draw !== 'function') {
+            console.warn(`[shell] hud «${entry.id}» sin draw(): create() no devolvió una vista dibujable; no montado`)
             return
+        }
+        if (!Array.isArray(camera.ui))
+            return
+        // Contrato mínimo: solo draw() es obligatorio. resize/click se
+        // completan con no-ops seguros (camera.ui los invoca si existen).
+        if (typeof view.resize !== 'function')
+            view.resize = () => {}
+        if (typeof view.click !== 'function')
+            view.click = () => false
         view.modOwner = entry.mod ?? null
         camera.ui.push(view)
         mountedHuds.set(entry.id, { view, mod: entry.mod ?? null })

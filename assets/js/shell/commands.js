@@ -16,6 +16,7 @@ const RESERVED_COMMANDS = new Set([
     'help', 'confirm', 'mod', 'reset', 'save', 'give', 'set', 'tp',
     'seed', 'world', 'inventory', 'clear', 'cancel', 'gamemode',
     'setblock', 'fill', 'say', 'kill', 'gamerule', 'time', 'execute',
+    'summon', 'effect',
 ])
 export const MAX_FILL_VOLUME = 4096
 export const WORLD_TIME_DAY = 0
