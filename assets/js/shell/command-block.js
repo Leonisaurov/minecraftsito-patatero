@@ -232,6 +232,20 @@ export function installCommandBlock(options = {}) {
     let disposed = false
     let repeatRunning = false
 
+    // Presupuesto ÚNICO por ventana de tick (50 ms), compartido por UI,
+    // facade.executeAt y repeats: 9 ejecuciones en el mismo tick no pasan
+    // de MAX_COMMANDS_PER_TICK aunque vengan de caminos distintos.
+    const TICK_WINDOW_MS = 50
+    let tickBudget = null
+    let tickWindowStart = 0
+    function budgetForTick(now = Date.now()) {
+        if (!tickBudget || now - tickWindowStart >= TICK_WINDOW_MS) {
+            tickBudget = createBudget()
+            tickWindowStart = now
+        }
+        return tickBudget
+    }
+
     function refreshResult() {
         const text = current?.lastError ?? current?.lastResult ?? ''
         resultView.set_text(text ? String(text).slice(0, 90) : 'Sin resultado todavía.')
@@ -249,7 +263,7 @@ export function installCommandBlock(options = {}) {
         if (!current || !currentCoord)
             return { ok: false, executed: 0 }
         syncFromInput()
-        const result = await executeBlock(current, currentCoord, services, createBudget())
+        const result = await executeBlock(current, currentCoord, services, budgetForTick())
         refreshResult()
         modeButton.set_text(`Modo: ${current.mode}`)
         scheduleSave()
@@ -334,12 +348,17 @@ export function installCommandBlock(options = {}) {
         repeatRunning = true
         try {
             purgeBroken()
-            const budget = createBudget()
+            const budget = budgetForTick()
             for (const entry of blocks.list()) {
+                if (disposed)
+                    break
                 const state = blocks.get(entry.x, entry.y)
                 if (!state || !repeatDue(state))
                     continue
                 await executeBlock(state, { x: entry.x, y: entry.y }, services, budget)
+                // Dispose durante el await: no seguir con el resto del tick.
+                if (disposed)
+                    break
                 if (currentCoord && currentCoord.x === entry.x && currentCoord.y === entry.y)
                     refreshResult()
                 scheduleSave()
@@ -383,7 +402,7 @@ export function installCommandBlock(options = {}) {
             const state = blocks.at(coord.x, coord.y)
             if (currentCoord && currentCoord.x === coord.x && currentCoord.y === coord.y)
                 syncFromInput()
-            const result = await executeBlock(state, coord, services, createBudget())
+            const result = await executeBlock(state, coord, services, budgetForTick())
             scheduleSave()
             overlay.invalidate?.()
             return result
