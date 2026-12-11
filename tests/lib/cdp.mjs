@@ -217,6 +217,7 @@ export async function waitFor(expr, timeoutMs = 5000, stepMs = 100) {
 export async function shot(file) {
   const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
   const target = path.isAbsolute(file) ? file : path.join(OUT, file)
+  await mkdir(path.dirname(target), { recursive: true })
   await writeFile(target, Buffer.from(r.data, 'base64'))
   return target
 }
