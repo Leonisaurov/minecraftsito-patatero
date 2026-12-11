@@ -1,7 +1,7 @@
 const fonts_promises = []
 
 export function loadFont(path) {
-    const font = new FontFace(path, `url(/assets/fonts/${path}.ttf)`)
+    const font = new FontFace(path, `url(assets/fonts/${path}.ttf)`)
     document.fonts.add(font)
 
     fonts_promises.push(font.load().catch(error => {

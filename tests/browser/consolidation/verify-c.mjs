@@ -181,7 +181,9 @@ async function main() {
     const snap2 = await evaluate(`window.__game.snapshot()`)
     await touch('touchEnd', [pt(11, geo.stickCx + geo.radius * 0.5, geo.stickCy), pt(12, 760, 320), pt(13, geo.atkX, geo.atkY)])
     await sleep(300)
-    check('axisX al 50% del stick es analógico (0.3..0.7)', Math.abs(axis.x) >= 0.3 && Math.abs(axis.x) <= 0.7, `axisX=${axis.x} deadzone=${axis.dead}`)
+    // Cons2: una sola curva (dz 0.18, ^1.6): al 50% del recorrido la salida
+    // es 0.2219 por diseño, no ~0.5. El rango sigue siendo analógico.
+    check('axisX al 50% del stick es analógico (curva unica, 0.15..0.3)', Math.abs(axis.x) >= 0.15 && Math.abs(axis.x) <= 0.3, `axisX=${axis.x} deadzone=${axis.dead}`)
     check('3 punteros: el jugador se mueve con el stick', snap1.player.x > snap0.player.x + 0.05, `x ${snap0.player.x} -> ${snap1.player.x}`)
     check('3 punteros: selected_tile sigue al dedo de apuntado', (snap2.selected.x !== snap1.selected.x || snap2.selected.y !== snap1.selected.y), `sel ${JSON.stringify(snap1.selected)} -> ${JSON.stringify(snap2.selected)}`)
 
