@@ -9,6 +9,7 @@ const RESERVED_COMMANDS = new Set([
     'help', 'confirm', 'mod', 'reset', 'save', 'give', 'set', 'tp',
     'seed', 'world', 'inventory', 'clear', 'cancel', 'gamemode',
     'setblock', 'fill', 'say', 'kill', 'gamerule', 'time', 'execute',
+    'summon', 'effect',
 ])
 const RESERVED_VIEWS = new Set([
     'frame', 'linear', 'text', 'button', 'image', 'input', 'scroll', 'slot',
@@ -23,6 +24,16 @@ const DEFAULT_BLOCKS = [
     'tnt', 'trabajo', 'trigo-2', 'trigo-3', 'trigo-4', 'trigo', 'tronco',
     'wood', 'cat-flower', 'bloque-comandos',
 ]
+
+// IDs materiales del núcleo para validar smelts/fuels sin importar
+// graphics (api.js se carga antes que los assets): bloques core sembrados,
+// el bloque `agua` (en BLOCKS pero no en DEFAULT_BLOCKS) y el item `stick`.
+// Además cuenta lo ya registrado en state.blocks/state.items.
+const CORE_KNOWN_IDS = new Set([...DEFAULT_BLOCKS, 'agua', 'stick'])
+
+function knownMaterialId(id) {
+    return CORE_KNOWN_IDS.has(id) || Boolean(state.blocks[id]) || Boolean(state.items[id])
+}
 
 const DEFAULT_BIOMES = {
     llanura: { temperature: 0.5, humidity: 0.5, surface: 'grass', subSurface: 'tierra', cave: 'cobblestone', deep: 'command', trees: 0.12 },
@@ -45,7 +56,11 @@ const state = {
     generatorOwners: Object.create(null),
     recipes: [],
     smelts: [],
+    // Pila de historial por clave: el activo es el top; al desactivar un mod
+    // solo sale su entrada y se restaura la anterior si sigue registrada.
+    smeltStacks: new Map(),
     fuels: Object.create(null),
+    fuelStacks: Object.create(null),
     fuelOwners: Object.create(null),
     gamemodes: Object.create(null),
     gamemodeOwners: Object.create(null),
@@ -301,25 +316,27 @@ export function registerItem(id, def = {}) {
     return state.items[id]
 }
 
-function positiveInt(value, fallback, context) {
+// Validación estricta: typeof number (true/1e9/"3" no cuelan por coerción)
+// y cotas duras. Devuelve null tras avisar; el llamador abandona el registro.
+function strictInt(value, fallback, context, max) {
     if (value === undefined)
         return fallback
-    const n = Number(value)
-    if (!Number.isFinite(n) || n <= 0 || !Number.isInteger(n)) {
-        warn(`${context}: debe ser un entero > 0 (recibido ${JSON.stringify(value)})`)
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
+        warn(`${context}: debe ser un entero 1..${max} (recibido ${JSON.stringify(value)})`)
         return null
     }
-    return n
+    return value
 }
 
-function positiveNumber(value, context) {
-    const n = Number(value)
-    if (!Number.isFinite(n) || n <= 0) {
-        warn(`${context}: debe ser un número finito > 0 (recibido ${JSON.stringify(value)})`)
+function strictPositive(value, context, max) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > max) {
+        warn(`${context}: debe ser un número finito (0, ${max}] (recibido ${JSON.stringify(value)})`)
         return null
     }
-    return n
+    return value
 }
+
+const smeltKeyOf = entry => `${entry.input}->${entry.output}`
 
 /**
  * Fundición registrada por mods: {input, inputCount=1, output, count=1, time}.
@@ -334,35 +351,52 @@ export function registerSmelt(def = {}) {
     }
     if (!validId(def.input, context) || !validId(def.output, context))
         return null
-    const inputCount = positiveInt(def.inputCount, 1, `${context} inputCount`)
-    const count = positiveInt(def.count, 1, `${context} count`)
-    const time = positiveNumber(def.time, `${context} time`)
+    if (!knownMaterialId(def.input) || !knownMaterialId(def.output)) {
+        warn(`${context}: input/output no existe como bloque/item del núcleo o registrado (${def.input} -> ${def.output})`)
+        return null
+    }
+    const inputCount = strictInt(def.inputCount, 1, `${context} inputCount`, 64)
+    const count = strictInt(def.count, 1, `${context} count`, 64)
+    const time = strictPositive(def.time, `${context} time`, 3600)
     if (inputCount == null || count == null || time == null)
         return null
     const entry = {
         input: def.input, inputCount, output: def.output, count, time, mod: currentMod,
     }
-    const prev = state.smelts.findIndex(s => s.input === entry.input && s.output === entry.output)
-    if (prev >= 0) {
-        warn(`${context}: ${entry.input} -> ${entry.output} ya existía; se sustituye`)
+    // Sobrescribir apila: la entrada anterior queda debajo y clearMod la
+    // restaura si el mod que sobrescribe se desactiva antes que el dueño.
+    const key = smeltKeyOf(entry)
+    const stack = state.smeltStacks.get(key) ?? []
+    if (stack.length)
+        warn(`${context}: ${entry.input} -> ${entry.output} ya existía; se sustituye (la anterior queda en la pila)`)
+    stack.push(entry)
+    state.smeltStacks.set(key, stack)
+    const prev = state.smelts.findIndex(s => smeltKeyOf(s) === key)
+    if (prev >= 0)
         state.smelts.splice(prev, 1, entry)
-    } else {
+    else
         state.smelts.push(entry)
-    }
     emit()
     return entry
 }
 
-/** Combustible de horno: registerFuel(id, seconds); seconds finito > 0. */
+/** Combustible de horno: registerFuel(id, seconds); seconds número estricto (0, 100000]. */
 export function registerFuel(id, seconds) {
     if (!validId(id, 'registerFuel'))
         return null
-    const secs = positiveNumber(seconds, `registerFuel ${id} seconds`)
+    if (!knownMaterialId(id)) {
+        warn(`registerFuel: ${id} no existe como bloque/item del núcleo o registrado`)
+        return null
+    }
+    const secs = strictPositive(seconds, `registerFuel ${id} seconds`, 100000)
     if (secs == null)
         return null
     if (state.fuels[id])
-        warn(`registerFuel: ${id} ya existía; se sustituye`)
-    state.fuels[id] = { id, seconds: secs, mod: currentMod }
+        warn(`registerFuel: ${id} ya existía; se sustituye (la anterior queda en la pila)`)
+    const entry = { id, seconds: secs, mod: currentMod }
+    const stack = state.fuelStacks[id] ?? (state.fuelStacks[id] = [])
+    stack.push(entry)
+    state.fuels[id] = entry
     state.fuelOwners[id] = currentMod
     emit()
     return state.fuels[id]
@@ -686,17 +720,58 @@ export function clearMod(modId) {
     recipes.reverse()
 
     const smelts = []
+    for (const [key, stack] of [...state.smeltStacks.entries()]) {
+        const kept = stack.filter(entry => entry.mod !== modId)
+        const removed = stack.filter(entry => entry.mod === modId)
+        if (!removed.length)
+            continue
+        smelts.push(...removed)
+        // Al salir la entrada del mod se restaura el top anterior que siga
+        // en la pila; si la anterior era de un mod ya desactivado, ya no
+        // está en la pila (su clearMod la purgó) y no resucita.
+        const index = state.smelts.findIndex(entry => smeltKeyOf(entry) === key)
+        if (!kept.length) {
+            state.smeltStacks.delete(key)
+            if (index >= 0)
+                state.smelts.splice(index, 1)
+        } else {
+            state.smeltStacks.set(key, kept)
+            const top = kept[kept.length - 1]
+            if (index >= 0)
+                state.smelts.splice(index, 1, top)
+            else
+                state.smelts.push(top)
+        }
+    }
+    // Defensivo: entradas activas sin pila (no debería ocurrir).
     for (let index = state.smelts.length - 1; index >= 0; index--) {
         if (state.smelts[index]?.mod !== modId)
             continue
         smelts.push(state.smelts[index])
         state.smelts.splice(index, 1)
     }
-    smelts.reverse()
 
     const fuels = []
+    for (const id of Object.keys(state.fuelStacks)) {
+        const stack = state.fuelStacks[id]
+        const kept = stack.filter(entry => entry.mod !== modId)
+        if (kept.length === stack.length)
+            continue
+        fuels.push(id)
+        if (!kept.length) {
+            delete state.fuelStacks[id]
+            delete state.fuels[id]
+            delete state.fuelOwners[id]
+        } else {
+            state.fuelStacks[id] = kept
+            const top = kept[kept.length - 1]
+            state.fuels[id] = top
+            state.fuelOwners[id] = top.mod
+        }
+    }
+    // Defensivo: combustible activo sin pila.
     for (const id of Object.keys(state.fuels)) {
-        if (state.fuelOwners[id] !== modId && state.fuels[id]?.mod !== modId)
+        if (state.fuelStacks[id] || (state.fuelOwners[id] !== modId && state.fuels[id]?.mod !== modId))
             continue
         delete state.fuels[id]
         delete state.fuelOwners[id]
