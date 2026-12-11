@@ -64,6 +64,9 @@ export function installWorkbench(world, {
         get isOpen() { return view.isOpen },
         dispose() {
             removeHook("frame", hook)
+            // Best effort: entrega a la bolsa lo que quepa antes de
+            // desmontar; lo que no quepa queda en las celdas de la vista.
+            try { view.tryReturnAll?.() } catch {}
             view.hide()
             overlay.views = (overlay.views ?? []).filter(v => v !== view)
             overlay.invalidate?.()

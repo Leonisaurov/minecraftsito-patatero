@@ -58,9 +58,10 @@ export function installFurnace(world, {
                 if (!Number.isFinite(x) || !Number.isFinite(y) ||
                     !record || typeof record !== "object")
                     continue
-                // Un estado huérfano (bloque ya roto) no se restaura.
-                if (idOf(map.get(new Cord(x, y))) !== "horno")
-                    continue
+                // El estado huérfano (bloque ya roto, p. ej. roto con la
+                // bolsa llena) SÍ se restaura: purgeBroken lo entregará o
+                // lo conservará. Descartarlo aquí perdía el contenido al
+                // recargar aunque save() lo hubiera serializado.
                 const furnace = furnaces.at(x, y)
                 const inputType = resolveGraphic(record.input?.id) ?? blockForId(record.input?.id)
                 const inputAmount = clampAmount(record.input?.amount)

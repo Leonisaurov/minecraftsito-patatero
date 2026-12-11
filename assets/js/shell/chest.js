@@ -53,9 +53,10 @@ export function installChest(world, {
                 const [x, y] = String(coord).split(",").map(Number)
                 if (!Number.isFinite(x) || !Number.isFinite(y))
                     continue
-                // Un estado huérfano (bloque ya roto) no se restaura.
-                if (idOf(map.get(new Cord(x, y))) !== "cofre")
-                    continue
+                // El estado huérfano (bloque ya roto, p. ej. roto con la
+                // bolsa llena) SÍ se restaura: purgeBroken lo entregará o
+                // lo conservará. Descartarlo aquí perdía el contenido al
+                // recargar aunque save() lo hubiera serializado.
                 chests.getOrCreate(x, y).deserialize(slots, typeForId)
             }
         }
@@ -93,20 +94,35 @@ export function installChest(world, {
         return chestFitsInInventory(chest, inventory, { type: BLOCKS.cofre, amount: 1 })
     }
 
-    /** Entrega todo el contenido a la bolsa y borra el estado. Devuelve lo entregado. */
+    /**
+     * Entrega ranura a ranura lo que quepa en la bolsa. Lo no entregado
+     * PERMANECE en su ranura (nunca se descarta); la entrada del cofre
+     * solo se borra cuando queda vacío, igual que `purgeBroken`.
+     * Devuelve lo entregado ({type, amount} por ranura).
+     */
     const takeAll = (x, y) => {
         const chest = chests.get(Math.floor(x), Math.floor(y))
         if (!chest)
             return []
         const delivered = []
-        for (const slot of chest.contents()) {
+        for (let i = 0; i < chest.slots.length; i++) {
+            const slot = chest.slots[i]
+            if (!slot || slot.amount <= 0)
+                continue
             const added = player.inventory?.add_item?.(slot.type, slot.amount) ?? 0
+            slot.amount -= added
+            if (slot.amount <= 0)
+                chest.slots[i] = null
             if (added > 0)
                 delivered.push({ type: slot.type, amount: added })
         }
-        chests.remove(chest.x, chest.y)
-        if (view.chest === chest)
-            view.hide()
+        if (chest.isEmpty) {
+            chests.remove(chest.x, chest.y)
+            if (view.chest === chest)
+                view.hide()
+        } else if (view.chest === chest) {
+            view.refresh?.()
+        }
         scheduleSave()
         overlay.invalidate?.()
         return delivered
@@ -122,14 +138,17 @@ export function installChest(world, {
             if (idOf(map.get(new Cord(chest.x, chest.y))) === "cofre")
                 continue
             touched = true
-            for (const slot of chest.contents()) {
+            // Por índice sobre las ranuras reales: contents() devuelve
+            // copias, y descontar sobre la copia nunca limpiaba la ranura
+            // (reentregaba lo mismo cada frame).
+            for (let i = 0; i < chest.slots.length; i++) {
+                const slot = chest.slots[i]
+                if (!slot || slot.amount <= 0)
+                    continue
                 const added = player.inventory?.add_item?.(slot.type, slot.amount) ?? 0
                 slot.amount -= added
-                if (slot.amount <= 0) {
-                    const i = chest.slots.indexOf(slot)
-                    if (i >= 0)
-                        chest.slots[i] = null
-                }
+                if (slot.amount <= 0)
+                    chest.slots[i] = null
             }
             if (view.chest === chest)
                 view.hide()

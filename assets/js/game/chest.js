@@ -108,28 +108,91 @@ export class Chest {
 }
 
 /**
- * ¿Cabe TODO el contenido del cofre en la bolsa (agrupando por tipo)?
- * `extraType/extraAmount` cuenta el bloque cofre que se rompe a la vez.
+ * ¿Cabe TODO el contenido del cofre en la bolsa, en el orden real de
+ * entrega (contenido ranura a ranura y luego `extra`, p. ej. el propio
+ * cofre)? Simula `add_item` unidad a unidad sobre una copia virtual de
+ * los stacks: un hueco vacío o un stack parcial se CONSUMEN al usarse,
+ * así que dos tipos distintos no pueden compartir el mismo hueco (el
+ * antiguo "canFit por tipo" reutilizaba el hueco para cada tipo y
+ * aprobaba roturas que luego perdían ítems). Con un inventario stub sin
+ * `data` se cae al canFit agrupado (compat de arneses).
  */
 export function chestFitsInInventory(chest, inventory, extra = null) {
-    if (!chest || !inventory || typeof inventory.canFit !== 'function')
+    if (!chest || !inventory)
         return false
-    const needed = new Map()
-    const addNeed = (type, amount) => {
-        const id = idOf(type)
-        if (!id || id === 'air' || !(amount > 0))
-            return
-        const prev = needed.get(id) ?? { type, amount: 0 }
-        prev.amount += amount
-        needed.set(id, prev)
+    const needs = []
+    for (const slot of chest.contents?.() ?? []) {
+        const id = idOf(slot.type)
+        if (id && id !== 'air' && slot.amount > 0)
+            needs.push({ id, amount: Math.floor(slot.amount) })
     }
-    for (const slot of chest.contents?.() ?? [])
-        addNeed(slot.type, slot.amount)
-    if (extra)
-        addNeed(extra.type, extra.amount ?? 1)
-    for (const { type, amount } of needed.values()) {
-        if (!inventory.canFit(type, amount))
-            return false
+    if (extra) {
+        const id = idOf(extra.type)
+        if (id && id !== 'air')
+            needs.push({ id, amount: Math.max(1, Math.floor(extra.amount ?? 1)) })
+    }
+    if (!needs.length)
+        return true
+    if (!Array.isArray(inventory.data) || typeof inventory.canFit !== 'function') {
+        // Stub sin stacks reales: agrupar por tipo y preguntar canFit.
+        const grouped = new Map()
+        for (const need of needs) {
+            const prev = grouped.get(need.id) ?? { type: need.id, amount: 0 }
+            prev.amount += need.amount
+            grouped.set(need.id, prev)
+        }
+        for (const { type, amount } of grouped.values())
+            if (!inventory.canFit?.(type, amount))
+                return false
+        return true
+    }
+
+    // Copia virtual por id: {id, amount}; vacía = id 'air' o amount 0.
+    const rows = inventory.data.map(row => (row ?? []).map(entry => ({
+        id: idOf(entry?.type) ?? 'air',
+        amount: Math.max(0, Math.floor(Number(entry?.amount) || 0)),
+    })))
+    const hotbarRow = rows.length - 1
+    const isEmpty = cell => !cell || cell.id === 'air' || cell.amount <= 0
+    // Réplica de Inventory.#addOne: hotbar (mismo tipo incompleto primero),
+    // luego stacks incompletos del resto, luego el primer hueco vacío
+    // (la hotbar se escanea antes, así que su hueco manda).
+    const simAddOne = id => {
+        let firstEmpty = null
+        let firstIncomplete = null
+        const hotbar = rows[hotbarRow] ?? []
+        for (const cell of hotbar) {
+            if (isEmpty(cell)) {
+                if (!firstEmpty) firstEmpty = cell
+            } else if (cell.id === id && cell.amount < CHEST_MAX_STACK) {
+                cell.amount++
+                return true
+            }
+        }
+        for (let y = 0; y < hotbarRow; y++) {
+            for (const cell of rows[y] ?? []) {
+                if (isEmpty(cell)) {
+                    if (!firstEmpty) firstEmpty = cell
+                } else if (cell.id === id && cell.amount < CHEST_MAX_STACK && !firstIncomplete) {
+                    firstIncomplete = cell
+                }
+            }
+        }
+        if (firstIncomplete) {
+            firstIncomplete.amount++
+            return true
+        }
+        if (firstEmpty) {
+            firstEmpty.id = id
+            firstEmpty.amount = 1
+            return true
+        }
+        return false
+    }
+    for (const need of needs) {
+        for (let i = 0; i < need.amount; i++)
+            if (!simAddOne(need.id))
+                return false
     }
     return true
 }
