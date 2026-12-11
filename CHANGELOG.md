@@ -1,0 +1,109 @@
+# CHANGELOG
+
+Entradas por consolidación. Los hashes son de la rama `integrate-on-remote`
+(`git log` al documentar: HEAD `ea238c3`, 28 commits por delante de
+`origin/main`; sin push en esta sesión, como ya avisaba `COORDINATION.md`).
+
+## 2026-12-11 — Consolidación de los frentes A/B/C
+
+Base: `a1e3eb5` (checkpoint local avanzado). Contrato entre frentes en
+`COORDINATION.md`; arquitectura verificada en `ARCHITECTURE.md`.
+
+### Frente A — Motor, mods y comandos
+
+- `mods/api.js`: `registerSmelt`/`registerFuel` con validación estricta
+  (enteros `typeof number`, cotas duras) y **pilas con rollback** —
+  sobrescribir apila y `clearMod` restaura la entrada anterior
+  (`d4440e1`).
+- `registerGamemode` y `registerHud`, y metadatos `tool`/`hand` saneados en
+  items (`d4440e1`). Limitación actual: `/gamemode <registrado>` no se
+  aplica (no existe `applyGamemode()` en la fachada); el comando lo dice.
+- Comandos nuevos en `shell/commands.js`: `setblock`, `fill` (tope 4096
+  celdas, bedrock intacto), `say`, `kill`, `gamerule`, `time` y
+  `execute run|at` con propagación de `source` (`bee3d57`). `/summon` y
+  `/effect` quedan reservados y responden error honesto «no soportado en
+  2D» sin aparecer en `/help` (`499e3af`).
+- Bloque de comandos: lógica pura (`game/commandblock.js`, modos
+  `impulse`/`repeat`/`chain`, cadena en `+x` solo con `getBlockId`,
+  `853e8d6`), shell con UI y persistencia
+  `mcp.world.cmdblocks.<id>` (`a078728`), presupuesto único de 8/tick
+  compartido y `dispose` en vuelo (`723e2e9`).
+- Reloj: `/time` mantiene `worldTime` en el registro y lo expone en
+  `__game.shell.time`; el integrador tiñe el cielo desde ahí (`8057b16`).
+- Correcciones de crítico (A): validación estricta y pilas de
+  smelts/fuels (`2a1d7d5`), cadena sin vecino fantasma (`853e8d6`),
+  HUD mínimo solo-draw y reserva de `summon`/`effect` (`499e3af`).
+
+### Frente B — Supervivencia y contenido
+
+- Minería temporizada con grieta (`game/mining.js` + `HARDNESS`,
+  `toolSpeedFor`, `dropFor` en `game/blocks.js`); en supervivencia solo
+  rompe la rotura completada por minería, y si el botín no cabe no rompe
+  (`029fd30`). Colocación rechazada si solapa al jugador o es bedrock.
+- Modos y reglas: `Survival.modeDef()` (`survival|creative|registrado`)
+  con defaults de supervivencia para modos de mod sin flags, y
+  `listRules/getRule/setRule` para `keepInventory`, `fallDamage` y
+  `hungerDrain` (`029fd30`).
+- Mesa de trabajo 3×3 (`ui/WorkbenchView.js` + `shell/workbench.js`):
+  rejilla propia no persistente, consume solo al fabricar con sitio.
+  Recetas: trabajo 2×2 y en mesa los anillos de cofre y horno,
+  pico/pala/hacha y pico-piedra (`game/crafting.js`), progresión a puño
+  desde el primer árbol (sin regalo inicial de troncos).
+- Cofre de 27 ranuras (`game/chest.js` + `shell/chest.js`, persistencia
+  `mcp.world.chests.<id>`): romperlo exige que todo el contenido más el
+  propio cofre quepan en la bolsa (regla del contrato §7,
+  `COORDINATION.md`). Endurecido tras la revisión del crítico (`ea238c3`):
+  `chestFitsInInventory` simula la entrega secuencial real (huecos y stacks
+  consumidos, sin reutilizar un hueco para dos tipos) y `takeAll` descuenta
+  por ranura lo entregado, conservando en su ranura lo que no quepa y
+  borrando el estado solo si el cofre queda vacío. El mismo commit
+  restaura al recargar el estado huérfano de horno/cofre (lo entrega
+  `purgeBroken` sin descartarlo) y hace que el `dispose()` de la mesa
+  devuelva la rejilla best-effort antes de ocultarse.
+- Horno con fundición dinámica: recetas core `trigo-4`×2 → empanadillas y
+  `tronco` → carbón, más `registerSmelt`/`registerFuel` de mods consultados
+  sin caché (`game/furnace.js`); el horno deja de ser un mod.
+- Cableado del integrador: tick de minería, instalaciones de mesa/cofre,
+  rearmado de input y mira congelada bajo menús (`94caf63`).
+
+### Frente C — UI, Android y arte
+
+- Botón de cierre único `ui/CloseButton.js` (X dibujada, estados
+  normal/hover/presionado), aplicado en inventario (con X y clic-fuera),
+  horno, mesa, cofre y creativo; sobre `InventoryGrid` compartida
+  (`28d357b`).
+- Objeto en mano por tipo (`game/held.js`: `block`/`long`/`small`, override
+  `.hand` acotado de mods, swing de 260 ms) cableado en `player.draw`
+  junto al eje analógico del joystick (`dbc56a1`); agarre sobre la mano
+  visible del sprite verificado contra capturas, y `CloseButton`
+  unificado también en mesa y cofre (`cc875a5`).
+- Multitáctil con dueño por `pointerId`: joystick analógico (`axisX`,
+  zona muerta 0.22, teclas digitales mantenidas), apuntado absoluto en el
+  resto del canvas, `setVirtualButton` para COLOCAR sin tocar la mira y
+  cluster oculto bajo menús (`28d357b`). Correcciones de crítico (C):
+  pulsación iniciada dentro de un menú suprimida hasta soltar, overrides
+  de mano de mods acotados y re-base por `kind`, mira táctil inmune al
+  ratón de escritorio (`6e3c009`).
+- Arte procedural nuevo (`0df4b87`): texturas de cofre, bloque-comandos,
+  pico, pico-piedra, pala, hacha, carbón y espada, y crosshair reproducible
+  de 25×25 vía `tools/generate_graphics.py`. `close-button.png` eliminado
+  por huérfano (sin generador): la X se dibuja en código.
+
+### Documentación de la consolidación
+
+- `ARCHITECTURE.md` (base `75c24c7`/`a1e3eb5`, `7f57555`) y esta carpeta de
+  documentos de raíz: `MODDING.md`, `MOD_API.md`, `COMMANDS.md`,
+  `ANDROID_CONTROLS.md`, `ASSET_PROVENANCE.md`, `PERFORMANCE.md`,
+  `TESTING.md` y este `CHANGELOG.md`, contra el código integrado y con las
+  discrepancias declaradas (`ctx.cancelled` no implementado, gamemodes de
+  mod registrados pero no aplicables por comando, licencia de la fuente no
+  verificable desde el repo, fila «después» de rendimiento pendiente de
+  medición final).
+
+### Verificación de la consolidación
+
+- physics 5/5 (regresión integrada), A 31/31 y A2 18/18 en su worktree,
+  B 48/48 en su worktree (47/48 integrado, artefacto de doble instalación
+  de mesa explicado en `TESTING.md`), C 30/30 en su worktree, sonda de
+  fuga §15 y sonda de mesa real sobre el árbol integrado. Detalle y
+  expectativas obsoletas en `TESTING.md`.
