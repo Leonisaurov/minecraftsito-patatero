@@ -142,3 +142,141 @@ Cada agente entrega en su worktree: `node --check` limpio en sus archivos,
 arness CDP propio en `~/Develop/.tmp/consolidacion-20261211-O2pL0h/<frente>/`
 con PASS/FAIL impreso, y capturas `antes/despues` si toca UI. El cierre exige
 ronda `critico` (modo B) con 0 CONFIRMADO tras integrar.
+
+---
+
+# Segunda consolidación (2026-12-11, desde d696aa0)
+
+Checkpoint: `checkpoint-cons1-d696aa0`. Los arneses viven ahora en
+`tests/` del repo (`node tests/run-all.mjs` levanta su propio servidor;
+CI en `.github/workflows/ci.yml`). Rutas relativas para Pages/subdirectorio
+supuesto: HTML y `dry()` sin `/` inicial (C), catálogo de mods y rutas de
+loader sin `/` inicial (A). La versión pública de pruebas va por Pages
+desde `integrate-on-remote` (workflow `pages.yml`, identidad visible en
+el HTML); `main` intacta.
+
+## A — Entidades, efectos, comandos metadata, rendimiento
+Archivos: `mods/api.js`, `mods/loader.js`, `shell/commands.js`,
+`shell/console.js`, `game/commandblock.js`, `shell/command-block.js`,
+`game/effects.js` (nuevo), `game/entities.js` (nuevo),
+`shell/entities.js` (nuevo), `game/world.js` (gancho de gravedad),
+hunks de instrumentación en `game.js` (solo temporización sim/render/UI en
+`__game.debug().perf`), `mods/test-mod/*`, `tests/perf-cons2.mjs` (nuevo),
+`tests/browser/consolidation/entities-probe.mjs` (nuevo). Prohibido tocar
+`player.js`, `mining.js`, `survival.js`, `ui/*`, `inputs.js`, `controls.js`.
+
+- `registerEntity({id, texture, width, height, health, gravity, speed,
+  collide, persistent, onSpawn, onUpdate, onDamage, onDeath})` →
+  `getRegistries().entities[id]` con rollback en `clearMod`. Textura =
+  nombre de fichero plano validado (mismo patrón que texturas de bloque).
+- `game/entities.js`: `EntityHost` con `spawn/despawn/list/get/update`.
+  Instancia `{uid, typeId, x, y, vx, vy, w, h, health, data, age}`; `data`
+  es el estado persistente JSON del mod. Física: gravedad del tipo,
+  `onUpdate(ctx, dt)` puede escribir `vx/vy`; colisión con `isSolidAt` si
+  `collide`. Dibujo en el bucle de entidades de `camera.js` (la instancia
+  implementa `draw(tileSize)` en coordenadas de tesela como `Player.draw`).
+- `shell/entities.js`: `installEntities({map, world, camera, worldId})`
+  publica `__game.shell.entities {host, spawn, despawn, list, get}`;
+  persiste instancias (`mcp.world.entities.<worldId>`, schema v1,
+  debounce como el horno; debug efímero); al cargar, tipos no registrados
+  se saltan con aviso. Al desactivar un mod desaparecen sus entidades.
+- `game/effects.js` + `registerEffect({id, name, duration, modifiers:
+  {speed, mining, gravity, damageTaken}})` (multiplicadores). Host por
+  objetivo (`'player'` o uid de entidad): `apply/clear/list/tick`;
+  multiplicador efectivo = producto de `mult^level`. Limpia los efectos
+  del jugador al morir vía hook `survival:death`.
+- Cableado de efectos (seams): velocidad en `game.js` (A, hunk mínimo),
+  gravedad en `world.js` (A), minería en `mining.js` (B: `needed /= 
+  miningOf('player')`), daño recibido en `survival.js` (B: multiplicar en
+  el punto único de daño). Sin efectos activos el coste es una lectura.
+- Comandos: `registerCommand(name, handler | {run, aliases, usage,
+  description, args: [{name, type, required?, values?}]})` en api.js;
+  tipos con autocompletado: `block`, `item`, `entity`, `gamemode`,
+  `number`, `selector`, `string`. `/summon <entityId> [x] [y]` (imprime
+  `id#uid`) y `/effect <id> [jugador|#uid] [duración] [nivel]` sobre los
+  sistemas reales. Consola y bloques comparten registro (ya comparten
+  `execute`); el autocompletado usa los metadatos.
+- Rendimiento: `tests/perf-cons2.mjs` con 10 corridas frías + 10 calientes
+  por versión-base, fases separadas (sim/render/UI vía `debug().perf`),
+  coste de hooks (0 vs mod contador), coste de guardado, exploración
+  prolongada (chunks/generación/memoria), escena con 50 hornos + 20
+  bloques de comandos, mods on/off, y coste de simulación aislado del
+  throttling (bucle síncrono de update en página). Optimizar solo lo que
+  la medición señale culpable; sin tocar la sensación de movimiento.
+- Demo en `test-mod`: entidad `patata-corredora` (camina y gira en paredes,
+  vida 6) + un efecto (`viento` velocidad) registrados por el mod.
+
+## B — Persistencia de mesa, ciclo de vida horno/cofre, progresión
+Archivos: `game/mining.js`, `game/blocks.js`, `game/crafting.js`,
+`game/furnace.js`, `game/chest.js`, `game/survival.js`, `game/inventory.js`,
+`game/player.js` (solo `do()`), `shell/workbench.js`, `shell/chest.js`,
+`shell/furnace.js`, `shell/debug-world.js`, `ui/WorkbenchView.js` y
+`ui/ChestView.js` (solo lógica restore/cierre; el fondo lo pulimenta C —
+integra el orquestador si hay conflicto), `tests/browser/consolidation/progression.mjs` (nuevo).
+
+- Stash de mesa persistente POR MUNDO: clave `mcp.world.workbench.<id>`
+  (schema v1) con celdas por coordenada `{x,y,cells}`. Al cerrar/dispose/
+  pagehide, lo no devuelto se guarda bajo su coordenada; al abrir una mesa
+  en esa coordenada se restaura. Si el bloque dejó de ser `trabajo`, la
+  siguiente apertura en esa coordenada sigue restaurando (semántica
+  documentada) y un purge como el de horno intenta entregarlo al abrir el
+  inventario del mundo… decide e implementa UNA regla clara y documéntala
+  en el código: nunca mezclar mundos (la clave lleva worldId; `debug`
+  efímero sin persistir, solo stash de sesión como hasta ahora).
+- `purgeBroken` de horno sin `new Cord` por frame (getXY/idOf por
+  coordenada), como el bucle de update ya hace.
+- Minería: `needed /= efectos.miningOf('player')` si la fachada existe
+  (lectura defensiva). Daño: multiplicador en el punto único de
+  `Survival` si existe `effects.damageTakenOf('player')`.
+- Progresión: partida desde cero en mundo real nuevo (sin debug ni
+  comandos de dar): árbol→wood→stick→trabajo→pico→cobble→horno→carbón→
+  cofre, con asserts por paso y capturas en cada hito; ajustar tiempos/
+  recetas solo si la prueba muestra tedio (documentar el cambio).
+- Ciclo de vida: desactivar un mod con ingredientes dentro (mesa/cofre/
+  horno guardados) no pierde ítems al recargar (los tipos quedan como
+  datos; al volver el mod, vuelven a ser utilizables; romper el bloque
+  entrega por id aunque el mod esté off — verifica qué hace hoy
+  `blockForId`/dropFor con ids de mod desactivados y corrige pérdidas).
+
+## C — Arte de herramientas, joystick, apuntado relativo, interfaces, fuente
+Archivos: `tools/generate_graphics.py`, `assets/images/*.png` generadas,
+`assets/js/game/held.js`, `assets/js/ui/*` (pulido visual; la lógica de
+restore de B en Workbench/Chest no se toca), `shell/creative.js` (visual),
+`shell/controls.js`, `inputs.js`, `assets/js/main.js` (ajustes),
+`index.html`, `game.html`, `assets/styles/main.css`,
+`assets/js/graphics/game_assets.js` (solo el prefijo de `dry()`),
+`tools/subset_font.py` (nuevo, solo si fontTools está disponible).
+
+- Pico/pala: rehacer cabezas legibles a 512 y a tamaño de tesela en mano;
+  comparativas antes/después ampliadas en ambas orientaciones (capturas
+  reales del juego, no renders aislados como única evidencia).
+- Joystick: UNA curva. `axisX` = salida de la curva (zona muerta única
+  `stickDeadzone` de ajustes, defecto 0.18, rango [0.05, 0.4];
+  `shaped = clamp((m−dz)/(1−dz))`, salida `shaped^1.6` con signo). Las
+  teclas digitales derivan de ESA salida (umbral ±0.55), sin segunda zona
+  muerta sobre el raw. Sin deriva: |raw|≤dz ⇒ 0 exacto.
+- Apuntado: ajuste `touchAimMode: 'absolute'|'relative'` (defecto absolute,
+  persistido en `mcp.settings.v1` vía la fachada `__settings`). Relativo:
+  el dedo dueño captura el offset inicial y mueve la mira con sensibilidad
+  1.6 (constante exportada), dedos cortos sin tapar el objetivo. Se lee el
+  ajuste al empezar cada gesto (sin coste por frame).
+- Interfaces: tour visual completo (inventario, creativo, mesa, horno,
+  cofre, consola, bloque de comandos, menú principal, ajustes, mundos,
+  mods) a 1280×720, 800×400 y 420×800 vertical; corregir inconsistencias
+  (la mesa/cofre planos pasan al estilo pergamino de inventario/horno
+  reutilizando recursos existentes, sin cambiar geometría de handlers).
+  Insignia visible «versión de pruebas» en index/game (div discreto).
+- Fuente: documenta la licencia real de CaskaydiaCove desde la propia
+  TTF (tabla name/OS-2 o strings) en `ASSET_PROVENANCE.md`; si fontTools
+  está disponible, genera subconjunto con el charset usado por la UI
+  (validar contra `assets-check` y capturas de texto) y mide el ahorro;
+  si no, deja el estudio documentado sin sustituir la fuente.
+
+## Orquestador (seams e integración)
+`game.js` (salvo hunks acotados de A), `camera.js` (solo si A no lo cubre),
+`shell/game-shell.js` (instala entities/effects), `player.js:draw`
+(held solo si C lo necesita), `tests/run-all.mjs`, `tests/assets-check.mjs`,
+`.github/workflows/*`, docs. Orden de integración: tests/CI (ya) → B
+(persistencia/progresión no dependen de A/C) → A (entidades/efectos) →
+C (visual/táctil/rutas/fuente) → verificación Pages. Cada frente pasa por
+`critico` (modo B) antes de cerrar y re-verificación tras integrar.
