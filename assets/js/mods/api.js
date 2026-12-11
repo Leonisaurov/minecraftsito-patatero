@@ -7,7 +7,8 @@ const ID_PATTERN = /^[a-z0-9-]+$/
 // Comandos y vistas del núcleo: un mod no puede reemplazarlos en silencio.
 const RESERVED_COMMANDS = new Set([
     'help', 'confirm', 'mod', 'reset', 'save', 'give', 'set', 'tp',
-    'seed', 'world', 'inventory', 'clear', 'cancel',
+    'seed', 'world', 'inventory', 'clear', 'cancel', 'gamemode',
+    'setblock', 'fill', 'say', 'kill', 'gamerule', 'time', 'execute',
 ])
 const RESERVED_VIEWS = new Set([
     'frame', 'linear', 'text', 'button', 'image', 'input', 'scroll', 'slot',
@@ -20,7 +21,7 @@ const DEFAULT_BLOCKS = [
     'grass', 'empanadillas', 'air', 'cobblestone', 'command', 'flor',
     'hojas', 'horno', 'ladder', 'pasto', 'tienda', 'tierra', 'tnt-1', 'tnt-2',
     'tnt', 'trabajo', 'trigo-2', 'trigo-3', 'trigo-4', 'trigo', 'tronco',
-    'wood', 'cat-flower',
+    'wood', 'cat-flower', 'bloque-comandos',
 ]
 
 const DEFAULT_BIOMES = {
@@ -43,6 +44,13 @@ const state = {
     generators: Object.create(null),
     generatorOwners: Object.create(null),
     recipes: [],
+    smelts: [],
+    fuels: Object.create(null),
+    fuelOwners: Object.create(null),
+    gamemodes: Object.create(null),
+    gamemodeOwners: Object.create(null),
+    huds: Object.create(null),
+    hudOwners: Object.create(null),
     commands: new Map(),
     commandOwners: new Map(),
     views: Object.create(null),
@@ -236,16 +244,186 @@ export function registerTexture(blockId, path) {
     return overrideBlock(blockId, { texture: path })
 }
 
+function sanitizeTool(raw, context) {
+    if (raw == null)
+        return undefined
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        warn(`${context}: tool no válido; se ignora`)
+        return undefined
+    }
+    const speed = Number(raw.speed)
+    if (!Number.isFinite(speed) || speed <= 0) {
+        warn(`${context}: tool.speed debe ser un número finito > 0; se ignora tool`)
+        return undefined
+    }
+    const types = Array.isArray(raw.types)
+        ? raw.types.filter(t => typeof t === 'string' && ID_PATTERN.test(t))
+        : []
+    if (!types.length)
+        warn(`${context}: tool.types vacío o sin ids válidos; se conserva con types=[]`)
+    return { ...raw, speed, types }
+}
+
+function sanitizeHand(raw, context) {
+    if (raw == null)
+        return undefined
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        warn(`${context}: hand no válido; se ignora`)
+        return undefined
+    }
+    return { ...raw }
+}
+
 export function registerItem(id, def = {}) {
     if (!validId(id, 'registerItem') || state.items[id]) {
         if (state.items[id])
             warn(`registerItem: ${id} ya existe`)
         return null
     }
-    state.items[id] = { id, texture: id, ...def }
+    if (!def || typeof def !== 'object' || Array.isArray(def)) {
+        warn(`registerItem: definición no válida para ${id}`)
+        return null
+    }
+    const item = { id, texture: id, ...def }
+    const tool = sanitizeTool(def.tool, `registerItem ${id}`)
+    if (tool)
+        item.tool = tool
+    else
+        delete item.tool
+    const hand = sanitizeHand(def.hand, `registerItem ${id}`)
+    if (hand)
+        item.hand = hand
+    else
+        delete item.hand
+    state.items[id] = item
     state.itemOwners[id] = currentMod
     emit()
     return state.items[id]
+}
+
+function positiveInt(value, fallback, context) {
+    if (value === undefined)
+        return fallback
+    const n = Number(value)
+    if (!Number.isFinite(n) || n <= 0 || !Number.isInteger(n)) {
+        warn(`${context}: debe ser un entero > 0 (recibido ${JSON.stringify(value)})`)
+        return null
+    }
+    return n
+}
+
+function positiveNumber(value, context) {
+    const n = Number(value)
+    if (!Number.isFinite(n) || n <= 0) {
+        warn(`${context}: debe ser un número finito > 0 (recibido ${JSON.stringify(value)})`)
+        return null
+    }
+    return n
+}
+
+/**
+ * Fundición registrada por mods: {input, inputCount=1, output, count=1, time}.
+ * La consume game/furnace.js (B) vía getRegistries().smelts sin cachear.
+ * Todo error de validación va a warnings; nunca lanza hacia el cargador.
+ */
+export function registerSmelt(def = {}) {
+    const context = 'registerSmelt'
+    if (!def || typeof def !== 'object') {
+        warn(`${context}: definición no válida`)
+        return null
+    }
+    if (!validId(def.input, context) || !validId(def.output, context))
+        return null
+    const inputCount = positiveInt(def.inputCount, 1, `${context} inputCount`)
+    const count = positiveInt(def.count, 1, `${context} count`)
+    const time = positiveNumber(def.time, `${context} time`)
+    if (inputCount == null || count == null || time == null)
+        return null
+    const entry = {
+        input: def.input, inputCount, output: def.output, count, time, mod: currentMod,
+    }
+    const prev = state.smelts.findIndex(s => s.input === entry.input && s.output === entry.output)
+    if (prev >= 0) {
+        warn(`${context}: ${entry.input} -> ${entry.output} ya existía; se sustituye`)
+        state.smelts.splice(prev, 1, entry)
+    } else {
+        state.smelts.push(entry)
+    }
+    emit()
+    return entry
+}
+
+/** Combustible de horno: registerFuel(id, seconds); seconds finito > 0. */
+export function registerFuel(id, seconds) {
+    if (!validId(id, 'registerFuel'))
+        return null
+    const secs = positiveNumber(seconds, `registerFuel ${id} seconds`)
+    if (secs == null)
+        return null
+    if (state.fuels[id])
+        warn(`registerFuel: ${id} ya existía; se sustituye`)
+    state.fuels[id] = { id, seconds: secs, mod: currentMod }
+    state.fuelOwners[id] = currentMod
+    emit()
+    return state.fuels[id]
+}
+
+/**
+ * Modo de juego registrado: {id, instantBreak=false, damage=true, hunger=true}.
+ * /gamemode (shell/commands.js) lo acepta si Survival lo soporta; el registro
+ * en sí siempre queda visible en getRegistries().gamemodes.
+ */
+export function registerGamemode(def = {}) {
+    if (!def || typeof def !== 'object') {
+        warn('registerGamemode: definición no válida')
+        return null
+    }
+    if (!validId(def.id, 'registerGamemode'))
+        return null
+    if (state.gamemodes[def.id]) {
+        warn(`registerGamemode: ${def.id} ya existe`)
+        return null
+    }
+    for (const flag of ['instantBreak', 'damage', 'hunger']) {
+        if (def[flag] !== undefined && typeof def[flag] !== 'boolean')
+            warn(`registerGamemode ${def.id}: ${flag} no es booleano; se usa el valor por defecto`)
+    }
+    const entry = {
+        id: def.id,
+        instantBreak: def.instantBreak === true,
+        damage: def.damage === false ? false : true,
+        hunger: def.hunger === false ? false : true,
+        mod: currentMod,
+    }
+    state.gamemodes[def.id] = entry
+    state.gamemodeOwners[def.id] = currentMod
+    emit()
+    return entry
+}
+
+/**
+ * HUD de mod: {id, create}. create() debe devolver una vista de ui/ (con draw);
+ * game-shell la monta en camera.ui como SurvivalHud y la retira al desactivar
+ * el mod. Los objetos sin draw no se montan (ver game-shell).
+ */
+export function registerHud(def = {}) {
+    if (!def || typeof def !== 'object') {
+        warn('registerHud: definición no válida')
+        return null
+    }
+    if (!validId(def.id, 'registerHud') || typeof def.create !== 'function') {
+        warn(`registerHud: hud no válido (${def.id}); create debe ser una función`)
+        return null
+    }
+    if (state.huds[def.id]) {
+        warn(`registerHud: ${def.id} ya existe`)
+        return null
+    }
+    const entry = { id: def.id, create: def.create, mod: currentMod }
+    state.huds[def.id] = entry
+    state.hudOwners[def.id] = currentMod
+    emit()
+    return entry
 }
 
 export function registerBiome(id, def = {}) {
@@ -507,6 +685,42 @@ export function clearMod(modId) {
     }
     recipes.reverse()
 
+    const smelts = []
+    for (let index = state.smelts.length - 1; index >= 0; index--) {
+        if (state.smelts[index]?.mod !== modId)
+            continue
+        smelts.push(state.smelts[index])
+        state.smelts.splice(index, 1)
+    }
+    smelts.reverse()
+
+    const fuels = []
+    for (const id of Object.keys(state.fuels)) {
+        if (state.fuelOwners[id] !== modId && state.fuels[id]?.mod !== modId)
+            continue
+        delete state.fuels[id]
+        delete state.fuelOwners[id]
+        fuels.push(id)
+    }
+
+    const gamemodes = []
+    for (const id of Object.keys(state.gamemodes)) {
+        if (state.gamemodeOwners[id] !== modId && state.gamemodes[id]?.mod !== modId)
+            continue
+        delete state.gamemodes[id]
+        delete state.gamemodeOwners[id]
+        gamemodes.push(id)
+    }
+
+    const huds = []
+    for (const id of Object.keys(state.huds)) {
+        if (state.hudOwners[id] !== modId && state.huds[id]?.mod !== modId)
+            continue
+        delete state.huds[id]
+        delete state.hudOwners[id]
+        huds.push(id)
+    }
+
     // Retirar los listeners que este mod registró: si no, al reactivar se
     // vuelve a importar el módulo y nhau muchos listeners para el mismo evento.
     for (const dispose of state.listenerOwners?.get(modId) ?? [])
@@ -515,12 +729,13 @@ export function clearMod(modId) {
 
     if (!blocks.length && !items.length && !overrides.size && !hooks.length &&
         !commands.length && !generators.length && !biomes.length &&
-        !views.length && !recipes.length)
+        !views.length && !recipes.length && !smelts.length && !fuels.length &&
+        !gamemodes.length && !huds.length)
         return false
     emit({
         type: 'mod-disabled', mod: modId, blocks, items,
         overrides: [...overrides], hooks, commands, commandRuns, generators,
-        biomes, recipes, views,
+        biomes, recipes, views, smelts, fuels, gamemodes, huds,
     })
     return true
 }
@@ -539,6 +754,10 @@ export const api = {
     notify,
     registerCommand,
     registerView,
+    registerSmelt,
+    registerFuel,
+    registerGamemode,
+    registerHud,
     registerTexture,
     getRegistries,
     clearMod,
