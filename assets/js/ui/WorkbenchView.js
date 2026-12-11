@@ -10,14 +10,14 @@
  * consume 1 por celda no vacía al entregar y no copia el resultado.
  * Al cerrar se devuelve todo lo de la rejilla; si algo no cabe, el panel
  * permanece abierto con aviso (nada se pierde en silencio).
- * El botón X es provisional (lo unifica el agente C).
+ * La X es el CloseButton unico (ui/CloseButton.js).
  */
 import { canvas } from "../canvas.js"
 import { BLOCKS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
 import { process_recipe } from "../game/crafting.js"
 import { keys } from "../inputs.js"
-import Button from "./Button.js"
+import CloseButton from "./CloseButton.js"
 import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
 import setRect from "./setRect.js"
@@ -59,9 +59,7 @@ export class WorkbenchView extends RelativeLayout {
             textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#c9b48c" }),
         })
         this.status.resize_up = () => this.status.invalidatePaint?.()
-        this.closeButton = new Button({
-            text: "X", bgcolor: "#8b8b8b", border: { width: 1, color: "#dddddd" },
-            textProperties: { font_size: 16, color: "#ffffff" },
+        this.closeButton = new CloseButton({
             onclick: () => this.requestClose(),
         })
         this.arrow = new TextView({

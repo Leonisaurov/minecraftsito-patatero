@@ -5,14 +5,14 @@
  * `InventoryGrid` (3 filas + hotbar enlazadas a `inventory.revision`).
  * Clic en la bolsa mete el stack en el cofre; clic en una ranura del cofre
  * lo devuelve a la bolsa (clic derecho sostenido: 1 unidad). Patrón
- * FurnaceView; el botón X es provisional (lo unifica el agente C).
+ * FurnaceView; la X es el CloseButton unico (ui/CloseButton.js).
  */
 import { canvas } from "../canvas.js"
 import { BLOCKS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
 import { CHEST_SLOTS, CHEST_MAX_STACK } from "../game/chest.js"
 import { keys } from "../inputs.js"
-import Button from "./Button.js"
+import CloseButton from "./CloseButton.js"
 import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
 import setRect from "./setRect.js"
@@ -53,9 +53,7 @@ export class ChestView extends RelativeLayout {
             textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#c9b48c" }),
         })
         this.status.resize_up = () => this.status.invalidatePaint?.()
-        this.closeButton = new Button({
-            text: "X", bgcolor: "#8b8b8b", border: { width: 1, color: "#dddddd" },
-            textProperties: { font_size: 16, color: "#ffffff" },
+        this.closeButton = new CloseButton({
             onclick: () => this.hide(),
         })
 

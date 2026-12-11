@@ -26,10 +26,13 @@ export const SWING_MAX_DEG = -75
 const KINDS = new Set(['block', 'long', 'small'])
 
 // Bases congeladas: la llamada solo copia la base elegida (más el override).
+// Agarre verificado contra el sprite real (capturas mano-*): la mano visible
+// está en el borde derecho del torso mirando a la derecha (≈0.78, 0.62); el
+// contexto espejado al mirar a la izquierda lo lleva al otro lado solo.
 const BASES = Object.freeze({
     block: Object.freeze({
-        kind: 'block', gripX: 0.1875, gripY: 0.6875,
-        length: 0.34, width: 0.34, angleDeg: 0, liftX: 0, liftY: 0,
+        kind: 'block', gripX: 0.78, gripY: 0.62,
+        length: 0.34, width: 0.34, angleDeg: 0, liftX: 0.05, liftY: 0.02,
     }),
     long: Object.freeze({
         // Las texturas de herramientas ya vienen diagonales en el cuadrado
@@ -37,12 +40,12 @@ const BASES = Object.freeze({
         // cuadrado sin rotación base y el centro se desplaza hacia la cabeza
         // para que la empuñadura (esquina del mango) quede en la mano. El
         // barrido de swing rota alrededor de ese punto de agarre.
-        kind: 'long', gripX: 0.1875, gripY: 0.6875,
-        length: 0.52, width: 0.52, angleDeg: 0, liftX: 0.16, liftY: -0.16,
+        kind: 'long', gripX: 0.78, gripY: 0.62,
+        length: 0.52, width: 0.52, angleDeg: 0, liftX: 0.18, liftY: -0.18,
     }),
     small: Object.freeze({
-        kind: 'small', gripX: 0.1875, gripY: 0.6875,
-        length: 0.24, width: 0.24, angleDeg: 0, liftX: 0, liftY: 0,
+        kind: 'small', gripX: 0.78, gripY: 0.62,
+        length: 0.24, width: 0.24, angleDeg: 0, liftX: 0.08, liftY: 0.03,
     }),
 })
 
