@@ -142,7 +142,7 @@ async function main() {
       return { rSummon, rEffect, execSummon, execEffect, viaFacadeNull: viaFacade === null }
     })()`)
     check('[7] api.registerCommand summon/effect rechazado (reservado)', reserved.rSummon === false && reserved.rEffect === false, JSON.stringify(reserved).slice(0, 200))
-    check('[7] /summon y /effect siguen respondiendo el error honesto 2D', /no soportado en 2D/.test(reserved.execSummon) && /no soportado en 2D/.test(reserved.execEffect) && reserved.viaFacadeNull === true, JSON.stringify({ s: reserved.execSummon, e: reserved.execEffect }))
+    check('[7] /summon y /effect son reales: ids desconocidos dan error claro (sin pwned)', /Entidad desconocida: zombie/.test(reserved.execSummon) && /Efecto desconocido: speed/.test(reserved.execEffect) && reserved.viaFacadeNull === true, JSON.stringify({ s: reserved.execSummon, e: reserved.execEffect }))
 
     // (5) HUD mínimo: solo draw monta; sin draw no monta y avisa
     clearEvents()

@@ -52,9 +52,9 @@ async function main() {
     const help = await cmds('/help')
     const names = ['setblock', 'fill', 'say', 'kill', 'gamerule', 'time', 'execute']
     check('/help lista comandos nuevos', names.every(n => help.includes('/' + n)), help.slice(0, 200))
-    check('/summon no finge éxito (error honesto, fuera de /help)', !help.includes('/summon'), help.slice(0, 120))
+    check('/summon es comando real y aparece en /help', help.includes('/summon'), help.slice(0, 120))
     const summon = await cmds('/summon zombie')
-    check('/summon responde error no soportado en 2D', /no soportado en 2D/.test(summon), summon)
+    check('/summon con entidad desconocida responde error claro', /Entidad desconocida: zombie/.test(summon), summon)
 
     // --- /setblock + /fill --------------------------------------------------
     await cmds('/setblock tierra 40 20')
