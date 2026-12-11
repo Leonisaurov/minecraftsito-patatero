@@ -13,7 +13,8 @@
  * La X es el CloseButton unico (ui/CloseButton.js).
  */
 import { canvas } from "../canvas.js"
-import { BLOCKS } from "../graphics/game_assets.js"
+import { BLOCKS, dry } from "../graphics/game_assets.js"
+import ImageView from "./ImageView.js"
 import { idOf } from "../game/blocks.js"
 import { process_recipe } from "../game/crafting.js"
 import { keys } from "../inputs.js"
@@ -47,16 +48,20 @@ export class WorkbenchView extends RelativeLayout {
         this._result = { type: BLOCKS.air, amount: 0 }
 
         this.dim = new View({ bgcolor: "#00000066", on_click: () => this.requestClose() })
-        this.background = new View({
-            bgcolor: "#c6c6c6", border: { width: 2, color: "#555555" },
-        })
+        // Fondo pergamino (cons2 C): textura GUI generada con las ranuras ya
+        // horneadas en las coordenadas de resize(); solo visual, la geometría
+        // de handlers no cambia. dry() resuelve relativo al documento.
+        this.background = new ImageView({ src: dry("workbench-gui") })
+        this.background.clip_to_bounds = true
         this.title = new TextView({
             text: "Mesa de trabajo",
             textProperties: new TextView.TextViewProperties({ font_size: 18, color: "#3f3f3f" }),
         })
         this.status = new TextView({
             text: "",
-            textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#c9b48c" }),
+            // El aviso va DEBAJO del panel, sobre el terreno: crema claro
+            // (como el horno) se lee; el marrón oscuro no.
+            textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#e8d5a8" }),
         })
         this.status.resize_up = () => this.status.invalidatePaint?.()
         this.closeButton = new CloseButton({
@@ -64,7 +69,7 @@ export class WorkbenchView extends RelativeLayout {
         })
         this.arrow = new TextView({
             text: "→",
-            textProperties: new TextView.TextViewProperties({ font_size: 28, color: "#555555" }),
+            textProperties: new TextView.TextViewProperties({ font_size: 28, color: "#6b4a2c" }),
         })
 
         this.slots = []
@@ -80,11 +85,12 @@ export class WorkbenchView extends RelativeLayout {
             onSlotClick: (row, col) => this.insertFromBag(row, col),
         })
 
-        // Fondos de ranura: sin textura de GUI, una ranura vacía sería
-        // invisible sobre el panel (ItemSlot pone bgcolor null en aire).
+        // Fondos de ranura: ahora solo el borde (sin relleno) para que se vea
+        // la ranura pergamino horneada en la textura de fondo; el hueco vacío
+        // de ItemSlot (bgcolor null) ya no necesita un panel gris encima.
         this.backings = []
         for (let i = 0; i < 9 + 1 + 36; i++) {
-            const v = new View({ bgcolor: "#8f8f8f", border: { width: 1, color: "#5a5a5a" } })
+            const v = new View({ border: { width: 1, color: "#7a5f3d" } })
             this.backings.push(v)
         }
 
@@ -305,7 +311,7 @@ export class WorkbenchView extends RelativeLayout {
         const Y = (canvas.height - H) / 2
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.background, X, Y, W, H)
-        setRect(this.title, X + 8 * k, Y + 4 * k, 120 * k, 12 * k)
+        setRect(this.title, X + 10 * k, Y + 4 * k, 120 * k, 12 * k)
         setRect(this.closeButton, X + 154 * k, Y + 5 * k, 18 * k, 18 * k)
         setRect(this.arrow, X + 76 * k, Y + 34 * k, 22 * k, 20 * k)
         setRect(this.status, X + 4 * k, Y + H + 6, W - 8 * k, 16)

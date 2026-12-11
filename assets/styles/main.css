@@ -6,6 +6,23 @@
     scrollbar-width: none;
 }
 
+/* Insignia discreta de la versión pública de pruebas (index/game): fija en
+   una esquina, no intercepta punteros ni tapa el lienzo. */
+.test-badge {
+    position: fixed;
+    right: max(10px, env(safe-area-inset-right));
+    top: max(10px, env(safe-area-inset-top));
+    z-index: 5;
+    pointer-events: none;
+    padding: 3px 8px;
+    border: 1px solid rgba(255, 255, 255, .35);
+    border-radius: 3px;
+    background: rgba(0, 0, 0, .45);
+    color: rgba(255, 255, 255, .85);
+    font: 11px/1.4 ui-monospace, "Courier New", monospace;
+    letter-spacing: .02em;
+}
+
 .sr-only {
     position: absolute;
     width: 1px;
@@ -128,7 +145,7 @@ canvas {
     border: 3px solid;
     border-color: #d6cfae #4a3b22 #4a3b22 #d6cfae;
     border-radius: 50%;
-    background-image: url('/assets/images/action-btn.png');
+    background-image: url('../images/action-btn.png');
     background-size: cover;
     background-position: center;
     image-rendering: pixelated;
@@ -190,21 +207,21 @@ canvas {
 .mcp-btn[data-action="interact"] {
     grid-area: 1 / 1;
     background-color: #2d7d78 !important;
-    background-image: url('/assets/images/btn.png');
+    background-image: url('../images/btn.png');
     border-color: #b9cfc7 #17322e #17322e #b9cfc7 !important;
 }
 
 .mcp-btn[data-action="attack"] {
     grid-area: 1 / 2;
     background-color: #6b3b32 !important;
-    background-image: url('/assets/images/action-btn.png');
+    background-image: url('../images/action-btn.png');
     border-color: #d8ada1 #3a1d18 #3a1d18 #d8ada1 !important;
 }
 
 .mcp-btn[data-action="inventory"] {
     grid-area: 2 / 1;
     background-color: #3b3b3b !important;
-    background-image: url('/assets/images/inventoryBtn.png');
+    background-image: url('../images/inventoryBtn.png');
     border-color: #b4b4b4 #1c1c1c #1c1c1c #b4b4b4 !important;
 }
 

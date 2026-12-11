@@ -83,7 +83,8 @@ function buttonRow(buttons) {
 
 function startWorld(id) {
     worlds.play(id)
-    location.href = `/game.html?world=${encodeURIComponent(id)}`
+    // Relativo al documento: sirve igual desde la raíz que desde /<repo>/.
+    location.href = `game.html?world=${encodeURIComponent(id)}`
 }
 
 let renameTarget = null
@@ -233,16 +234,51 @@ function renameScreen() {
 
 function optionsScreen() {
     const view = panel('Opciones', 560)
-    view.addView(label('Controles táctiles', 490, 36, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
-    for (const [value, text] of [['auto', 'Auto'], ['on', 'Siempre'], ['off', 'Nunca']]) {
-        const current = settings.get().touch
-        const view_button = button(text, 340, 48, () => {
-            if (settings.set({ touch: value }))
-                render()
+    // Grupos en fila (no apilados): con los dos ajustes nuevos el panel
+    // desbordaba a 400 px de alto tal como estaba (captura de tour).
+    const optionRow = (keyName, choices, width) => {
+        const row = new LinearLayout({
+            size: new Cord(490, 44),
+            orientation: ORIENTATION.HORIZONTAL,
+            gap: 10,
+            align: [ALIGN.CENTER_HORIZONTAL],
         })
-        view_button.bind('bgcolor', () => Color.from(settings.get().touch == value ? MENU_THEME.buttonOn : BTN_BG))
-        view.addView(view_button)
+        for (const [value, text] of choices) {
+            const view_button = button(text, width, 44, () => {
+                if (settings.set({ [keyName]: value }))
+                    render()
+            })
+            view_button.bind('bgcolor', () => Color.from(settings.get()[keyName] == value ? MENU_THEME.buttonOn : BTN_BG))
+            row.addView(view_button)
+        }
+        return row
     }
+    view.addView(label('Controles táctiles', 490, 30, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(optionRow('touch', [['auto', 'Auto'], ['on', 'Siempre'], ['off', 'Nunca']], 150))
+    // Apuntado táctil: absoluto (la mira va al dedo) o relativo (el dedo
+    // arrastra la mira desde donde estaba, sin tapar el objetivo).
+    view.addView(label('Apuntado táctil', 490, 30, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(optionRow('touchAimMode', [['absolute', 'Absoluto'], ['relative', 'Relativo']], 170))
+    // Zona muerta del joystick (única, de la curva): −/+ en pasos de 0.05
+    // dentro de [0.05, 0.4]; el valor guardado lo sanea settings.get().
+    const deadzoneText = () => `Zona muerta del stick: ${settings.get().stickDeadzone.toFixed(2)}`
+    const dzLabel = label(deadzoneText(), 320, 44, 18, MENU_THEME.text, [ALIGN.CENTER_VERTICAL])
+    const dzStep = delta => () => {
+        const next = Math.min(0.4, Math.max(0.05,
+            Math.round((settings.get().stickDeadzone + delta) * 100) / 100))
+        if (settings.set({ stickDeadzone: next }))
+            dzLabel.set_text(deadzoneText())
+    }
+    const dzRow = new LinearLayout({
+        size: new Cord(490, 44),
+        orientation: ORIENTATION.HORIZONTAL,
+        gap: 10,
+        align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
+    })
+    dzRow.addView(dzLabel)
+    dzRow.addView(button('−', 70, 44, dzStep(-0.05)))
+    dzRow.addView(button('+', 70, 44, dzStep(0.05)))
+    view.addView(dzRow)
     view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }

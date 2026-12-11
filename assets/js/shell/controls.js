@@ -41,24 +41,75 @@ export const is_pressed = action =>
     held.has(action) || (ACTION_KEYS[action] ?? []).some(key => !!keys[key])
 
 /**
- * Zona muerta del joystick y lectura analógica de su eje X (−1..1). Las
- * teclas digitales de movimiento se mantienen para compatibilidad con
- * `game.js`, pero la magnitud analógica manda vía `axisX()` (el cableado que
- * escala la aceleración lo hace el orquestador en `game.js`).
+ * UNA curva para el joystick (segunda consolidación). Antes había doble
+ * zona muerta (corte geométrico 0.22·radius al calcular el vector + umbrales
+ * digitales ±0.38 sobre el raw); ahora hay una sola transformación:
+ *
+ *   m = magnitud cruda del pulgar en [0, 1] (distancia/radius, recortada)
+ *   shaped = clamp((m − dz) / (1 − dz), 0, 1)        (dz = stickDeadzone)
+ *   salida = shaped^1.6 con el signo del componente
+ *
+ * `dz` viene del ajuste persistido `stickDeadzone` (defecto 0.18, rango
+ * [0.05, 0.4], dueño `shell/worlds.js` vía la fachada `__settings`) y se lee
+ * AL EMPEZAR cada gesto (sin coste por frame). Por debajo de dz la salida es
+ * 0 EXACTO (sin deriva). Las teclas digitales left/right/up/down derivan de
+ * ESA MISMA salida con umbral ±0.55: no hay segundo umbral sobre el raw.
+ * `game.js` escala la aceleración horizontal con `axisX()` cuando el
+ * cluster está activo; el teclado sigue siendo digital.
  */
-export const STICK_DEADZONE = 0.22
+export const STICK_DEADZONE = 0.18
+export const STICK_DEADZONE_MIN = 0.05
+export const STICK_DEADZONE_MAX = 0.4
+export const STICK_CURVE_EXPONENT = 1.6
+export const STICK_DIGITAL_THRESHOLD = 0.55
+
+const clampDeadzone = value =>
+    typeof value === 'number' && Number.isFinite(value)
+        ? Math.min(STICK_DEADZONE_MAX, Math.max(STICK_DEADZONE_MIN, value))
+        : STICK_DEADZONE
+
+/** Magnitud moldeada en [0, 1] para una magnitud cruda `m` en [0, 1]. */
+export const shapeStickMagnitude = (m, dz = STICK_DEADZONE) => {
+    const a = Math.abs(Number(m) || 0)
+    const dead = clampDeadzone(dz)
+    if (a <= dead)
+        return 0
+    const shaped = Math.min(1, (a - dead) / (1 - dead))
+    return Math.pow(shaped, STICK_CURVE_EXPONENT)
+}
+
+/** Salida en [−1, 1] de un componente crudo (signo × magnitud moldeada). */
+export const shapeStickAxis = (raw, dz = STICK_DEADZONE) =>
+    Math.sign(Number(raw) || 0) * shapeStickMagnitude(raw, dz)
 
 let axisXValue = 0
 let axisYValue = 0
+// Zona muerta del gesto en curso (se fija en `pointerdown` del stick).
+let gestureDeadzone = STICK_DEADZONE
 
 export const axisX = () => axisXValue
 export const axisY = () => axisYValue
+export const currentStickDeadzone = () => gestureDeadzone
 
-const analogAxis = v => {
-    const a = Math.abs(v)
-    if (a <= STICK_DEADZONE)
-        return 0
-    return Math.sign(v) * Math.min(1, (a - STICK_DEADZONE) / (1 - STICK_DEADZONE))
+/**
+ * Lee `stickDeadzone` de la fachada de ajustes si existe (defensivo: en la
+ * partida la publica `game-shell.js` como `__settings`); si no, intenta el
+ * JSON crudo de `mcp.settings.v1`. Nunca lanza.
+ */
+export const readStickDeadzone = () => {
+    try {
+        const value = globalThis.__settings?.get?.()?.stickDeadzone
+        if (typeof value === 'number' && Number.isFinite(value))
+            return clampDeadzone(value)
+    } catch {}
+    try {
+        const raw = globalThis.localStorage?.getItem('mcp.settings.v1')
+        const parsed = raw ? JSON.parse(raw) : null
+        const value = parsed?.stickDeadzone ?? parsed?.value?.stickDeadzone
+        if (typeof value === 'number' && Number.isFinite(value))
+            return clampDeadzone(value)
+    } catch {}
+    return STICK_DEADZONE
 }
 
 /** Mantiene una acción pulsada mientras el dedo está sobre un control táctil. */
@@ -273,21 +324,25 @@ export function installTouchControls(options = {}) {
         const dx = ev.clientX - center.x
         const dy = ev.clientY - center.y
         const dist = Math.hypot(dx, dy)
-        const activeRadius = dist > 0.22 * radius ? Math.min(1, radius / (dist || 1)) : 0
-        const nx = activeRadius ? dx / radius * activeRadius : 0
-        const ny = activeRadius ? dy / radius * activeRadius : 0
-        axisXValue = analogAxis(nx)
-        axisYValue = analogAxis(ny)
-        setThumb(nx * radius, ny * radius)
+        // Vector crudo SIN corte previo: magnitud m en [0, 1] y componentes
+        // proporcionales (la única zona muerta es la de la curva, abajo).
+        const m = dist > 0 ? Math.min(1, dist / radius) : 0
+        const ux = dist > 0 ? dx / dist : 0
+        const uy = dist > 0 ? dy / dist : 0
+        const shaped = shapeStickMagnitude(m, gestureDeadzone)
+        axisXValue = shaped * ux
+        axisYValue = shaped * uy
+        setThumb(ux * m * radius, uy * m * radius)
 
+        // Digitales de la MISMA salida moldeada (umbral único ±0.55).
         const want = new Set()
-        if (nx > 0.38)
+        if (axisXValue > STICK_DIGITAL_THRESHOLD)
             want.add('right')
-        else if (nx < -0.38)
+        else if (axisXValue < -STICK_DIGITAL_THRESHOLD)
             want.add('left')
-        if (ny > 0.38)
+        if (axisYValue > STICK_DIGITAL_THRESHOLD)
             want.add('down')
-        else if (ny < -0.38)
+        else if (axisYValue < -STICK_DIGITAL_THRESHOLD)
             want.add('up')
         else
             upArmed = true          // rearmar el tap al volver al centro
@@ -329,6 +384,7 @@ export function installTouchControls(options = {}) {
         const thumbRadius = Math.min(thumbRect.width, thumbRect.height) / 2 || 23
         travel = Math.max(1, radius - thumbRadius)
         center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+        gestureDeadzone = readStickDeadzone() // ajuste al empezar el gesto
         pointerId = ev.pointerId
         try { base.setPointerCapture(ev.pointerId) } catch {}
         applyStick(ev)

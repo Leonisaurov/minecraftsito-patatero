@@ -127,6 +127,7 @@ export function clearKeys() {
         keys[key] = false
     clearButtons()
     aimPointerId = null
+    aimAnchor = null
 }
 
 /**
@@ -146,6 +147,34 @@ export function clearVirtualButtons() {
 // los `pointermove` de OTRO dedo se ignoran hasta que el dueño suelte
 // (pointerup/cancel/lostpointercapture), y la mira queda donde estaba.
 let aimPointerId = null
+
+/**
+ * Sensibilidad del apuntado RELATIVO (ajuste `touchAimMode: 'relative'`): el
+ * dedo dueño mueve la mira desde el anclaje inicial multiplicando su
+ * desplazamiento por esta constante, en coordenadas internas del canvas.
+ */
+export const AIM_RELATIVE_SENSITIVITY = 1.6
+
+// Anclaje del gesto relativo en curso: posición del puntero y de la mira al
+// bajar; null fuera de gesto o en modo absoluto.
+let aimAnchor = null
+
+/** Lee `touchAimMode` al empezar cada gesto (sin coste por frame). */
+const readAimMode = () => {
+    try {
+        const mode = globalThis.__settings?.get?.()?.touchAimMode
+        if (mode === 'relative' || mode === 'absolute')
+            return mode
+    } catch {}
+    try {
+        const raw = globalThis.localStorage?.getItem('mcp.settings.v1')
+        const parsed = raw ? JSON.parse(raw) : null
+        const mode = parsed?.touchAimMode ?? parsed?.value?.touchAimMode
+        if (mode === 'relative' || mode === 'absolute')
+            return mode
+    } catch {}
+    return 'absolute'
+}
 
 /** Un único listener por tipo de evento; `destroy()` los retira todos. */
 const listeners = []
@@ -217,24 +246,45 @@ if (canvas) {
     const aimFromPointer = ev => {
         if (ev.pointerType === 'mouse' || blocked(ev))
             return
+        const p = toCanvas(ev)
         if (aimPointerId === null) {
             aimPointerId = ev.pointerId
             // Sin captura, un pointerup fuera del canvas dejaba el dueño
             // pegado y la mira congelada hasta el blur.
             try { canvas.setPointerCapture(ev.pointerId) } catch {}
+            // El modo se lee AL EMPEZAR el gesto; en relativo se ancla la
+            // posición actual de la mira antes de mover nada.
+            aimAnchor = readAimMode() === 'relative'
+                ? { pointer: { x: p.x, y: p.y }, mouse: { x: mouse.x, y: mouse.y } }
+                : null
+            if (aimAnchor)
+                return // relativo: bajar el dedo NO salta la mira
         }
         else if (ev.pointerId !== aimPointerId)
             return
-        const { x, y, inside } = toCanvas(ev)
-        mouse.x = x
-        mouse.y = y
-        mouse.inside = inside
+        if (aimAnchor) {
+            // Relativo: mira = anclaMouse + (puntero − anclaPuntero) × 1.6,
+            // con clamp a los límites internos del canvas.
+            const clampX = v => canvas.width ? Math.min(canvas.width, Math.max(0, v)) : v
+            const clampY = v => canvas.height ? Math.min(canvas.height, Math.max(0, v)) : v
+            mouse.x = clampX(aimAnchor.mouse.x + (p.x - aimAnchor.pointer.x) * AIM_RELATIVE_SENSITIVITY)
+            mouse.y = clampY(aimAnchor.mouse.y + (p.y - aimAnchor.pointer.y) * AIM_RELATIVE_SENSITIVITY)
+            mouse.inside = mouse.x >= 0 && mouse.y >= 0 &&
+                (!canvas.width || mouse.x <= canvas.width) &&
+                (!canvas.height || mouse.y <= canvas.height)
+            return
+        }
+        mouse.x = p.x
+        mouse.y = p.y
+        mouse.inside = p.inside
     }
     const releaseAim = ev => {
         if (ev.pointerType === 'mouse')
             return
-        if (aimPointerId !== null && ev.pointerId === aimPointerId)
+        if (aimPointerId !== null && ev.pointerId === aimPointerId) {
             aimPointerId = null // la mira se queda en la última posición
+            aimAnchor = null
+        }
     }
     on(canvas, 'pointerdown', aimFromPointer)
     on(canvas, 'pointermove', aimFromPointer)

@@ -12,6 +12,20 @@ import {
 const SETTINGS_KEY = 'mcp.settings.v1'
 export const NAME_MAX = 24
 const TOUCH_MODES = ['auto', 'on', 'off']
+// Ajustes aditivos de la segunda consolidación (campos nuevos en el mismo
+// objeto v1; `touch` conserva su esquema auto/on/off intacto):
+//  - `touchAimMode`: 'absolute' (defecto, comportamiento clásico) o 'relative'.
+//  - `stickDeadzone`: zona muerta ÚNICA del joystick, en [0.05, 0.4], defecto 0.18.
+export const AIM_MODES = ['absolute', 'relative']
+export const STICK_DEADZONE_DEFAULT = 0.18
+export const STICK_DEADZONE_MIN = 0.05
+export const STICK_DEADZONE_MAX = 0.4
+
+const cleanDeadzone = value =>
+    typeof value === 'number' && Number.isFinite(value)
+        ? Math.min(STICK_DEADZONE_MAX, Math.max(STICK_DEADZONE_MIN, value))
+        : STICK_DEADZONE_DEFAULT
+const cleanAimMode = value => AIM_MODES.includes(value) ? value : 'absolute'
 
 // v0 = {touch} sin `v`; v1 añade el campo y valida el modo.
 registerSchema(SETTINGS_KEY, {
@@ -26,7 +40,11 @@ registerSchema(SETTINGS_KEY, {
 })
 
 const emptyState = () => ({ worlds: [], lastWorldId: null })
-const emptySettings = () => ({ touch: 'auto' })
+const emptySettings = () => ({
+    touch: 'auto',
+    touchAimMode: 'absolute',
+    stickDeadzone: STICK_DEADZONE_DEFAULT,
+})
 
 function read(key) {
     const result = readVersioned(key)
@@ -267,15 +285,24 @@ export const worlds = {
 export const settings = {
     get() {
         const raw = read(SETTINGS_KEY)
-        const touch = raw && typeof raw === 'object' && TOUCH_MODES.includes(raw.touch)
-            ? raw.touch : 'auto'
-        return { touch }
+        const src = raw && typeof raw === 'object' ? raw : {}
+        return {
+            touch: TOUCH_MODES.includes(src.touch) ? src.touch : 'auto',
+            touchAimMode: cleanAimMode(src.touchAimMode),
+            stickDeadzone: cleanDeadzone(src.stickDeadzone),
+        }
     },
 
     set(patch) {
         const current = this.get()
-        if (patch && typeof patch === 'object' && TOUCH_MODES.includes(patch.touch))
-            current.touch = patch.touch
+        if (patch && typeof patch === 'object') {
+            if (TOUCH_MODES.includes(patch.touch))
+                current.touch = patch.touch
+            if (AIM_MODES.includes(patch.touchAimMode))
+                current.touchAimMode = patch.touchAimMode
+            if (typeof patch.stickDeadzone === 'number' && Number.isFinite(patch.stickDeadzone))
+                current.stickDeadzone = cleanDeadzone(patch.stickDeadzone)
+        }
         return write(SETTINGS_KEY, current)
     },
 }

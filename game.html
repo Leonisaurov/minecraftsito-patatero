@@ -11,16 +11,17 @@
 
         <title>Minecraftsito Patatero</title>
 
-        <link rel="stylesheet" href="/assets/styles/main.css">
+        <link rel="stylesheet" href="assets/styles/main.css">
     </head>
     <body class="game">
         <canvas role="application" aria-label="Partida de Minecraftsito Patatero">Tu navegador no puede mostrar el juego: actualízalo o usa uno reciente con lienzo (canvas) compatible.</canvas>
+        <div class="test-badge" aria-hidden="true">Versión de pruebas — integrate-on-remote</div>
         <noscript><p>Minecraftsito Patatero necesita JavaScript para funcionar: actívalo en los ajustes del navegador y recarga la página.</p></noscript>
         <p class="sr-only">Controles: WASD para moverte, ratón para apuntar, botón izquierdo para atacar, derecho para interactuar, E para el inventario, Ctrl+E para el menú creativo y barra invertida para la consola. En pantalla táctil: mueve el joystick para caminar, arrastra con un dedo sobre el juego para apuntar y usa los botones MINAR, COLOCAR, SALTAR e inventario a la vez; apuntar con un dedo no ataca.</p>
-        <script type='module' src="/assets/js/inputs.js"></script>
+        <script type='module' src="assets/js/inputs.js"></script>
         <script type="module">
-            await import('/assets/js/mods/boot.js')
-            await import('/assets/js/game.js')
+            await import('./assets/js/mods/boot.js')
+            await import('./assets/js/game.js')
         </script>
     </body>
 </html>

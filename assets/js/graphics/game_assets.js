@@ -1,8 +1,12 @@
 import { loadImage } from "./image.js";
 
+// Prefijo RELATIVO al documento (`assets/images/...`, sin barra inicial):
+// así el juego carga igual en la raíz del dominio que servido desde un
+// subdirectorio (p. ej. GitHub Pages en /<repo>/game.html). No usar rutas
+// absolutas propias desde el documento.
 export const dry = path => ({
     name: path,
-    img: loadImage(`/assets/images/${path}.png`),
+    img: loadImage(`assets/images/${path}.png`),
 })
 
 /**
