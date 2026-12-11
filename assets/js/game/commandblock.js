@@ -243,7 +243,12 @@ export async function executeBlock(state, coordInput, servicesInput = {}, budget
     // Cadena: el siguiente bloque en +x sólo entra si hay getBlockId y el
     // vecino sigue siendo un bloque-comandos en modo 'chain'. Sin
     // getBlockId no hay cadena: nunca se inventa un vecino fantasma.
-    if (depth < MAX_CHAIN_DEPTH && typeof services.getBlockId === 'function') {
+    // Abort en vuelo: si services.isDisposed?.() es true (p. ej. el shell
+    // se dispuso durante el comando anterior), se corta sin seguir la
+    // cadena. Sin isDisposed, compatibilidad total (comportamiento previo).
+    let chainAborted = false
+    try { chainAborted = typeof services.isDisposed === 'function' && services.isDisposed() === true } catch {}
+    if (!chainAborted && depth < MAX_CHAIN_DEPTH && typeof services.getBlockId === 'function') {
         const nx = coord.x + 1
         const id = blockIdAt(services, nx, coord.y)
         if (id === COMMAND_BLOCK_ID) {

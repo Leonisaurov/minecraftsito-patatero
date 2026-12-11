@@ -82,6 +82,10 @@ export function installCommandBlock(options = {}) {
         runCommand,
         getBlockId: (x, y) => blockIdAt(x, y),
         getStateAt: (x, y) => blocks.get(x, y),
+        // Abort en vuelo: executeBlock deja de seguir cadenas tras dispose.
+        // `disposed` se declara más abajo; la flecha solo se invoca cuando
+        // ya hay ejecuciones en curso, nunca durante la instalación.
+        isDisposed: () => disposed,
     }
 
     // --- Persistencia -----------------------------------------------------
@@ -264,6 +268,9 @@ export function installCommandBlock(options = {}) {
             return { ok: false, executed: 0 }
         syncFromInput()
         const result = await executeBlock(current, currentCoord, services, budgetForTick())
+        // Dispose durante el await: ni refrescar la vista ni reprogramar saves.
+        if (disposed)
+            return result
         refreshResult()
         modeButton.set_text(`Modo: ${current.mode}`)
         scheduleSave()
