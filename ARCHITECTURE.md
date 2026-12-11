@@ -1,8 +1,10 @@
 # ARCHITECTURE — Minecraftsito Patatero
 
-Estado: base `75c24c7` (checkpoint `a1e3eb5` sobre `integrate-on-remote`).
-Este documento describe el sistema tal como está verificado en código; lo que
-la consolidación añade se marca como tal en `COORDINATION.md` y `CHANGELOG.md`.
+Estado: rama `integrate-on-remote`, con checkpoint recuperable
+`checkpoint-local-20261211` (`a1e3eb5`) previo a la consolidación
+2026-12-11. Este documento describe el sistema tal como está verificado
+en código; el detalle de la consolidación está en `COORDINATION.md` y
+`CHANGELOG.md`.
 
 ## Capas y dueños
 

@@ -92,8 +92,8 @@ juego: son aserciones escritas contra estados intermedios.
   (integration, worldgen, ui-port, etc.) siguen registrados en
   `README.md` §Verificación; no se re-ejecutaron como parte de esta tabla.
 - `perf.mjs` no aprueba ni suspende: produce un JSON comparable (ver
-  `PERFORMANCE.md`). La fila «después» de esa tabla está pendiente de la
-  medición final del orquestador.
+  `PERFORMANCE.md`). La fila «después» ya está medida (p50 idéntico
+  16.7 ms antes/después; ver allí el detalle y su sesgo headless).
 - Ningún arnés forma parte del deploy: el repo no tiene herramienta de
   publicación (surge.sh sigue sirviendo la versión legacy, sin cambios en
   esta consolidación).

@@ -70,14 +70,28 @@ Chromium headless 1280×720.
 |---|---|---:|---:|---:|---:|---:|
 | antes | debug-idle | 36.343 | **16.7** | 83.3 | 27.5 | 3104 |
 | antes | debug-moving-right | 35.247 | **16.7** | 83.3 | 28.4 | 3104 |
-| después | debug-idle | — | pendiente de medición final | — | — | — |
-| después | debug-moving-right | — | pendiente de medición final | — | — | — |
+| después | debug-idle | 45.453 | **16.7** | 83.4 | 22.0 | 5115 |
+| después | debug-moving-right | 35.292 | **16.7** | 83.4 | 28.3 | 5115 |
 
 \* El fps se deriva de la media sesgada por el throttling headless; se
 incluye solo por fidelidad al JSON del arnés. El dato comparable es el p50.
 
-La fila «después» queda **pendiente de medición final**: debe rellenarla
-el orquestador ejecutando el mismo `perf.mjs` sobre el árbol integrado,
-sin tocar el método, y pegar media/p50/p95/load del JSON resultante. Hasta
-entonces no se afirma mejora numérica alguna: las optimizaciones de arriba
-están verificadas en código, no cronometradas como delta.
+La fila «después» se midió con el mismo `perf.mjs` sobre el árbol
+integrado final (`perf-despues.json`), sin agentes en paralelo:
+
+- **p50 idéntico (16.7 ms)** en idle y en movimiento: el intervalo típico
+  entre frames no cambió tras la consolidación (sigue en el tope de
+  60 fps del rAF headless). Sin regresión medible en el frame típico.
+- La media idle sube (36.3 → 45.5 ms) por un único frame de 183 ms
+  (p99): varianza del throttling headless, no una tendencia (en
+  movimiento la media es prácticamente la misma: 35.25 → 35.29 ms).
+- `load_ms` sube (3104 → 5115 ms, una muestra por tanda): la
+  consolidación añade módulos (minería, mesa, cofre, bloque de comandos,
+  held, CloseButton) y texturas nuevas que cargar en el primer arranque.
+  Es una sola muestra con varianza alta de headless; no se afirma más
+  precisión que «arranca en ~3-5 s en este entorno».
+
+Las optimizaciones de arriba están verificadas en código; el delta
+cronometrado honesto es: **frame típico sin cambio, coste de arranque
+mayor por contenido nuevo**. En dispositivo Android real no se midió
+nada en esta sesión (solo emulación), y no se extrapolan estos números.
