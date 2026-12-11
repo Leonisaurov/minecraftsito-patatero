@@ -207,7 +207,8 @@ async function main() {
         check('sin excepciones JS durante la sonda', ev.exception.length === 0, JSON.stringify(ev.exception.slice(0, 3)))
     } finally {
         await close()
-        rmSync(profile, { recursive: true, force: true })
+        await sleep(300)
+        try { rmSync(profile, { recursive: true, force: true }) } catch {}
     }
     console.log(`RESULTADO entities-probe: PASS=${pass} FAIL=${fail}`)
     if (fail)
