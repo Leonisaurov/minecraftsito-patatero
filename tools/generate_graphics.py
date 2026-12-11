@@ -824,6 +824,170 @@ def water_block():
     return g
 
 
+def chest():
+    """Cofre: caja de madera con tapa abombada, herrajes y cierre dorado."""
+    g = Grid(24, 24)
+    rng = random.Random(71)
+    g.rect(0, 0, 24, 24, C("#2e1f12"))
+    # Cuerpo y tapa con tablones horizontales.
+    for y in range(2, 22):
+        lid = y < 10
+        base = WOOD[2] if lid else WOOD[1]
+        for x in range(2, 22):
+            tone = rng.choice([base, WOOD[3] if (x + y) % 5 else base])
+            if y < 4:
+                tone = WOOD[3] if x % 4 else WOOD[2]
+            g.set(x, y, C(tone))
+    g.rect(2, 2, 20, 2, C(WOOD[4]))
+    g.rect(2, 9, 20, 1, C(WOOD[0]))
+    g.rect(2, 20, 20, 2, C(WOOD[0]))
+    # Herrajes laterales oscuros.
+    for x in (2, 3, 20, 21):
+        g.rect(x, 2, 2, 20, C("#3a2c1c"))
+    g.rect(4, 2, 1, 20, C("#57432c"))
+    g.rect(19, 2, 1, 20, C("#57432c"))
+    # Cierre central dorado con cerradura.
+    g.rect(10, 8, 4, 6, C("#8a6420"))
+    g.rect(11, 9, 2, 4, C(GOLD[2]))
+    g.set(11, 11, C("#3a2c1c"))
+    g.set(12, 11, C("#3a2c1c"))
+    g.set(11, 12, C(GOLD[4]))
+    return g
+
+
+def command_block_new():
+    """Bloque de comandos: panel oscuro con glifos >_ y acentos teal/oro.
+
+    Distinto del `command_block()` (bedrock) que sigue siendo la base."""
+    g = Grid(24, 24)
+    rng = random.Random(83)
+    g.rect(0, 0, 24, 24, C("#14181c"))
+    g.rect(2, 2, 20, 20, C("#232b31"))
+    g.noise(3, 3, 18, 18, [C("#232b31"), C("#2b353d"), C("#1d242a")], rng)
+    g.frame(2, 2, 20, 20, C("#3d4a52"))
+    g.frame(3, 3, 18, 18, C("#10151a"))
+    for x, y in [(2, 2), (20, 2), (2, 20), (20, 20)]:
+        g.rect(x, y, 2, 2, C("#2d7d78"))
+    teal = C("#63e6d5")
+    gold = C(GOLD[3])
+    # Glifo ">": dos diagonales cortas.
+    g.line(6, 9, 10, 12, teal)
+    g.line(10, 12, 6, 15, teal)
+    # Glifo "_": guión bajo.
+    g.rect(12, 15, 6, 1, gold)
+    g.rect(12, 16, 6, 1, C(GOLD[1]))
+    # Cursor parpadeante (bloque) y puntos de acento.
+    g.rect(18, 12, 2, 3, teal)
+    g.set(7, 6, gold)
+    g.set(16, 6, gold)
+    g.set(7, 18, C("#2d7d78"))
+    g.set(18, 18, C("#2d7d78"))
+    return g
+
+
+def _handle(g, tone_hi, tone_lo):
+    """Mango diagonal de abajo-izquierda (empuñadura) a arriba-derecha."""
+    for i in range(15):
+        x, y = 3 + i, 24 - i
+        g.rect(x, y, 3, 3, C(tone_hi))
+        g.rect(x, y + 2, 3, 1, C(tone_lo))
+        g.rect(x, y, 3, 1, C(tone_lo))
+
+
+def pickaxe(head_tones):
+    g = Grid(28, 28)
+    _handle(g, BARK[2], BARK[0])
+    # Cabezal curvado: arco fino de dos puntas sobre el extremo del mango.
+    head = [C(c) for c in head_tones]
+    g.poly([(12, 6), (17, 2), (23, 2), (27, 5), (24, 6), (19, 4), (14, 7)], head[1])
+    g.poly([(14, 7), (19, 4), (24, 6), (25, 7), (19, 6), (15, 8)], head[2])
+    g.line(19, 4, 24, 6, head[3] if len(head) > 3 else head[2])
+    g.set(15, 7, head[-1])
+    return g
+
+
+def shovel():
+    g = Grid(28, 28)
+    _handle(g, BARK[2], BARK[0])
+    # Pala: hoja larga y puntiaguda en el extremo superior.
+    g.poly([(16, 3), (20, 2), (23, 6), (21, 13), (18, 12), (15, 6)], C("#9aa19d"))
+    g.poly([(17, 4), (20, 3), (22, 6), (20, 11), (18, 10), (16, 6)], C("#c6ccc6"))
+    g.line(18, 5, 20, 11, C(STONE[0]))
+    g.set(19, 6, C("#eef2ea"))
+    return g
+
+
+def axe():
+    g = Grid(28, 28)
+    _handle(g, BARK[2], BARK[0])
+    # Hacha: cuña de acero en el extremo, con filo claro a la derecha.
+    g.poly([(16, 3), (24, 2), (25, 9), (17, 10), (15, 6)], C("#8a9290"))
+    g.poly([(20, 3), (24, 2), (25, 9), (21, 9), (20, 6)], C("#c6ccc6"))
+    g.line(23, 3, 24, 8, C("#eef2ea"))
+    g.rect(16, 6, 4, 2, C(BARK[1]))
+    return g
+
+
+def coal():
+    """Carbón: trozos negros brillantes sobre fondo transparente."""
+    g = Grid(24, 24)
+    rng = random.Random(97)
+    for cx, cy, r in [(8, 14, 5), (15, 10, 4), (16, 17, 4), (10, 8, 3)]:
+        g.ellipse(cx, cy, r, r * 0.8, C("#17181c"))
+        g.ellipse(cx, cy, r - 0.8, r * 0.8 - 0.6, C("#26282e"))
+        for _ in range(3):
+            g.set(cx + rng.randrange(-r + 2, r - 1), cy + rng.randrange(-2, 3), C("#3c3f46"))
+        g.set(cx - 1, cy - 1, C("#d8dde2"))
+        g.set(cx, cy - 2, C("#8f979e"))
+    return g
+
+
+def sword():
+    """Espada: hoja diagonal con guarda dorada y empuñadura marrón."""
+    g = Grid(28, 28)
+    # Empuñadura (abajo-izquierda).
+    for i in range(6):
+        x, y = 3 + i, 24 - i
+        g.rect(x, y, 3, 3, C(BARK[1]))
+        g.rect(x, y + 2, 3, 1, C(BARK[0]))
+    # Guarda dorada perpendicular a la hoja.
+    g.line(9, 15, 14, 20, C(GOLD[1]))
+    g.line(10, 15, 15, 20, C(GOLD[3]))
+    g.set(9, 15, C(GOLD[4]))
+    # Hoja: dos filos que convergen en la punta (arriba-derecha).
+    g.poly([(13, 13), (24, 3), (26, 4), (16, 15)], C("#c6ccc6"))
+    g.poly([(14, 13), (23, 5), (24, 4), (17, 15)], C("#eef2ea"))
+    g.line(14, 14, 24, 4, C("#8a9290"))
+    return g
+
+
+def crosshair():
+    """Mira 25×25 (el tamaño al que camera.js la dibuja): 4 brazos y punto.
+
+    Sustituye al PNG huérfano sin generador (748×786) por uno reproducible
+    píxel a píxel al tamaño de dibujo."""
+    g = Grid(25, 25)
+    white = C("#f5f5f5")
+    dark = C("#1c1c1c")
+    cx = cy = 12
+    # Sombra oscura desplazada 1px para que se lea sobre cielo y hierba.
+    for dx, dy in [(1, 0), (0, 1)]:
+        for y in range(0, 8):
+            g.set(cx + dx, y + dy, dark)
+            g.set(cx + dx, 24 - y + dy, dark)
+        for x in range(0, 8):
+            g.set(x + dx, cy + dy, dark)
+            g.set(24 - x + dx, cy + dy, dark)
+    for y in range(0, 8):
+        g.set(cx, y, white)
+        g.set(cx, 24 - y, white)
+    for x in range(0, 8):
+        g.set(x, cy, white)
+        g.set(24 - x, cy, white)
+    g.set(cx, cy, white)
+    return g
+
+
 def main():
     os.makedirs(IMAGES, exist_ok=True)
     print("Generando arte original en", IMAGES)
@@ -858,6 +1022,17 @@ def main():
     save("action-btn", action_button(), 54)
     save("gui-btn", gui_button(), 112, 31)
     save("inventoryBtn", inventory_button(), 40, 27)
+    # Texturas nuevas (consolidación C): cofre, bloque de comandos,
+    # herramientas, carbón, espada y mira reproducible.
+    save("cofre", chest(), 512)
+    save("bloque-comandos", command_block_new(), 512)
+    save("pico", pickaxe(["#6b7276", "#8a9290", "#c6ccc6", "#eef2ea"]), 512)
+    save("pico-piedra", pickaxe(STONE), 512)
+    save("pala", shovel(), 512)
+    save("hacha", axe(), 512)
+    save("carbon", coal(), 512)
+    save("espada", sword(), 512)
+    save("crosshair", crosshair(), 25, 25)
 
     # ICO con un único icono PNG de 256x256
     icon = favicon_grid().scale(16, 16)
