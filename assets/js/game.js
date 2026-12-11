@@ -11,6 +11,7 @@ import { Map } from './game/map.js'
 import { Player, PLAYER_JUMP, ACCEL } from './game/player.js'
 import { World } from './game/world.js'
 import { Survival } from './game/survival.js'
+import { createMiningState, resetMining, updateMining, drawCrack } from './game/mining.js'
 import { Cord } from './ui/measures/cord.js'
 import { VISIBILITY } from './ui/View.js'
 import { installShell, resolveWorld } from './shell/game-shell.js'
@@ -91,9 +92,24 @@ const draw = () => {
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
     camera.draw(map)
+    drawCrack(miningState, camera)
 }
 
 const a = Cord.empty()
+
+// Minería temporizada de supervivencia (game/mining.js): en creativo la
+// rotura sigue siendo instantánea vía tryAttack.
+const miningState = createMiningState()
+// Una pulsación mantenida mientras se abre un menú NO se reanuda al cerrar:
+// tras el flanco a bloqueado se exige soltar todo (ratón, F, movimiento y
+// salto) antes de rearmar cualquier acción sobre el mundo.
+let wasBlocked = false
+let suppressHeld = false
+const anyActionHeld = () =>
+    !!keys.mouseLeft || !!keys.mouseRight ||
+    is_pressed(ATTACK_KEY) ||
+    is_pressed(ACTIONS.LEFT) || is_pressed(ACTIONS.RIGHT) ||
+    is_pressed(ACTIONS.INTERACT)
 
 /**
  * Unica regla de "hay un menu encima". Cualquier vista del overlay marcada con
@@ -120,13 +136,20 @@ const update = dt => {
     // Se SUMA (applyForce), no se asigna, para no pisar lo que escribió un
     // hook `player:beforeUpdate` en `acceleration`.
     const blocked = isUiBlocking()
+    if (blocked && !wasBlocked) {
+        resetMining(miningState)
+        suppressHeld = true
+    }
+    if (suppressHeld && !anyActionHeld())
+        suppressHeld = false
+    wasBlocked = blocked
     // Un menú modal (inventario, horno, creativo, consola) oculta la hotbar
     // del mundo: cada GUI dibuja su propia fila sincronizada dentro del panel.
     if (player.inventory.hotbar)
         player.inventory.hotbar.visibility =
             blocked ? VISIBILITY.INVISIBLE : VISIBILITY.VISIBLE
-    const left = is_pressed(ACTIONS.LEFT)
-    const right = is_pressed(ACTIONS.RIGHT)
+    const left = !suppressHeld && is_pressed(ACTIONS.LEFT)
+    const right = !suppressHeld && is_pressed(ACTIONS.RIGHT)
     a.x = blocked ? 0 : ((right ? 1 : 0) - (left ? 1 : 0)) * ACCEL
     a.y = 0
     player.applyForce(a)
@@ -138,9 +161,25 @@ const update = dt => {
         // La hotbar consume el clic: el ataque por botón no debe filtrarse al
         // mundo mientras se selecciona un slot con el ratón.
         const overUi = !!camera.uiAt?.(new Cord(mouse.x, mouse.y))
-        if ((!overUi && keys.mouseLeft) || is_pressed(ATTACK_KEY))
-            tryAttack(player, camera.selected_tile)
-        if (!overUi && keys.mouseRight && !survival.tryEat(player))
+        const attackHeld = !suppressHeld &&
+            ((!overUi && keys.mouseLeft) || is_pressed(ATTACK_KEY))
+        const modeDef = survival.modeDef?.() ?? null
+        if (modeDef?.instantBreak) {
+            if (attackHeld)
+                tryAttack(player, camera.selected_tile)
+        } else if (attackHeld || miningState.key) {
+            // Supervivencia: mantener el ataque acumula progreso; al completar
+            // se rompe con {mined:true} (respeta drops y bolsa llena).
+            const completed = updateMining(miningState, {
+                map, player, tile: camera.selected_tile,
+                attackHeld, blocked, instantBreak: false, mode: modeDef,
+                reachOk: true,
+                heldId: player.hand?.type?.name ?? player.hand?.type?.id ?? null,
+            }, dt)
+            if (completed)
+                player.do(Player.Action.ATTACK, camera.selected_tile, { mined: true })
+        }
+        if (!suppressHeld && !overUi && keys.mouseRight && !survival.tryEat(player))
             tryInteract(player, camera.selected_tile)
     }
     world.update(dt)
@@ -163,7 +202,7 @@ keyUp(ACTIONS.INVENTORY, () => {
 // Salto como IMPULSO en el flanco de la tecla, no como aceleración de un frame:
 // antes a 30 fps o tras un stall el salto llegaba a 15 u/s y subía ~4 teselas.
 keyDown(ACTIONS.INTERACT, () => {
-    if (!player.can_jump || isUiBlocking())
+    if (!player.can_jump || suppressHeld || isUiBlocking())
         return
     player.velocity.y = PLAYER_JUMP
     player.can_jump = false

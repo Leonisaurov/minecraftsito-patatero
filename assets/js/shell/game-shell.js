@@ -9,6 +9,8 @@ import { installConsole } from './console.js'
 import { installTouchControls, clear_pressed } from './controls.js'
 import { installCreative } from './creative.js'
 import { installFurnace } from './furnace.js'
+import { installWorkbench } from './workbench.js'
+import { installChest } from './chest.js'
 import { installCommandBlock } from './command-block.js'
 import { ViewRoot } from '../ui/ViewRoot.js'
 import { api as modApi, getRegistries, onChange } from '../mods/api.js'
@@ -241,6 +243,8 @@ export async function installShell(options = {}) {
     const disposeTouch = installTouchControls({ mode: touchMode })
     const creative = installCreative(world, { overlay, player })
     const furnace = installFurnace(world, { overlay, player, map, camera, worldId })
+    const workbench = installWorkbench(world, { overlay, player, map, camera, worldId })
+    const chest = installChest(world, { overlay, player, map, camera, worldId })
     const commandBlock = installCommandBlock({ map, player, camera, worldId, overlay, commands, world })
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
@@ -308,6 +312,8 @@ export async function installShell(options = {}) {
         console: consoleFacade,
         creative,
         furnace,
+        workbench,
+        chest,
         commandBlock,
         time: timeFacade,
         getWorldTime,
@@ -325,6 +331,8 @@ export async function installShell(options = {}) {
             disposeTouch()
             creative.dispose()
             furnace.dispose()
+            workbench.dispose()
+            chest.dispose()
             commandBlock.dispose()
             unlinkModHuds()
             for (const rec of mountedHuds.values()) {

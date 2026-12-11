@@ -206,6 +206,10 @@ export class Camera extends Entity {
         if (Math.abs(py - this.position.y) < this.snap_distance)
             this.position.y = py
 
+        // Con una UI modal encima la mira queda congelada: mover el cursor
+        // sobre el menú no re-apunta el tile ni gira al jugador.
+        if (globalThis.__game?.isUiBlocking?.())
+            return
         const tile = this.tileAt(mouse.x, mouse.y)
         this.selected_tile.x = tile.x
         this.selected_tile.y = tile.y
