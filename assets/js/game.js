@@ -58,8 +58,36 @@ const notifyHooks = name => {
     // api.notify ya captura y deduplica los fallos de cada hook.
 }
 
+// Cielo según la hora del mundo fijada con /time (shell.time, commands.js):
+// 0-10000 día, 12000 atardecer, 13000-23000 noche. Sin valor, el turquesa
+// histórico. El tiempo no avanza solo: /time fija la escena.
+const SKY_STOPS = [
+    [0, [175, 238, 238]],
+    [10000, [175, 238, 238]],
+    [12000, [242, 177, 131]],
+    [13000, [20, 28, 51]],
+    [23000, [20, 28, 51]],
+    [24000, [175, 238, 238]],
+]
+const skyColor = () => {
+    const t = globalThis.__game?.shell?.time?.value
+    if (typeof t !== 'number' || !Number.isFinite(t))
+        return 'paleturquoise'
+    const v = Math.min(24000, Math.max(0, t))
+    for (let i = 1; i < SKY_STOPS.length; i++) {
+        const [t1, c1] = SKY_STOPS[i]
+        if (v <= t1) {
+            const [t0, c0] = SKY_STOPS[i - 1]
+            const f = t1 === t0 ? 0 : (v - t0) / (t1 - t0)
+            const [r, g, b] = c0.map((c, j) => Math.round(c + (c1[j] - c) * f))
+            return `rgb(${r},${g},${b})`
+        }
+    }
+    return 'paleturquoise'
+}
+
 const draw = () => {
-    ctx.fillStyle = 'paleturquoise'
+    ctx.fillStyle = skyColor()
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
     camera.draw(map)

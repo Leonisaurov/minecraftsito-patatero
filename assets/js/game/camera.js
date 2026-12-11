@@ -19,6 +19,7 @@ const ATTACK_COOLDOWN_MS = 220
 const INTERACT_COOLDOWN_MS = 220
 let lastAttackAt = -Infinity
 let lastInteractAt = -Infinity
+const drawFailedViews = new WeakSet()
 
 /**
  * Único punto de ataque: comparten cooldown el clic izquierdo (camera.click) y
@@ -145,7 +146,16 @@ export class Camera extends Entity {
 
         this.position_ui.set_text(this.player.position.toString(2))
         for (const layout of this.ui) {
-            layout.draw()
+            // Una vista que lanza al dibujar (p. ej. un HUD de mod) no debe
+            // romper el frame entero: se avisa una sola vez por vista.
+            try {
+                layout.draw()
+            } catch (err) {
+                if (!drawFailedViews.has(layout)) {
+                    drawFailedViews.add(layout)
+                    console.warn('[camera] vista que falla al dibujar:', err)
+                }
+            }
         }
     }
 
