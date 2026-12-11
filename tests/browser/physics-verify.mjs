@@ -7,7 +7,7 @@ import {
 } from '../lib/cdp.mjs'
 
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8766/').replace(/\/*$/, '/')
-const URL = BASE + 'game.html'
+const GAME_URL = BASE + 'game.html'
 const OUT = new URL('../results/', import.meta.url).pathname
 const SHOT = OUT + '/game.png'
 const EPS = 1e-6
@@ -69,7 +69,7 @@ function overlaps(px, py, sx, sy, tx, ty) {
 }
 
 async function testDtClamp() {
-  await navigate(URL)
+  await navigate(GAME_URL)
   await ready()
   await startSampler()
   const stalled = await evaluate(`(() => {
@@ -92,7 +92,7 @@ async function testDtClamp() {
 }
 
 async function testCamera() {
-  await navigate(URL)
+  await navigate(GAME_URL)
   await ready()
   // Paso despejado a la altura del jugador para medir solo el seguimiento.
   await evaluate(`(() => {
@@ -138,7 +138,7 @@ async function testCamera() {
 }
 
 async function testWall() {
-  await navigate(URL)
+  await navigate(GAME_URL)
   await ready()
   const wall = await evaluate(`(() => {
     const s = __game.snapshot()
@@ -186,7 +186,7 @@ async function testWall() {
 }
 
 async function testCeiling() {
-  await navigate(URL)
+  await navigate(GAME_URL)
   await ready()
   const ceiling = await evaluate(`(() => {
     const s = __game.snapshot()
@@ -229,7 +229,7 @@ async function main() {
     await testCamera()
     await testWall()
     await testCeiling()
-    await navigate(URL)
+    await navigate(GAME_URL)
     await ready()
     await sleep(250)
     await shot(SHOT)
