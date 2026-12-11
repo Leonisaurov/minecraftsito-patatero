@@ -11,6 +11,7 @@ import { canvas } from "../canvas.js"
 import ImageView from "../ui/ImageView.js"
 import TextView from "../ui/TextView.js"
 import Button from "../ui/Button.js"
+import CloseButton from "../ui/CloseButton.js"
 import ItemSlot from "../ui/ItemSlot.js"
 import setRectShared from "../ui/setRect.js"
 import { CONTAINER_REFERENCE } from "../ui/measures/AspectRation.js"
@@ -99,9 +100,8 @@ export function installCreative(world, ctx = {}) {
         textProperties: { font_size: 13, color: '#f3e6ff' },
         onclick: () => { page++; refresh() },
     })
-    const close = new Button({
-        text: 'X', bgcolor: '#3a1f18', border: { width: 1, color: '#ffb347' },
-        textProperties: { font_size: 13, color: '#ffd777' },
+    const close = new CloseButton({
+        bgcolor: '#3a1f18', border: { width: 1, color: '#ffb347' },
         onclick: () => setOpen(false),
     })
     const nameView = new TextView({
@@ -269,7 +269,17 @@ export function installCreative(world, ctx = {}) {
         const Y = (canvas.height - H) / 2
         setRect(dim, 0, 0, canvas.width, canvas.height)
         setRect(background, X, Y, W, H)
-        setRect(close, X + 330 * k, Y + 2 * k, 26 * k, 12 * k)
+        // X cuadrada con mínimo táctil de 30 (antes 26k×12k, chata).
+        const closeSize = Math.max(30, 26 * k)
+        setRect(close, X + W - closeSize - 4 * k, Y + 2 * k, closeSize, closeSize)
+        // Fuentes escaladas con k solo hacia abajo (antes fijas: con k<1 se
+        // salían del botón; con k>1 el tamaño de siempre ya llena el hueco).
+        for (const tab of tabs)
+            tab.textProperties.font_size = Math.max(8, Math.min(11, 11 * k))
+        pageLabel.textProperties.font_size = Math.max(8, Math.min(11, 11 * k))
+        prevPage.textProperties.font_size = Math.max(8, Math.min(13, 13 * k))
+        nextPage.textProperties.font_size = Math.max(8, Math.min(13, 13 * k))
+        nameView.textProperties.font_size = Math.max(8, Math.min(11, 11 * k))
         tabs.forEach((tab, i) => setRect(tab, X + 18 * k + i * 74 * k,
             Y + 18 * k, 70 * k, 14 * k))
         setRect(pageLabel, X + 252 * k, Y + 18 * k, 62 * k, 14 * k)

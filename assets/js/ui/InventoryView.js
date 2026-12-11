@@ -9,6 +9,7 @@ import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { Cord } from "./measures/cord.js"
 import { RelativeLayout } from "./RelativeLayout.js"
 import TextView from "./TextView.js"
+import CloseButton from "./CloseButton.js"
 import { View, VISIBILITY } from "./View.js"
 
 /**
@@ -30,9 +31,11 @@ export class InventoryView extends RelativeLayout {
         /** @type {Array<{row:number,col:number,slot:RelativeLayout,icon:ImageView,amount:TextView}>} */
         this.slots = []
 
-        // Primer hijo: oscurece el fondo y consume los clics fuera del diálogo.
-        this.dim = new View({ bgcolor: '#00000077' })
+        // Primer hijo: oscurece el fondo; clic fuera del panel cierra (vía
+        // `close()`, la misma que la tecla E: el setter del jugador).
+        this.dim = new View({ bgcolor: '#00000077', on_click: () => this.close() })
         this.background = new ImageView({ src: UI_GRAPHICS.inventory })
+        this.closeButton = new CloseButton({ onclick: () => this.close() })
         this.portrait = new ImageView({ src: UI_GRAPHICS.steve, flipX: false })
         this.portrait.bind('flipX', () => this.skin_rotation)
         this.background.clip_to_bounds = true
@@ -42,6 +45,17 @@ export class InventoryView extends RelativeLayout {
         this.addView(this.background)
         this.addView(this.portrait)
         this.buildSlots()
+        // Al final: se dibuja por encima de los slots.
+        this.addView(this.closeButton)
+    }
+
+    /** Cierre único (X, clic fuera): pasa por el setter del jugador. */
+    close() {
+        if (this.player)
+            this.player.is_inventory_open = false
+        else
+            this.visibility = VISIBILITY.INVISIBLE
+        return true
     }
 
     /** Geometría del diálogo; la cámara real manda si ya está disponible. */
@@ -148,6 +162,10 @@ export class InventoryView extends RelativeLayout {
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.background, m.X, m.Y, m.W, m.H)
         setRect(this.portrait, m.portrait.x, m.portrait.y, m.portrait.size, m.portrait.size)
+        // X arriba a la derecha del panel, tamaño táctil garantizado.
+        const closeSize = Math.max(30, 36 * m.sx)
+        setRect(this.closeButton, m.X + m.W - closeSize - 6 * m.sx,
+            m.Y + 6 * m.sx, closeSize, closeSize)
 
         for (const s of this.slots) {
             const pos = this.slotPos(s.row, s.col, m)
@@ -215,15 +233,23 @@ export class InventoryView extends RelativeLayout {
     click(click) {
         if (this.visibility !== VISIBILITY.VISIBLE)
             return false
+        // Los slots consumen sin cerrar: un clic en una ranura selecciona,
+        // no cae al dim (semántica View.click: handler ejecutado consume).
         for (let i = this.slots.length - 1; i >= 0; i--) {
             if (this.slots[i].slot.click(click))
                 return true
         }
-        if (this.dim.click(click)) {
-            if (this.player)
-                this.player.is_inventory_open = false
+        if (this.closeButton.click(click))
             return true
-        }
+        // Dentro del panel (pero fuera de slots/X) el clic se consume sin
+        // cerrar; fuera del panel lo recoge el dim y cierra.
+        const b = this.background
+        const insidePanel = click.x >= b.position.x && click.x <= b.position.x + b.size.x &&
+            click.y >= b.position.y && click.y <= b.position.y + b.size.y
+        if (insidePanel)
+            return true
+        if (this.dim.click(click))
+            return true
         return false
     }
 }

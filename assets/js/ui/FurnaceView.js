@@ -9,7 +9,7 @@ import { ctx, canvas } from "../canvas.js"
 import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
 import { MAX_STACK, isFuel, isRipe, isWheat, canSmelt } from "../game/furnace.js"
-import Button from "./Button.js"
+import CloseButton from "./CloseButton.js"
 import ImageView from "./ImageView.js"
 import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
@@ -154,9 +154,8 @@ export class FurnaceView extends RelativeLayout {
         // La geometría del aviso la fija resize(); set_text no debe re-colocar
         // las 39 vistas del panel (misma razón que ItemSlot).
         this.status.resize_up = () => this.status.invalidatePaint?.()
-        this.closeButton = new Button({
-            text: "X", bgcolor: "#3a1f18", border: { width: 1, color: "#ffb347" },
-            textProperties: { font_size: 16, color: "#ffd777" },
+        this.closeButton = new CloseButton({
+            bgcolor: "#3a1f18", border: { width: 1, color: "#ffb347" },
             onclick: () => this.hide(),
         })
 
@@ -411,7 +410,9 @@ export class FurnaceView extends RelativeLayout {
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.background, X, Y, W, H)
         setRect(this.title, X + 40 * k, Y + 6 * k, 100 * k, 12 * k)
-        setRect(this.closeButton, X + 154 * k, Y + 5 * k, 18 * k, 18 * k)
+        // X cuadrada, con mínimo táctil de 30 aunque k sea pequeño.
+        const closeSize = Math.max(30, 18 * k)
+        setRect(this.closeButton, X + W - closeSize - 2 * k, Y + 5 * k, closeSize, closeSize)
         // Debajo del panel: dentro del GUI lo tapaba la fila de hotbar.
         setRect(this.status, X + 4 * k, Y + H + 6, W - 8 * k, 16)
         setRect(this.flame, X + 56 * k, Y + 37 * k, 14 * k, 13 * k)

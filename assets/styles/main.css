@@ -68,6 +68,21 @@ canvas {
     box-sizing: border-box;
 }
 
+/* Menú modal encima: el cluster se oculta y deja de capturar punteros
+   (los hijos tienen pointer-events:auto, hay que bajarlos también).
+   Los targets actuales ya cumplen ≥44px (botones 60/52px, stick 104/88px). */
+#mcp-touch-controls.mcp-touch-blocked {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none !important;
+}
+
+#mcp-touch-controls.mcp-touch-blocked *,
+#mcp-touch-controls.mcp-touch-blocked *::before,
+#mcp-touch-controls.mcp-touch-blocked *::after {
+    pointer-events: none !important;
+}
+
 /* Joystick: base circular con bisel y pulgar desplazable. ----------------- */
 .mcp-stick {
     position: relative;

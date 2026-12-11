@@ -1,6 +1,6 @@
 "use strict"
 
-import { keys, keyDown, clearKeys } from '../inputs.js'
+import { keys, keyDown, clearKeys, setVirtualButton, clearVirtualButtons } from '../inputs.js'
 
 /**
  * Vocabulario canónico de acciones. Los valores son las teclas que ya usaba
@@ -40,6 +40,27 @@ export const set_device = d => { device = d }
 export const is_pressed = action =>
     held.has(action) || (ACTION_KEYS[action] ?? []).some(key => !!keys[key])
 
+/**
+ * Zona muerta del joystick y lectura analógica de su eje X (−1..1). Las
+ * teclas digitales de movimiento se mantienen para compatibilidad con
+ * `game.js`, pero la magnitud analógica manda vía `axisX()` (el cableado que
+ * escala la aceleración lo hace el orquestador en `game.js`).
+ */
+export const STICK_DEADZONE = 0.22
+
+let axisXValue = 0
+let axisYValue = 0
+
+export const axisX = () => axisXValue
+export const axisY = () => axisYValue
+
+const analogAxis = v => {
+    const a = Math.abs(v)
+    if (a <= STICK_DEADZONE)
+        return 0
+    return Math.sign(v) * Math.min(1, (a - STICK_DEADZONE) / (1 - STICK_DEADZONE))
+}
+
 /** Mantiene una acción pulsada mientras el dedo está sobre un control táctil. */
 export const set_hold = (action, on) => {
     if (on)
@@ -58,11 +79,14 @@ const zoneReleasers = new Set()
 /** Suelta teclado, botones de ratón y zonas táctiles a la vez. */
 export function clear_pressed() {
     held.clear()
+    axisXValue = 0
+    axisYValue = 0
     for (const release of [...zoneReleasers])
         release()
-    // Tras los keyup/mouseup sintéticos: inputs.js ignora mouseup si hay un
-    // campo enfocado, así que el estado de ratón se limpia de forma directa.
+    // Tras los keyup sintéticos: inputs.js ignora mouseup si hay un campo
+    // enfocado, así que el estado de ratón se limpia de forma directa.
     clearKeys()
+    clearVirtualButtons()
 }
 
 // Sin listeners propios: sólo callbacks sobre el estado que publica inputs.js.
@@ -90,24 +114,16 @@ function emitKey(type, key) {
     } catch {}
 }
 
-/** Botón derecho sintético: única vía táctil a `keys.mouseRight` de inputs.js. */
-function emitMouse(type, target = null) {
-    if (typeof document === 'undefined')
-        return
-    try {
-        const rect = target?.getBoundingClientRect?.()
-        document.dispatchEvent(new MouseEvent(type, {
-            button: 2,
-            buttons: type === 'mousedown' ? 2 : 0,
-            bubbles: true,
-            cancelable: true,
-            // Sin clientX/clientY, inputs.js situaba el cursor en (0,0) y la
-            // puntería del juego saltaba a la esquina del canvas.
-            clientX: rect ? rect.left + rect.width / 2 : globalThis.innerWidth / 2,
-            clientY: rect ? rect.top + rect.height / 2 : globalThis.innerHeight / 2,
-        }))
-    } catch {}
+/** ¿Hay un menú/modal encima? (`game.js` publica `isUiBlocking` en `__game`). */
+const uiBlocked = () => {
+    try { return globalThis.__game?.isUiBlocking?.() === true } catch { return false }
 }
+
+// COLOCAR usa `inputs.setVirtualButton('right', down)`: fija
+// `keys.mouseRight` (lo que polea game.js para interactuar) sin emitir un
+// mousedown sintético ni teletransportar `mouse.x/y` a la posición del
+// botón. MINAR mantiene la tecla de ataque 'f' (`ATTACK_KEY`): es la otra
+// vía que game.js polea (`is_pressed(ATTACK_KEY)`) y no rompe nada.
 
 function isTouchDevice() {
     if (globalThis.navigator?.maxTouchPoints > 0)
@@ -201,7 +217,7 @@ export function installTouchControls(options = {}) {
             set_hold(ATTACK_KEY, false)
             emitKey('keyup', ATTACK_KEY)
         } else if (zone === 'interact') {
-            emitMouse('mouseup', actions.querySelector('[data-action="interact"]'))
+            setVirtualButton('right', false)
         }
         // 'up', 'jump' e 'inventory' son taps: su propio `tap` emite el keyup.
         return true
@@ -213,16 +229,41 @@ export function installTouchControls(options = {}) {
             releaseZone(zone)
         upArmed = true
         pointerId = null
+        axisXValue = 0
+        axisYValue = 0
         setThumb(0, 0)
     }
     zoneReleasers.add(releaseAll)
 
-    /** Si la consola se abrió mientras el dedo estaba dentro, no emitir y soltar. */
+    // Oculta el cluster mientras hay un menú modal y suelta lo retenido en
+    // la transición a bloqueado: al desbloquear NO se rearma nada hasta un
+    // nuevo pointerdown (las zonas quedan vacías). El sondeo se dispara en
+    // cada evento táctil (guard) y a intervalos, para que abrir un menú con
+    // los dedos quietos también oculte el cluster.
+    let wasBlocked = false
+    const syncBlocked = () => {
+        const blockedNow = inputBlocked() || uiBlocked()
+        root.classList.toggle('mcp-touch-blocked', blockedNow)
+        if (blockedNow)
+            root.setAttribute('aria-hidden', 'true')
+        else
+            root.removeAttribute('aria-hidden')
+        if (blockedNow && !wasBlocked) {
+            releaseAll()
+            clearKeys()
+            clearVirtualButtons()
+        }
+        wasBlocked = blockedNow
+        return blockedNow
+    }
+
+    /** Si la consola/un menú se abrió con el dedo dentro, no emitir y soltar. */
     const guard = () => {
-        if (!inputBlocked())
+        if (!syncBlocked())
             return true
         releaseAll()
         clearKeys()
+        clearVirtualButtons()
         return false
     }
 
@@ -235,6 +276,8 @@ export function installTouchControls(options = {}) {
         const activeRadius = dist > 0.22 * radius ? Math.min(1, radius / (dist || 1)) : 0
         const nx = activeRadius ? dx / radius * activeRadius : 0
         const ny = activeRadius ? dy / radius * activeRadius : 0
+        axisXValue = analogAxis(nx)
+        axisYValue = analogAxis(ny)
         setThumb(nx * radius, ny * radius)
 
         const want = new Set()
@@ -306,6 +349,8 @@ export function installTouchControls(options = {}) {
                 releaseZone(zone, ev.pointerId)
         upArmed = true
         pointerId = null
+        axisXValue = 0
+        axisYValue = 0
         setThumb(0, 0)
         try {
             if (base.hasPointerCapture?.(ev.pointerId))
@@ -337,6 +382,9 @@ export function installTouchControls(options = {}) {
         button.className = 'mcp-btn'
         button.dataset.action = name
         button.setAttribute('aria-label', label)
+        // tabIndex -1 a propósito: un toque no debe enfocar el botón (se
+        // llevaría el foco del canvas y Espacio «pulsaría» el botón en vez
+        // de saltar). El teclado de juego se sigue leyendo en inputs.js.
         button.tabIndex = -1
 
         const down = ev => {
@@ -348,7 +396,7 @@ export function installTouchControls(options = {}) {
             active.set(name, ev.pointerId)
             try { button.setPointerCapture(ev.pointerId) } catch {}
             if (name === 'interact')
-                emitMouse('mousedown', button)
+                setVirtualButton('right', true)
             else if (name === 'attack') {
                 set_hold(ATTACK_KEY, true)
                 emitKey('keydown', ATTACK_KEY)
@@ -383,12 +431,21 @@ export function installTouchControls(options = {}) {
 
     root.append(stick, actions)
     document.body.appendChild(root)
+    syncBlocked()
+
+    // Sondeo ligero: abrir un menú con los dedos quietos también debe
+    // ocultar el cluster y soltar lo retenido (ver syncBlocked).
+    const blockTimer = typeof globalThis.setInterval === 'function'
+        ? globalThis.setInterval(syncBlocked, 120)
+        : null
 
     // blur: inputs.js suelta el teclado, nosotros soltamos también las zonas.
     const onBlur = () => clear_pressed()
     globalThis.addEventListener?.('blur', onBlur)
 
     return () => {
+        if (blockTimer !== null)
+            globalThis.clearInterval?.(blockTimer)
         for (const [type, fn] of stickEvents)
             base.removeEventListener(type, fn)
         for (const stop of buttonCleanup)

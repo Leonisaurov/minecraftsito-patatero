@@ -11,6 +11,9 @@
  *  - `keyDown(key, cb)` / `keyUp(key, cb)`: registran callbacks (se permiten
  *    varios por tecla; registrar no sustituye a los anteriores).
  *  - `clearKeys()`: suelta todo estado pulsado. Lo usa la consola al enfocar.
+ *  - `setVirtualButton('left'|'right', down)` / `clearVirtualButtons()`: fijan
+ *    `keys.mouseLeft/mouseRight` desde un botón táctil SIN tocar `mouse.x/y`
+ *    (la mira no salta a la posición del botón).
  *  - `destroy()`: quita todos los listeners y limpia callbacks y estado.
  *
  * Reglas de guardia:
@@ -123,7 +126,26 @@ export function clearKeys() {
     for (const key of Object.keys(keys))
         keys[key] = false
     clearButtons()
+    aimPointerId = null
 }
+
+/**
+ * Botón virtual desde el cluster táctil: solo fija el estado del botón
+ * (`keys.mouseLeft/mouseRight` y `mouse.left/right`), nunca `mouse.x/y`.
+ */
+export function setVirtualButton(button, down) {
+    setButton(button === 'right' ? 2 : button === 'left' ? 0 : button, !!down)
+}
+
+/** Suelta ambos botones virtuales sin tocar teclado ni posición. */
+export function clearVirtualButtons() {
+    clearButtons()
+}
+
+// Dueño del apuntado táctil: el primer dedo que toca el canvas fija la mira;
+// los `pointermove` de OTRO dedo se ignoran hasta que el dueño suelte
+// (pointerup/cancel/lostpointercapture), y la mira queda donde estaba.
+let aimPointerId = null
 
 /** Un único listener por tipo de evento; `destroy()` los retira todos. */
 const listeners = []
@@ -187,18 +209,33 @@ on(document, 'mousemove', ev => {
 })
 
 // Apuntado táctil: el dedo mueve la crosshair y el tile seleccionado igual
-// que el ratón. Los botones de acción siguen en controls.js (pointer events).
+// que el ratón, pero SOLO el dueño (`aimPointerId`): un segundo dedo no mueve
+// la mira hasta que el primero se levanta. Apuntar nunca mina: estos eventos
+// solo fijan `mouse.x/y`. Los botones de acción siguen en controls.js.
 if (canvas) {
     const aimFromPointer = ev => {
         if (ev.pointerType === 'mouse' || blocked(ev))
+            return
+        if (aimPointerId === null)
+            aimPointerId = ev.pointerId
+        else if (ev.pointerId !== aimPointerId)
             return
         const { x, y, inside } = toCanvas(ev)
         mouse.x = x
         mouse.y = y
         mouse.inside = inside
     }
+    const releaseAim = ev => {
+        if (ev.pointerType === 'mouse')
+            return
+        if (aimPointerId !== null && ev.pointerId === aimPointerId)
+            aimPointerId = null // la mira se queda en la última posición
+    }
     on(canvas, 'pointerdown', aimFromPointer)
     on(canvas, 'pointermove', aimFromPointer)
+    on(canvas, 'pointerup', releaseAim)
+    on(canvas, 'pointercancel', releaseAim)
+    on(canvas, 'lostpointercapture', releaseAim)
 }
 
 on(document, 'mouseover', ev => {
