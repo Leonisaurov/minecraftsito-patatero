@@ -421,8 +421,10 @@ def stick():
         g.rect(x, y, 3, 1, C(BARK[3]))
     for x, y in [(9, 19), (16, 12), (22, 6)]:
         g.rect(x, y, 2, 2, C(BARK[2]))
-    g.poly([(21, 8), (25, 3), (27, 6), (23, 10)], C(LEAF[3]))
-    g.line(21, 8, 26, 5, C(LEAF[2]))
+    # Punta sin hoja verde (cons2): la hoja leía como brote en la mano;
+    # queda una punta biselada oscura en la misma diagonal.
+    g.rect(23, 5, 3, 3, C(BARK[0]))
+    g.rect(24, 4, 2, 2, C(BARK[3]))
     return g
 
 
@@ -895,36 +897,74 @@ def _handle(g, tone_hi, tone_lo):
 
 
 def pickaxe(head_tones):
+    """Pico (cons2): cabezal en arco GRUESO y conectado al mango.
+
+    El arco anterior flotaba despegado de la punta del mango (se veía el
+    cielo entre ambos en la captura en mano) y se recortaba en el borde
+    derecho (x=27). Ahora la banda mide ~3 px, las puntas bajan a ambos
+    lados sin tocar el borde (x≤26, y≥1) y un ojo oscuro une arco y mango.
+    """
     g = Grid(28, 28)
     _handle(g, BARK[2], BARK[0])
-    # Cabezal curvado: arco fino de dos puntas sobre el extremo del mango.
     head = [C(c) for c in head_tones]
-    g.poly([(12, 6), (17, 2), (23, 2), (27, 5), (24, 6), (19, 4), (14, 7)], head[1])
-    g.poly([(14, 7), (19, 4), (24, 6), (25, 7), (19, 6), (15, 8)], head[2])
-    g.line(19, 4, 24, 6, head[3] if len(head) > 3 else head[2])
-    g.set(15, 7, head[-1])
+    dark = head[0]
+    mid = head[1] if len(head) > 1 else head[0]
+    light = head[2] if len(head) > 2 else head[-1]
+    hi = head[3] if len(head) > 3 else head[-1]
+    # Banda exterior del arco.
+    g.poly([(5, 9), (8, 4), (13, 2), (19, 1), (24, 3), (26, 7),
+            (23, 8), (19, 4), (14, 4), (10, 6), (8, 10)], mid)
+    # Banda interior clara (espesor legible a tamaño de tesela).
+    g.poly([(9, 8), (12, 5), (16, 4), (21, 5), (24, 7),
+            (21, 7), (17, 6), (13, 6), (11, 9)], light)
+    # Brillo superior y puntas afiladas hacia abajo a ambos extremos.
+    g.line(11, 4, 21, 3, hi)
+    g.line(12, 5, 20, 4, hi)
+    g.poly([(5, 9), (8, 6), (9, 10), (7, 11)], dark)
+    g.poly([(23, 8), (26, 5), (25, 9)], dark)
+    # Ojo: bloque que suelda el arco con el extremo del mango (17..19, 10..12).
+    g.rect(16, 7, 4, 5, dark)
+    g.rect(17, 8, 2, 3, C(BARK[0]))
     return g
 
 
 def shovel():
+    """Pala (cons2): hoja ANCHA de pala (9 px) con nervio central.
+
+    La anterior era una bola redonda pequeña sobre el mango (lollipop en la
+    captura). La nueva tiene punta arriba, hombros anchos a media altura y
+    se estrecha hacia el casquillo que abraza el mango."""
     g = Grid(28, 28)
     _handle(g, BARK[2], BARK[0])
-    # Pala: hoja larga y puntiaguda en el extremo superior.
-    g.poly([(16, 3), (20, 2), (23, 6), (21, 13), (18, 12), (15, 6)], C("#9aa19d"))
-    g.poly([(17, 4), (20, 3), (22, 6), (20, 11), (18, 10), (16, 6)], C("#c6ccc6"))
-    g.line(18, 5, 20, 11, C(STONE[0]))
-    g.set(19, 6, C("#eef2ea"))
+    # Hoja ALARGADA en el eje del mango (38°): la versión vertical casi
+    # cuadrada colapsaba a una bola a tamaño de mano. Punta arriba-derecha,
+    # hombros a media hoja y estrechamiento al casquillo.
+    g.poly([(17, 7), (20, 2), (24, 1), (26, 4), (22, 10), (19, 12), (17, 10)], C("#7d8580"))
+    # Cara interior clara, misma silueta reducida.
+    g.poly([(18, 7), (20, 4), (23, 3), (24, 5), (21, 9), (19, 10)], C("#aeb6ae"))
+    # Nervio central siguiendo el eje y brillo de filo.
+    g.line(18, 9, 23, 4, C("#e8ede4"))
+    g.line(19, 9, 23, 5, C("#c6ccc6"))
+    g.set(21, 3, C("#eef2ea"))
+    # Casquillo: abraza la unión hoja-mango.
+    g.rect(16, 9, 5, 3, C(BARK[1]))
+    g.rect(16, 9, 5, 1, C(BARK[3]))
     return g
 
 
 def axe():
+    """Hacha (cons2): cuña más ancha con ojo soldado al mango y filo claro."""
     g = Grid(28, 28)
     _handle(g, BARK[2], BARK[0])
-    # Hacha: cuña de acero en el extremo, con filo claro a la derecha.
-    g.poly([(16, 3), (24, 2), (25, 9), (17, 10), (15, 6)], C("#8a9290"))
-    g.poly([(20, 3), (24, 2), (25, 9), (21, 9), (20, 6)], C("#c6ccc6"))
-    g.line(23, 3, 24, 8, C("#eef2ea"))
-    g.rect(16, 6, 4, 2, C(BARK[1]))
+    # Cuña exterior oscura.
+    g.poly([(15, 4), (19, 2), (25, 3), (26, 8), (22, 11), (16, 10), (14, 7)], C("#7d8580"))
+    # Cara clara hacia el filo (borde derecho), más pequeña y menos blanca.
+    g.poly([(21, 4), (25, 3), (26, 8), (22, 9), (21, 6)], C("#aeb6ae"))
+    g.line(25, 4, 25, 7, C("#eef2ea"))
+    g.set(21, 4, C("#eef2ea"))
+    # Ojo marrón sobre la unión con el mango.
+    g.rect(15, 6, 4, 3, C(BARK[1]))
+    g.rect(16, 9, 4, 3, C(BARK[0]))
     return g
 
 
@@ -943,21 +983,30 @@ def coal():
 
 
 def sword():
-    """Espada: hoja diagonal con guarda dorada y empuñadura marrón."""
+    """Espada (cons2): empuñadura y guarda SOLDADAS a la hoja.
+
+    Antes el mango (6 pasos) quedaba corto y la guarda flotaba separada de
+    la hoja en la mano. Ahora el mango llega a la guarda (8 pasos + pomo),
+    la guarda es gruesa (2 trazos) y la hoja nace de ella."""
     g = Grid(28, 28)
-    # Empuñadura (abajo-izquierda).
-    for i in range(6):
+    # Empuñadura (abajo-izquierda) hasta tocar la guarda.
+    for i in range(8):
         x, y = 3 + i, 24 - i
         g.rect(x, y, 3, 3, C(BARK[1]))
         g.rect(x, y + 2, 3, 1, C(BARK[0]))
-    # Guarda dorada perpendicular a la hoja.
-    g.line(9, 15, 14, 20, C(GOLD[1]))
-    g.line(10, 15, 15, 20, C(GOLD[3]))
-    g.set(9, 15, C(GOLD[4]))
-    # Hoja: dos filos que convergen en la punta (arriba-derecha).
-    g.poly([(13, 13), (24, 3), (26, 4), (16, 15)], C("#c6ccc6"))
-    g.poly([(14, 13), (23, 5), (24, 4), (17, 15)], C("#eef2ea"))
-    g.line(14, 14, 24, 4, C("#8a9290"))
+        g.rect(x, y, 3, 1, C(BARK[3]))
+    g.rect(2, 24, 4, 4, C(BARK[0]))  # pomo
+    # Guarda dorada gruesa perpendicular a la hoja (pendiente +1).
+    g.line(9, 19, 16, 12, C(GOLD[1]))
+    g.line(10, 20, 17, 13, C(GOLD[3]))
+    g.line(9, 20, 16, 13, C(GOLD[2]))
+    g.set(9, 19, C(GOLD[4]))
+    g.set(16, 12, C(GOLD[4]))
+    # Hoja ancha naciendo de la guarda: dos filos convergentes a la punta.
+    g.poly([(14, 11), (22, 3), (26, 4), (26, 6), (18, 15), (15, 14)], C("#9aa19d"))
+    g.poly([(15, 12), (22, 5), (24, 5), (17, 14)], C("#dde3da"))
+    g.line(15, 13, 24, 5, C("#8a9290"))
+    g.line(16, 13, 24, 6, C("#eef2ea"))
     return g
 
 
@@ -988,6 +1037,63 @@ def crosshair():
     return g
 
 
+def _parchment_panel(w_units, h_units, slot_units, rng_seed):
+    """Panel pergamino 2 px/unidad con ranuras hundidas en las coords de UI.
+
+    Misma familia que `inventory_gui` (marco marrón, pergamino crema, ranura
+    con borde oscuro y brillo superior). `slot_units` son rects (ux, uy, u)
+    en unidades lógicas del panel (176×176 mesa, 176×166 cofre): las
+    ranuras horneadas coinciden EXACTO con los ItemSlot de la vista, así el
+    fondo no inventa geometría nueva."""
+    S = 2
+    W, H = w_units * S, h_units * S
+    g = Grid(W, H)
+    rng = random.Random(rng_seed)
+    g.rect(0, 0, W, H, C("#3b2b22"))
+    g.rect(3 * S, 3 * S, W - 6 * S, H - 6 * S, C(WOOD[1]))
+    g.rect(6 * S, 6 * S, W - 12 * S, H - 12 * S, C(WOOD[2]))
+    g.rect(9, 9, W - 18, H - 18, C("#e7d6ae"))     # pergamino (como inventario)
+    g.frame(9, 9, W - 18, H - 18, C("#f5e7c4"))
+    g.frame(11, 11, W - 22, H - 22, C("#c2a97d"))
+    for _ in range(140):
+        x, y = rng.randrange(13, W - 13), rng.randrange(13, H - 13)
+        g.set(x, y, C(rng.choice(["#d9c69b", "#efe0bd"])))
+    for cx, cy in ((15, 15), (W - 15, 15), (15, H - 15), (W - 15, H - 15)):
+        g.rect(cx - 2, cy - 2, 5, 5, C("#d6a660"))
+        g.set(cx, cy, C("#4b3320"))
+
+    def slot(ux, uy, u):
+        cx, cy = ux * S, uy * S
+        w = u * S
+        g.rect(cx - 1, cy - 1, w + 2, w + 2, C("#7a5f3d"))
+        g.rect(cx, cy, w, w, C("#b9a37b"))
+        g.rect(cx + 1, cy + 1, w - 2, w - 2, C("#cdbb92"))
+        g.frame(cx + 1, cy + 1, w - 2, w - 2, C("#9d845c"))
+        g.rect(cx + 2, cy + 2, w - 4, 1, C("#f5e7c4"))
+        g.rect(cx + 2, cy + w - 3, w - 4, 1, C("#a88f68"))
+
+    for (ux, uy, u) in slot_units:
+        slot(ux, uy, u)
+    return g
+
+
+def workbench_gui():
+    """Fondo de la mesa: rejilla 3×3 (16..), resultado (104,40) y bolsa+hotbar."""
+    slots = [(16 + c * 18, 22 + r * 18, 18) for r in range(3) for c in range(3)]
+    slots.append((104, 40, 18))
+    slots += [(8 + c * 18, 92 + r * 18, 18) for r in range(3) for c in range(9)]
+    slots += [(8 + c * 18, 150, 18) for c in range(9)]
+    return _parchment_panel(176, 176, slots, 101)
+
+
+def chest_gui():
+    """Fondo del cofre: 27 ranuras (8.., 20..) y bolsa+hotbar."""
+    slots = [(8 + (i % 9) * 18, 20 + (i // 9) * 18, 18) for i in range(27)]
+    slots += [(8 + c * 18, 84 + r * 18, 18) for r in range(3) for c in range(9)]
+    slots += [(8 + c * 18, 142, 18) for c in range(9)]
+    return _parchment_panel(176, 166, slots, 103)
+
+
 def main():
     os.makedirs(IMAGES, exist_ok=True)
     print("Generando arte original en", IMAGES)
@@ -1006,7 +1112,7 @@ def main():
     save("trigo-2", wheat(1), 520, 441)
     save("trigo-3", wheat(2), 520, 458)
     save("trigo-4", wheat(3), 502, 447)
-    save("stick", stick(), 860, 900)
+    save("stick", stick(), 256, 256)  # cons2: 860×900 era ~6,5 KB para un icono de ~30 px
     save("tienda", shop(), 578, 530)
     save("trabajo", workbench(), 419, 421)
     save("tnt", bomb(0), 320)
@@ -1026,13 +1132,18 @@ def main():
     # herramientas, carbón, espada y mira reproducible.
     save("cofre", chest(), 512)
     save("bloque-comandos", command_block_new(), 512)
-    save("pico", pickaxe(["#6b7276", "#8a9290", "#c6ccc6", "#eef2ea"]), 512)
-    save("pico-piedra", pickaxe(STONE), 512)
-    save("pala", shovel(), 512)
-    save("hacha", axe(), 512)
-    save("carbon", coal(), 512)
-    save("espada", sword(), 512)
+    # cons2: herramientas a 256 (misma rejilla 28×28; en mano/inventario se
+    # dibujan a ≤40 px, indistinguible de 512 y ~2 KB menos por textura).
+    save("pico", pickaxe(["#6b7276", "#8a9290", "#c6ccc6", "#eef2ea"]), 256)
+    save("pico-piedra", pickaxe(STONE), 256)
+    save("pala", shovel(), 256)
+    save("hacha", axe(), 256)
+    save("carbon", coal(), 256)
+    save("espada", sword(), 256)
     save("crosshair", crosshair(), 25, 25)
+    # Fondos pergamino mesa/cofre (cons2 C): geometría 1:1 con las vistas.
+    save("workbench-gui", workbench_gui(), 352, 352)
+    save("chest-gui", chest_gui(), 352, 332)
 
     # ICO con un único icono PNG de 256x256
     icon = favicon_grid().scale(16, 16)

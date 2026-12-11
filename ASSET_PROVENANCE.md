@@ -26,12 +26,23 @@ python3 tools/generate_furnace_gui.py   # panel furnace-gui.png
   |---|---|---|
   | `cofre.png` | `chest()` (l. 827) | 512×512 |
   | `bloque-comandos.png` | `command_block_new()` (l. 858) | 512×512 |
-  | `pico.png` / `pico-piedra.png` | `pickaxe(tonees)` (l. 897) | 512×512 |
-  | `pala.png` | `shovel()` (l. 909) | 512×512 |
-  | `hacha.png` | `axe()` (l. 920) | 512×512 |
-  | `carbon.png` | `coal()` (l. 931) | 512×512 |
-  | `espada.png` | `sword()` (l. 945) | 512×512 |
+  | `pico.png` / `pico-piedra.png` | `pickaxe(tonees)` | 256×256 (cons2: antes 512; ~1,1 KB) |
+  | `pala.png` | `shovel()` | 256×256 (cons2) |
+  | `hacha.png` | `axe()` | 256×256 (cons2) |
+  | `carbon.png` | `coal()` | 256×256 (cons2) |
+  | `espada.png` | `sword()` | 256×256 (cons2) |
+  | `stick.png` | `stick()` | 256×256 (cons2: antes 860×900) |
   | `crosshair.png` | `crosshair()` (l. 964) | **25×25** (el tamaño al que la dibuja `camera.js:167`) |
+  | `workbench-gui.png` / `chest-gui.png` | `_parchment_panel()` + `workbench_gui()`/`chest_gui()` (cons2) | 352×352 / 352×332, ranuras a 2 px/unidad en las coords de las vistas |
+
+  Verificación cons2 de las herramientas (capturas en el juego, ambas
+  orientaciones, antes/después en la entrega de C): la versión cons1 del
+  pico flotaba despegada del mango y recortada en x=27; la pala era una
+  bola. Las cabezas nuevas son arcos/cuellos soldados al mango con margen
+  ≥1 px al borde. Bajar de 512 a 256 ahorra ~2 KB por textura (medido:
+  pico 3349→1141 B en el generador) y a tamaño de tesela (≤40 px) es
+  indistinguible: se adoptó 256 para pico/pico-piedra/pala/hacha/espada/
+  carbón y stick.
 
   Verificado en disco: `crosshair.png` es PNG 25×25 y `cofre.png` 512×512.
   Las entradas correspondientes viven en `assets/js/graphics/game_assets.js`
@@ -61,20 +72,51 @@ normal/hover/presionado (`CloseButton.js:41-78`); tamaño por defecto
 colocarlo (`CloseButton.js:11-12`). Es el único botón de cierre: lo usan
 inventario, horno, mesa, cofre y creativo.
 
-## Fuente Caskaydia: licencia NO verificable desde el repo
+## Fuente Caskaydia: licencia real leída de la propia TTF (cons2)
 
-- Único archivo de fuente: `assets/fonts/Caskaydia.ttf` (2,8 MB), cargada
-  como FontFace local `url(/assets/fonts/${path}.ttf)` por
-  `assets/js/graphics/fonts.js:3-4` y activada con
+- Único archivo de fuente: `assets/fonts/Caskaydia.ttf` (**2 834 952 bytes**),
+  cargada como FontFace local `url(/assets/fonts/${path}.ttf)` por
+  `assets/js/graphics/fonts.js:3-4` (¡ruta absoluta: en subdirectorio/Pages
+  esa URL apunta a la raíz del dominio y la fuente no carga; deuda de una
+  línea para quien posea `fonts.js`, fuera del alcance de C) y activada con
   `loadFont('Caskaydia')` en `game.js:22` y `main.js:19`.
-- **No hay fichero de licencia, `COPYING` ni `NOTICE` en el repo**
-  (búsqueda sin resultados fuera de `.git`). Por tanto, desde este
-  repositorio la licencia de la fuente es **no verificable**: no se afirma
-  que sea propia, libre ni de ningún titular concreto. Si se publica el
-  juego, conviene añadir el texto de licencia del autor de Caskaydia junto
-  al TTF antes de distribuir.
-- Es la única clase de recurso no generada por los scripts de `tools/`
-  (ver la salvedad de `ARCHITECTURE.md:71-72` arriba).
+- **Tabla `name` de la TTF** (parseada con `struct` en cons2, registros
+  plataforma 3,1 y 1,0 idénticos): familia `CaskaydiaMono NFM`, subfamilia
+  `Regular`, nombre completo `CaskaydiaMono NFM Regular`, PostScript
+  `CaskaydiaMonoNFM-Regular`; ID 0 (copyright): «© 2021 Microsoft
+  Corporation. All Rights Reserved.»; ID 9 (diseñador): `Aaron Bell`;
+  ID 11 (URL del fabricante): `http://sajatypeworks.com`; ID 13 (texto de
+  licencia): «Microsoft supplied font. You may use this font to create,
+  display, and print content as permitted by the license terms or terms of
+  use, of the Microsoft product, service, or content in which this font…»;
+  ID 14 (URL de licencia): `https://scripts.sil.org/OFL`.
+- **Tabla `OS/2`**: versión 4, `fsType = 0` (incrustación instalable),
+  peso 400, vendor ID bytes `` ` \x00\x01\xff `` (ilegible tal cual).
+  `maxp.numGlyphs = 14724` (`loca` 58 900 B, formato largo).
+  Tablas grandes: `glyf` 2 391 140 B, `post` 255 517 B,
+  `hmtx` 29 456 B, `cmap` 12 404 B, `name` 10 422 B.
+- **Licencia identificable**: es **CaskaydiaMono NFM** (variante Nerd Font
+  de Cascadia Mono de Microsoft, rediseño de Aaron Bell / Saja Typeworks) y
+  declara la **SIL Open Font License** (ID 14 apunta a `scripts.sil.org/OFL`,
+  el texto canónico de la OFL 1.1). Sigue siendo cierto que **no hay
+  fichero de licencia en el repo**: conviene añadir el texto de la OFL
+  junto al TTF antes de distribuir, pero ya no es «licencia desconocida»:
+  la propia fuente la declara. No es fuente propia del proyecto.
+- **Coste de carga medido** (arnés cons2, `PerformanceResourceTiming`,
+  servidor local): `decodedBodySize = 2 834 952` B en una sola petición;
+  `duration`/`transferSize` ≈ 0 en localhost (no representativo de red:
+  el dato útil para A es el peso, 2,8 MB por arranque en frío).
+- **Subconjunto (estudio, sin sustituir)**: `fontTools` **no está
+  disponible** en este entorno (`import fontTools` → `ModuleNotFoundError`),
+  así que por contrato no se crea `tools/subset_font.py` ni se sustituye la
+  fuente. El charset realmente usado por la UI (auditoría de literales en
+  `assets/js/**` + HTML de cons2) es: ASCII imprimible usado (95 distintos,
+  subconjunto del total) + `áéíóúÁÉÍÓÚñ¡¿` + `×·—…` + flechas
+  `←↑↓→↔` + `◆▸` + `«»°²º±§−` (estos dos últimos sobre todo en comentarios;
+  `●`/`♥` **no** aparecen como texto: el HUD dibuja formas). Con ese
+  subconjunto la fuente bajaría previsiblemente a decenas de KB (estimación
+  **no medida**: falta fontTools para verificarla y para la captura de
+  texto indistinguible que exige el contrato antes de cambiarla).
 
 ## Resumen por clase
 
@@ -85,4 +127,4 @@ inventario, horno, mesa, cofre y creativo.
 | Variantes | `generate_variants.py` | Sí |
 | `favicon.ico` | `generate_graphics.py` | Sí |
 | X de cierre | Código (`ui/CloseButton.js`), sin PNG | N/A (no es imagen) |
-| Fuente Caskaydia (`assets/fonts/`) | TTF local, autor externo | **Licencia no verificable desde el repo** |
+| Fuente Caskaydia (`assets/fonts/`) | TTF local, autor externo (Aaron Bell/Microsoft) | **SIL OFL declarada en la tabla `name` (ID 14)**; sin fichero de licencia en el repo; subset pendiente de fontTools |
