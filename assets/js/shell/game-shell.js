@@ -11,6 +11,8 @@ import { installCreative } from './creative.js'
 import { installFurnace } from './furnace.js'
 import { installWorkbench } from './workbench.js'
 import { installChest } from './chest.js'
+import { installEffects } from '../game/effects.js'
+import { installEntities } from './entities.js'
 import { installCommandBlock } from './command-block.js'
 import { ViewRoot } from '../ui/ViewRoot.js'
 import { api as modApi, getRegistries, onChange } from '../mods/api.js'
@@ -246,6 +248,8 @@ export async function installShell(options = {}) {
     const workbench = installWorkbench(world, { overlay, player, map, camera, worldId })
     const chest = installChest(world, { overlay, player, map, camera, worldId })
     const commandBlock = installCommandBlock({ map, player, camera, worldId, overlay, commands, world })
+    const effects = installEffects()
+    const entities = installEntities({ map, world, camera, worldId, effects })
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
     // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al
@@ -324,6 +328,8 @@ export async function installShell(options = {}) {
         workbench,
         chest,
         commandBlock,
+        effects,
+        entities,
         time: timeFacade,
         getWorldTime,
         setWorldTime,
@@ -343,6 +349,8 @@ export async function installShell(options = {}) {
             workbench.dispose()
             chest.dispose()
             commandBlock.dispose()
+            entities.dispose()
+            effects.dispose()
             unlinkModHuds()
             for (const rec of mountedHuds.values()) {
                 const index = Array.isArray(camera.ui) ? camera.ui.indexOf(rec.view) : -1
