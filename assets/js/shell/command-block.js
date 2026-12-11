@@ -410,6 +410,8 @@ export function installCommandBlock(options = {}) {
             if (currentCoord && currentCoord.x === coord.x && currentCoord.y === coord.y)
                 syncFromInput()
             const result = await executeBlock(state, coord, services, budgetForTick())
+            if (disposed)
+                return result
             scheduleSave()
             overlay.invalidate?.()
             return result
