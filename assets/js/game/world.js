@@ -130,15 +130,34 @@ export class World {
             return
         const steps = Math.min(MAX_STEPS, Math.max(1, Math.ceil(dt / MAX_SUBSTEP)))
         const step = dt / steps
+        // Gravedad × efecto (game/effects.js): una lectura por frame; sin
+        // efectos gravityOf devuelve 1 y se aplica la gravedad histórica.
+        let effects = null
+        try { effects = globalThis.__game?.shell?.effects ?? null } catch {}
+        const gravityMulFor = entity => {
+            if (!effects || typeof effects.gravityOf !== 'function')
+                return 1
+            const target = entity === this.player ? 'player'
+                : (entity?.uid != null ? String(entity.uid) : null)
+            if (target == null)
+                return 1
+            try {
+                const m = effects.gravityOf(target)
+                return Number.isFinite(m) && m > 0 ? m : 1
+            } catch { return 1 }
+        }
         for (const entity of this.entities) {
             if (!entity || typeof entity.update !== 'function')
                 continue
             // La entrada del frame se mantiene constante en todos los sub-steps.
             const external = entity.acceleration.copy()
+            const mul = gravityMulFor(entity)
+            const gravity = mul === 1 ? this.gravity
+                : { x: this.gravity.x * mul, y: this.gravity.y * mul }
             for (let i = 0; i < steps; i++) {
                 entity.acceleration.x = external.x
                 entity.acceleration.y = external.y
-                entity.applyForce(this.gravity)
+                entity.applyForce(gravity)
                 entity.update(step, this)
             }
         }

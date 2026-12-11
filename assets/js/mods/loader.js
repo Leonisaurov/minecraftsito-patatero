@@ -8,9 +8,19 @@ import {
 } from '../shell/storage.js'
 
 const SETTINGS_KEY = 'mcp.mods.v1'
-const CATALOG_URL = '/mods/mods.json'
+const CATALOG_URL = 'mods/mods.json'
 const ID_PATTERN = /^[a-z0-9-]+$/
-const FILE_PATTERN = /^\/mods\/[a-z0-9-]+\/(mod\.json|index\.js)$/
+// Slash inicial opcional: el catálogo usa rutas relativas al documento
+// (mods/<id>/...) para funcionar servido desde raíz o bajo subdirectorio.
+const FILE_PATTERN = /^\/?mods\/[a-z0-9-]+\/(mod\.json|index\.js)$/
+
+// Los import() dinámicos resuelven contra el MÓDULO, no el documento; las
+// rutas del catálogo son relativas al documento. Resolverlas contra
+// baseURI las hace absolutas sin cambiar la semántica en raíz.
+function docUrl(path) {
+    try { return new URL(path, globalThis.document?.baseURI ?? globalThis.location?.href).href }
+    catch { return path }
+}
 
 // v0 = {enabled, present, unreadable} sin `v`; v1 conserva sólo los booleanos
 // con id válido (present/unreadable son estado de sesión).
@@ -127,7 +137,7 @@ export async function enable(id) {
     // import para no informar de éxito si el registro falla.
     setCurrentMod(id)
     try {
-        await import(`${manifest.indexPath}?enable=${Date.now()}`)
+        await import(`${docUrl(manifest.indexPath)}?enable=${Date.now()}`)
     } catch (error) {
         fail(`import:${id}`, error)
         next.enabled[id] = false
@@ -293,7 +303,7 @@ async function execute() {
         }
         setCurrentMod(mod.id)
         try {
-            await import(mod.indexPath)
+            await import(docUrl(mod.indexPath))
         } catch (error) {
             fail(`import:${mod.id}`, error)
         } finally {

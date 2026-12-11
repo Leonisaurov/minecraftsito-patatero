@@ -2,7 +2,7 @@
     "mods": [
         {
             "id": "test-mod",
-            "path": "/mods/test-mod/mod.json",
+            "path": "mods/test-mod/mod.json",
             "enabled": true
         }
     ]

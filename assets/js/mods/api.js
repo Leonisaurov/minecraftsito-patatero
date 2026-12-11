@@ -66,6 +66,10 @@ const state = {
     gamemodeOwners: Object.create(null),
     huds: Object.create(null),
     hudOwners: Object.create(null),
+    entities: Object.create(null),
+    entityOwners: Object.create(null),
+    effects: Object.create(null),
+    effectOwners: Object.create(null),
     commands: new Map(),
     commandOwners: new Map(),
     views: Object.create(null),
@@ -200,7 +204,7 @@ function validId(id, kind) {
     return true
 }
 
-// La textura de un mod no puede salirse de /assets/images/: solo nombre de
+// La textura de un mod no puede salirse de assets/images/: solo nombre de
 // fichero plano (admite mayúsculas: texturas core como Empanadillas.png).
 const TEXTURE_FILE_PATTERN = /^[A-Za-z0-9-]+$/
 function sanitizeTextureOwner(def, id, context) {
@@ -455,6 +459,121 @@ export function registerGamemode(def = {}) {
  * game-shell la monta en camera.ui como SurvivalHud y la retira al desactivar
  * el mod. Los objetos sin draw no se montan (ver game-shell).
  */
+// Número finito acotado (sin coerción de strings/booleanos); null tras avisar.
+function boundedNumber(value, fallback, min, max, context) {
+    if (value === undefined)
+        return fallback
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+        warn(`${context}: debe ser un número finito en [${min}, ${max}] (recibido ${JSON.stringify(value)})`)
+        return null
+    }
+    return value
+}
+
+/**
+ * Tipo de entidad de mod para game/entities.js (EntityHost): {id, texture,
+ * width=1, height=1, health=10, gravity=22, speed=2, collide=true,
+ * persistent=true, onSpawn, onUpdate, onDamage, onDeath}. La textura es un
+ * nombre de fichero plano (mismo patrón que las texturas de bloque). Toda
+ * validación fallida avisa y devuelve null sin registrar nada.
+ */
+export function registerEntity(def = {}) {
+    const context = 'registerEntity'
+    if (!def || typeof def !== 'object' || Array.isArray(def)) {
+        warn(`${context}: definición no válida`)
+        return null
+    }
+    if (!validId(def.id, context))
+        return null
+    if (state.entities[def.id]) {
+        warn(`${context}: ${def.id} ya existe`)
+        return null
+    }
+    const texture = def.texture === undefined ? def.id : def.texture
+    if (typeof texture !== 'string' || !TEXTURE_FILE_PATTERN.test(texture)) {
+        warn(`${context}: textura no válida (${String(texture)}); debe ser un nombre de fichero plano`)
+        return null
+    }
+    const width = boundedNumber(def.width, 1, 0.05, 8, `${context} ${def.id} width`)
+    const height = boundedNumber(def.height, 1, 0.05, 8, `${context} ${def.id} height`)
+    const health = boundedNumber(def.health, 10, 0.01, 100000, `${context} ${def.id} health`)
+    const gravity = boundedNumber(def.gravity, 22, 0, 200, `${context} ${def.id} gravity`)
+    const speed = boundedNumber(def.speed, 2, 0, 50, `${context} ${def.id} speed`)
+    if (width == null || height == null || health == null || gravity == null || speed == null)
+        return null
+    for (const handler of ['onSpawn', 'onUpdate', 'onDamage', 'onDeath']) {
+        if (def[handler] !== undefined && typeof def[handler] !== 'function') {
+            warn(`${context} ${def.id}: ${handler} debe ser una función`)
+            return null
+        }
+    }
+    const entry = {
+        id: def.id, texture, width, height, health, gravity, speed,
+        collide: def.collide !== false,
+        persistent: def.persistent !== false,
+        onSpawn: def.onSpawn, onUpdate: def.onUpdate,
+        onDamage: def.onDamage, onDeath: def.onDeath,
+        mod: currentMod,
+    }
+    state.entities[def.id] = entry
+    state.entityOwners[def.id] = currentMod
+    emit()
+    return entry
+}
+
+const EFFECT_MODIFIERS = ['speed', 'mining', 'gravity', 'damageTaken']
+
+/**
+ * Efecto de estado para game/effects.js: {id, name=id, duration=30,
+ * maxLevel=4, modifiers:{speed, mining, gravity, damageTaken}}. Cada
+ * modificador presente es un multiplicador finito >0 acotado a 10; el host
+ * aplica mult^level. Devuelve la entrada o null tras avisar.
+ */
+export function registerEffect(def = {}) {
+    const context = 'registerEffect'
+    if (!def || typeof def !== 'object' || Array.isArray(def)) {
+        warn(`${context}: definición no válida`)
+        return null
+    }
+    if (!validId(def.id, context))
+        return null
+    if (state.effects[def.id]) {
+        warn(`${context}: ${def.id} ya existe`)
+        return null
+    }
+    const duration = boundedNumber(def.duration, 30, 0.01, 3600, `${context} ${def.id} duration`)
+    if (duration == null)
+        return null
+    let maxLevel = 4
+    if (def.maxLevel !== undefined) {
+        maxLevel = strictInt(def.maxLevel, 4, `${context} ${def.id} maxLevel`, 10)
+        if (maxLevel == null)
+            return null
+    }
+    const modifiers = {}
+    if (def.modifiers !== undefined) {
+        if (!def.modifiers || typeof def.modifiers !== 'object' || Array.isArray(def.modifiers)) {
+            warn(`${context} ${def.id}: modifiers debe ser un objeto`)
+            return null
+        }
+        for (const key of EFFECT_MODIFIERS) {
+            if (def.modifiers[key] === undefined)
+                continue
+            const mult = boundedNumber(def.modifiers[key], 1, 0.01, 10, `${context} ${def.id} modifiers.${key}`)
+            if (mult == null)
+                return null
+            modifiers[key] = mult
+        }
+    }
+    const name = typeof def.name === 'string' && def.name.trim()
+        ? def.name.trim().slice(0, 64) : def.id
+    const entry = { id: def.id, name, duration, maxLevel, modifiers, mod: currentMod }
+    state.effects[def.id] = entry
+    state.effectOwners[def.id] = currentMod
+    emit()
+    return entry
+}
+
 export function registerHud(def = {}) {
     if (!def || typeof def !== 'object') {
         warn('registerHud: definición no válida')
@@ -593,9 +712,47 @@ export function notify(name, context = {}) {
     return context
 }
 
+export const COMMAND_ARG_TYPES = new Set([
+    'block', 'item', 'entity', 'effect', 'gamemode', 'number', 'selector', 'string',
+])
+
+// Sanea args:[{name, type, required, values}]; las entradas inválidas se
+// descartan con aviso (el comando sigue registrándose con el resto).
+function sanitizeCommandArgs(args, context) {
+    if (args === undefined)
+        return []
+    if (!Array.isArray(args)) {
+        warn(`${context}: args debe ser un array; se ignora`)
+        return []
+    }
+    const out = []
+    for (const arg of args) {
+        if (!arg || typeof arg !== 'object' || typeof arg.name !== 'string' || !arg.name.trim()) {
+            warn(`${context}: argumento sin nombre válido; se descarta`)
+            continue
+        }
+        const type = arg.type === undefined ? 'string' : arg.type
+        if (!COMMAND_ARG_TYPES.has(type)) {
+            warn(`${context}: tipo de argumento no válido (${String(type)}); se descarta ${arg.name}`)
+            continue
+        }
+        const entry = { name: arg.name.trim(), type, required: arg.required === true }
+        if (Array.isArray(arg.values))
+            entry.values = arg.values.filter(v => typeof v === 'string' && v).slice(0, 64)
+        out.push(entry)
+    }
+    return out
+}
+
+/**
+ * registerCommand(name, handlerFn | {run|handler, aliases, usage,
+ * description, args}). La forma función se guarda tal cual (compat); la
+ * forma objeto se normaliza a {run, aliases, usage, description, args} para
+ * que shell/commands.js la exponga en /help y en el autocompletado.
+ */
 export function registerCommand(name, handler) {
     const clean = String(name ?? '').replace(/^\/+/, '')
-    if (!ID_PATTERN.test(clean) || typeof handler !== 'function') {
+    if (!ID_PATTERN.test(clean)) {
         warn(`registerCommand: comando no válido (${name})`)
         return false
     }
@@ -603,7 +760,27 @@ export function registerCommand(name, handler) {
         warn(`registerCommand: /${clean} está reservado; no se puede reemplazar`)
         return false
     }
-    state.commands.set(clean, handler)
+    let spec = handler
+    if (typeof handler !== 'function') {
+        if (!handler || typeof handler !== 'object') {
+            warn(`registerCommand: comando no válido (${name})`)
+            return false
+        }
+        const run = typeof handler.run === 'function' ? handler.run : handler.handler
+        if (typeof run !== 'function') {
+            warn(`registerCommand: /${clean} sin función run/handler`)
+            return false
+        }
+        spec = {
+            run,
+            aliases: Array.isArray(handler.aliases)
+                ? handler.aliases.filter(a => typeof a === 'string' && a).slice(0, 8) : [],
+            usage: typeof handler.usage === 'string' ? handler.usage : `/${clean}`,
+            description: typeof handler.description === 'string' ? handler.description : '',
+            args: sanitizeCommandArgs(handler.args, `registerCommand /${clean}`),
+        }
+    }
+    state.commands.set(clean, spec)
     state.commandOwners.set(clean, currentMod)
     emit()
     return true
@@ -811,6 +988,24 @@ export function clearMod(modId) {
         huds.push(id)
     }
 
+    const entities = []
+    for (const id of Object.keys(state.entities)) {
+        if (state.entityOwners[id] !== modId && state.entities[id]?.mod !== modId)
+            continue
+        delete state.entities[id]
+        delete state.entityOwners[id]
+        entities.push(id)
+    }
+
+    const effects = []
+    for (const id of Object.keys(state.effects)) {
+        if (state.effectOwners[id] !== modId && state.effects[id]?.mod !== modId)
+            continue
+        delete state.effects[id]
+        delete state.effectOwners[id]
+        effects.push(id)
+    }
+
     // Retirar los listeners que este mod registró: si no, al reactivar se
     // vuelve a importar el módulo y nhau muchos listeners para el mismo evento.
     for (const dispose of state.listenerOwners?.get(modId) ?? [])
@@ -820,12 +1015,12 @@ export function clearMod(modId) {
     if (!blocks.length && !items.length && !overrides.size && !hooks.length &&
         !commands.length && !generators.length && !biomes.length &&
         !views.length && !recipes.length && !smelts.length && !fuels.length &&
-        !gamemodes.length && !huds.length)
+        !gamemodes.length && !huds.length && !entities.length && !effects.length)
         return false
     emit({
         type: 'mod-disabled', mod: modId, blocks, items,
         overrides: [...overrides], hooks, commands, commandRuns, generators,
-        biomes, recipes, views, smelts, fuels, gamemodes, huds,
+        biomes, recipes, views, smelts, fuels, gamemodes, huds, entities, effects,
     })
     return true
 }
@@ -848,6 +1043,8 @@ export const api = {
     registerFuel,
     registerGamemode,
     registerHud,
+    registerEntity,
+    registerEffect,
     registerTexture,
     getRegistries,
     clearMod,

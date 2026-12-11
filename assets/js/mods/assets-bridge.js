@@ -50,9 +50,10 @@ function decorate(graphic, id, texture) {
 function graphicFor(id, texture, fallback) {
     const target = typeof texture === 'string' && texture ? texture : id
     const source = BLOCKS[target] ?? ITEMS[target]
-    // Un bloque de mod puede traer su propio PNG (p. ej. /assets/images/horno.png).
+    // Un bloque de mod puede traer su propio PNG (p. ej. assets/images/horno.png,
+    // relativo al documento para funcionar bajo subdirectorio).
     // Sin esto el puente caía al pasto aunque la textura existiera en disco.
-    const loaded = source ? null : loadImage(`/assets/images/${target}.png`)
+    const loaded = source ? null : loadImage(`assets/images/${target}.png`)
     const img = source?.img ?? loaded ?? fallback?.img ?? null
     if (!source && !loaded)
         warn(`textura "${target}" de ${id} no existe; se usa la de respaldo`)

@@ -1,6 +1,6 @@
 "use strict"
 
-import { BLOCKS } from "../graphics/game_assets.js"
+import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { Cord } from "../ui/measures/cord.js"
 import { api as modApi, onChange as modOnChange } from "../mods/api.js"
 import { worlds } from "./worlds.js"
@@ -36,6 +36,27 @@ export function setWorldTime(value) {
 }
 // El core posee estos aliases; un mod no puede secuestrarlos (H-02).
 const RESERVED_ALIAS_OWNERS = { '?': 'help', 'i': 'inventory' }
+
+// Tipos de argumento con autocompletado (metadatos de registerCommand).
+const ARG_TYPES = new Set([
+    'block', 'item', 'entity', 'effect', 'gamemode', 'number', 'selector', 'string',
+])
+
+function sanitizeArgs(args) {
+    if (!Array.isArray(args))
+        return []
+    const out = []
+    for (const arg of args) {
+        if (!arg || typeof arg !== 'object' || typeof arg.name !== 'string' || !arg.name.trim())
+            continue
+        const type = ARG_TYPES.has(arg.type) ? arg.type : 'string'
+        const entry = { name: arg.name.trim(), type, required: arg.required === true }
+        if (Array.isArray(arg.values))
+            entry.values = arg.values.filter(v => typeof v === 'string' && v).slice(0, 64)
+        out.push(entry)
+    }
+    return out
+}
 
 // Los bloques son registros {name, img}; String(block) debe ser legible en el log
 // y para quien consulte el mapa desde fuera (map.get devuelve el registro).
@@ -232,6 +253,8 @@ export function createCommands(options = {}) {
     const api = options.api ?? modApi
     const mods = options.mods ?? api?.mods ?? null
     const worldId = options.worldId ?? null
+    const entitiesOption = options.entities ?? null
+    const effectsOption = options.effects ?? null
     const seed = options.seed ?? 'sample-world'
     const effectiveSeed = world?.seed ?? seed
     if (world && world.seed == null)
@@ -322,6 +345,10 @@ export function createCommands(options = {}) {
             name: key,
             usage: typeof definition.usage === 'string' ? definition.usage : `/${key}`,
             description: typeof definition.description === 'string' ? definition.description : '',
+            args: sanitizeArgs(definition.args),
+            // Los comandos del núcleo no se listan con detalle en /help; los
+            // de mods sí enseñan usage+description (contrato cons2/A).
+            core: registeringBaseline === true,
             priority,
             run: definition.run,
         }
@@ -370,12 +397,78 @@ export function createCommands(options = {}) {
         return fallback
     }
 
+    // Fachadas de entidades/efectos: opción explícita o __game.shell.
+    function entitiesFacade() {
+        try {
+            return entitiesOption ?? globalThis.__game?.shell?.entities ?? null
+        } catch { return entitiesOption }
+    }
+
+    function effectsFacade() {
+        try {
+            return effectsOption ?? globalThis.__game?.shell?.effects ?? null
+        } catch { return effectsOption }
+    }
+
+    function registryIds(sourceName) {
+        try { return Object.keys(api?.getRegistries?.()?.[sourceName] ?? {}) } catch { return [] }
+    }
+
+    // Candidatos desde los metadatos tipados del comando (args[i].type/values).
+    // Devuelve null si el argumento no tiene metadato útil (manda el mapa fijo).
+    function candidatesFromMeta(entry, argIndex, blockCandidates) {
+        const arg = entry?.args?.[argIndex]
+        if (!arg)
+            return null
+        if (Array.isArray(arg.values) && arg.values.length)
+            return arg.values.map(v => ({ value: String(v), label: arg.type }))
+        switch (arg.type) {
+            case 'block':
+                return blockCandidates()
+            case 'item': {
+                const ids = [...new Set([...Object.keys(ITEMS ?? {}), ...registryIds('items')])]
+                    .filter(id => id !== 'air')
+                    .sort()
+                return ids.map(id => ({ value: id, label: 'item' }))
+            }
+            case 'entity':
+                return registryIds('entities').sort()
+                    .map(id => ({ value: id, label: 'entidad' }))
+            case 'effect':
+                return registryIds('effects').sort()
+                    .map(id => ({ value: id, label: 'efecto' }))
+            case 'gamemode': {
+                const registered = registryIds('gamemodes')
+                return [...new Set(['creative', 'survival', ...registered])]
+                    .sort()
+                    .map(value => ({ value, label: 'modo' }))
+            }
+            case 'selector': {
+                const out = [
+                    { value: 'jugador', label: 'jugador' },
+                    { value: '@p', label: 'jugador más cercano' },
+                ]
+                try {
+                    for (const inst of entitiesFacade()?.list?.() ?? [])
+                        out.push({ value: `#${inst.uid}`, label: String(inst.typeId ?? 'entidad') })
+                } catch {}
+                return out
+            }
+            default:
+                return []
+        }
+    }
+
     /** Candidatos para el argumento que se está escribiendo (argIndex 0-based). */
     function argumentCandidates(command, prefix, argIndex = 0) {
         const ids = Object.keys(api?.getRegistries?.()?.blocks ?? {})
             .filter(id => id !== 'air' && id)
             .sort()
         const blockCandidates = () => ids.map(id => ({ value: id, label: 'bloque' }))
+        const entry = registry.get(command) ?? registry.get(aliases.get(command) ?? '')
+        const fromMeta = entry ? candidatesFromMeta(entry, argIndex, blockCandidates) : null
+        if (fromMeta != null)
+            return fromMeta
         if (command === 'set' || command === 'give' || command === 'setblock')
             return argIndex === 0 ? blockCandidates() : []
         if (command === 'fill')
@@ -497,6 +590,8 @@ export function createCommands(options = {}) {
             extra.fromBlockOrigin === true
         return {
             world, player, camera, map, inventory, ui, api, mods, survival,
+            get entities() { return entitiesFacade() },
+            get effects() { return effectsFacade() },
             seed: effectiveSeed, worldId,
             command: name,
             source, fromBlock, depth, blockOrigin,
@@ -531,13 +626,8 @@ export function createCommands(options = {}) {
             remember(text)
         const key = normalizeName(tokens[0])
         const entry = registry.get(key) ?? registry.get(aliases.get(key) ?? '')
-        if (!entry) {
-            // Sin entidades ni efectos en 2D: /summon y /effect no se fingen
-            // ni ensucian /help; responden un error honesto.
-            if (key === 'summon' || key === 'effect')
-                return error(`/${key} no soportado en 2D: este juego no tiene entidades ni efectos.`)
+        if (!entry)
             return error(`Comando desconocido: /${key}. Usa /help.`)
-        }
         const previousCommand = currentCommand
         currentCommand = key
         try {
@@ -565,13 +655,22 @@ export function createCommands(options = {}) {
             run: () => {
                 const names = [...registry.keys()].sort().map(name => `/${name}`)
                 const extra = [...aliases.keys()].sort().map(name => `/${name}`)
-                return `Comandos: ${names.join(', ')}${extra.length ? ` (alias: ${extra.join(', ')})` : ''}`
+                const first = `Comandos: ${names.join(', ')}${extra.length ? ` (alias: ${extra.join(', ')})` : ''}`
+                const modLines = [...registry.entries()]
+                    .filter(([, e]) => e && !e.core && (e.description || (e.usage && e.usage !== `/${e.name}`)))
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([, e]) => `${e.usage}${e.description ? ` — ${e.description}` : ''}`)
+                return modLines.length ? `${first}\n${modLines.join('\n')}` : first
             },
         })
 
         registerCommand('give', {
             usage: '/give <bloque> [n]',
             description: 'Añade bloques al hotbar.',
+            args: [
+                { name: 'bloque', type: 'block', required: true },
+                { name: 'cantidad', type: 'number' },
+            ],
             run: (args, ctx) => {
                 const found = resolveBlock(args[0], ctx.api)
                 if (!found)
@@ -619,15 +718,22 @@ export function createCommands(options = {}) {
                 return null
             })
 
+        const blockArgs = [
+            { name: 'bloque', type: 'block', required: true },
+            { name: 'x', type: 'number' },
+            { name: 'y', type: 'number' },
+        ]
         registerCommand('set', {
             usage: '/set <bloque> [x] [y]',
             description: 'Coloca un bloque; ~N es relativo al jugador. Requiere /confirm.',
+            args: blockArgs,
             run: setRun,
         })
 
         registerCommand('setblock', {
             usage: '/setblock <bloque> [x] [y]',
             description: 'Coloca un bloque en una coordenada (alias semántico de /set); ~N relativo. Requiere /confirm.',
+            args: blockArgs,
             run: setRun,
         })
 
@@ -788,9 +894,108 @@ export function createCommands(options = {}) {
             },
         })
 
+        registerCommand('summon', {
+            usage: '/summon <entidad> [x] [y]',
+            description: 'Invoca una entidad registrada por un mod; imprime «entidad#uid».',
+            args: [
+                { name: 'entidad', type: 'entity', required: true },
+                { name: 'x', type: 'number' },
+                { name: 'y', type: 'number' },
+            ],
+            run: (args, ctx) => {
+                const facade = ctx.entities ?? entitiesFacade()
+                if (!facade || typeof facade.spawn !== 'function')
+                    return ctx.error('/summon no disponible: el sistema de entidades no está instalado.')
+                const typeId = args[0]
+                if (!typeId)
+                    return ctx.error('Uso: /summon <entidad> [x] [y].')
+                let registered = []
+                try { registered = Object.keys(ctx.api?.getRegistries?.()?.entities ?? {}) } catch {}
+                if (!registered.includes(typeId))
+                    return ctx.error(`Entidad desconocida: ${typeId}. Registradas: ${registered.length ? registered.join(', ') : '(ninguna)'}.`)
+                const pos = coordsFor(args, 1, ctx)
+                if (!pos)
+                    return ctx.error('Coordenadas inválidas; usa enteros o ~N.')
+                const inst = facade.spawn(typeId, pos.x, pos.y)
+                if (!inst)
+                    return ctx.error(`No se pudo invocar ${typeId} (¿límite de entidades alcanzado?).`)
+                return `Invocado ${typeId}#${inst.uid} en (${pos.x}, ${pos.y}).`
+            },
+        })
+
+        registerCommand('effect', {
+            usage: '/effect <efecto> [jugador|@p|#uid] [duración] [nivel]',
+            description: 'Aplica un efecto registrado al jugador o a una entidad.',
+            args: [
+                { name: 'efecto', type: 'effect', required: true },
+                { name: 'objetivo', type: 'selector' },
+                { name: 'duración', type: 'number' },
+                { name: 'nivel', type: 'number' },
+            ],
+            run: (args, ctx) => {
+                const facade = ctx.effects ?? effectsFacade()
+                if (!facade || typeof facade.apply !== 'function')
+                    return ctx.error('/effect no disponible: el sistema de efectos no está instalado.')
+                const id = args[0]
+                if (!id)
+                    return ctx.error('Uso: /effect <efecto> [jugador|@p|#uid] [duración] [nivel].')
+                let registered = []
+                try { registered = Object.keys(ctx.api?.getRegistries?.()?.effects ?? {}) } catch {}
+                if (!registered.includes(id))
+                    return ctx.error(`Efecto desconocido: ${id}. Registrados: ${registered.length ? registered.join(', ') : '(ninguno)'}.`)
+                const rest = args.slice(1)
+                let index = 0
+                let target = 'player'
+                let label = 'jugador'
+                const first = rest[0]
+                const looksNumeric = first !== undefined && /^[+-]?(\d+\.?\d*|\.\d+)$/.test(first)
+                if (first !== undefined && !looksNumeric) {
+                    const low = String(first).toLowerCase()
+                    if (low === 'jugador' || low === 'player' || low === '@p' || low === '@s') {
+                        index++
+                    } else if (String(first).startsWith('#')) {
+                        const uid = Number(String(first).slice(1))
+                        if (!Number.isInteger(uid) || uid <= 0)
+                            return ctx.error(`Objetivo inválido: ${first}; usa jugador, @p o #<uid>.`)
+                        const entities = ctx.entities ?? entitiesFacade()
+                        if (!entities?.get?.(uid))
+                            return ctx.error(`Entidad no encontrada: #${uid}.`)
+                        target = String(uid)
+                        label = `#${uid}`
+                        index++
+                    } else {
+                        return ctx.error(`Objetivo inválido: ${first}; usa jugador, @p o #<uid>.`)
+                    }
+                }
+                const opts = {}
+                if (rest[index] !== undefined) {
+                    const duration = Number(rest[index])
+                    if (!Number.isFinite(duration) || duration <= 0)
+                        return ctx.error(`Duración inválida: ${rest[index]}.`)
+                    opts.duration = duration
+                    index++
+                }
+                if (rest[index] !== undefined) {
+                    const level = Number(rest[index])
+                    if (!Number.isFinite(level) || level < 1)
+                        return ctx.error(`Nivel inválido: ${rest[index]}.`)
+                    opts.level = Math.floor(level)
+                    index++
+                }
+                const applied = facade.apply(id, target, opts)
+                if (!applied)
+                    return ctx.error(`No se pudo aplicar el efecto ${id} a ${label}.`)
+                return `Efecto ${id} aplicado a ${label} (${applied.remaining}s, nivel ${applied.level}).`
+            },
+        })
+
         registerCommand('tp', {
             usage: '/tp <x> <y>',
             description: 'Teletransporta al jugador; ~N es relativo. Requiere /confirm.',
+            args: [
+                { name: 'x', type: 'number', required: true },
+                { name: 'y', type: 'number', required: true },
+            ],
             run: requireConfirm(
                 (args, ctx) => {
                     const pos = coordsFor(args, 0, ctx)
@@ -845,6 +1050,7 @@ export function createCommands(options = {}) {
         registerCommand('gamemode', {
             usage: '/gamemode [survival|creative]',
             description: 'Alterna entre supervivencia y creativo (o fija el modo).',
+            args: [{ name: 'modo', type: 'gamemode' }],
             run: (args, ctx) => {
                 if (!ctx.survival)
                     return ctx.error('Supervivencia no disponible.')

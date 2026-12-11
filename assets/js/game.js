@@ -41,6 +41,29 @@ notify_click(camera)
 const survival = new Survival({ worldId: session.worldId, world, player, camera })
 survival.installHud(camera)
 
+// Temporización por fases para __game.debug().perf (tests/perf-cons2.mjs):
+// sim = hooks+mundo+supervivencia+cámara (sin draw), render = draw()
+// completo, ui = overlay.tick() medido con un wrapper tras installShell.
+// Acumuladores planos: 3 lecturas de reloj por fase y frame, sin objetos.
+const perfLive = {
+    frames: 0,
+    simTotalMs: 0, simLastMs: 0, simMaxMs: 0,
+    renderTotalMs: 0, renderLastMs: 0, renderMaxMs: 0,
+    uiTotalMs: 0, uiLastMs: 0, uiMaxMs: 0,
+}
+const PERF_FIELDS = {
+    sim: ['simTotalMs', 'simLastMs', 'simMaxMs'],
+    render: ['renderTotalMs', 'renderLastMs', 'renderMaxMs'],
+    ui: ['uiTotalMs', 'uiLastMs', 'uiMaxMs'],
+}
+const perfAdd = (phase, ms) => {
+    const [total, last, max] = PERF_FIELDS[phase]
+    perfLive[total] += ms
+    perfLive[last] = ms
+    if (ms > perfLive[max])
+        perfLive[max] = ms
+}
+
 // Un único contexto mutable por frame: los hooks reciben siempre el mismo
 // objeto; sólo se reescriben sus campos (ni un objeto nuevo por frame).
 const frameCtx = {
@@ -127,6 +150,7 @@ const isUiBlocking = () =>
     hasBlockingOverlay()
 
 const update = dt => {
+    const perfT0 = performance.now()
     frameCtx.dt = dt
     frameCtx.phase = 'before'
     notifyHooks('player:beforeUpdate')
@@ -157,7 +181,15 @@ const update = dt => {
     // digital cuando hay inclinación; el teclado sigue siendo todo/nada.
     const analog = (blocked || suppressHeld) ? 0 : axisX()
     const digital = (right ? 1 : 0) - (left ? 1 : 0)
-    a.x = blocked ? 0 : (analog !== 0 ? analog : digital) * ACCEL
+    // Efecto de velocidad (game/effects.js): multiplicador sobre ACCEL; sin
+    // efectos speedOf devuelve 1 y la aceleración es la histórica.
+    let speedMul = 1
+    try {
+        const m = globalThis.__game?.shell?.effects?.speedOf?.('player')
+        if (Number.isFinite(m) && m > 0)
+            speedMul = m
+    } catch {}
+    a.x = blocked ? 0 : (analog !== 0 ? analog : digital) * ACCEL * speedMul
     a.y = 0
     player.applyForce(a)
     if (!blocked) {
@@ -194,9 +226,15 @@ const update = dt => {
     notifyHooks('player:update')
     camera.update(dt)
     notifyHooks('camera:update')
+    const perfDrawStart = performance.now()
+    perfAdd('sim', perfDrawStart - perfT0)
     draw()
+    const perfAfterDraw = performance.now()
+    perfAdd('render', perfAfterDraw - perfDrawStart)
     frameCtx.phase = 'after'
     notifyHooks('frame')
+    perfAdd('sim', performance.now() - perfAfterDraw)
+    perfLive.frames++
 }
 
 keyUp(ACTIONS.INVENTORY, () => {
@@ -277,6 +315,12 @@ const hook = {
             worldId: session.worldId,
             stats: { ...world.stats },
             tiles: camera.tiles,
+            perf: {
+                ...perfLive,
+                simAvgMs: perfLive.frames ? perfLive.simTotalMs / perfLive.frames : 0,
+                renderAvgMs: perfLive.frames ? perfLive.renderTotalMs / perfLive.frames : 0,
+                uiAvgMs: perfLive.frames ? perfLive.uiTotalMs / perfLive.frames : 0,
+            },
             snapshot: hook.snapshot(),
         }
     },
@@ -288,5 +332,20 @@ await installShell({
     worldId: session.worldId,
     seed: session.seed,
 })
+
+// Medición de la fase UI sin tocar shell/: wrapper sobre overlay.tick()
+// (attachOverlayDraw lo invoca como método, así que la propiedad manda).
+try {
+    const ov = globalThis.__game?.shell?.overlay
+    if (ov && typeof ov.tick === 'function' && !ov.__cons2PerfWrapped) {
+        const origTick = ov.tick.bind(ov)
+        ov.__cons2PerfWrapped = true
+        ov.tick = (...args) => {
+            const start = performance.now()
+            try { return origTick(...args) }
+            finally { perfAdd('ui', performance.now() - start) }
+        }
+    }
+} catch {}
 
 await setUpdate(update)
