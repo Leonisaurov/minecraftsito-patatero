@@ -2,16 +2,27 @@
     margin: 0;
     padding: 0;
 
-    overflow: hide;
+    overflow: hidden;
     scrollbar-width: none;
+}
 
-    touch-action: none;
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 /* El cursor se oculta solo dentro del lienzo del juego; los menús y la
    consola mantienen el puntero del sistema. */
 body.game canvas {
     cursor: none;
+    touch-action: none;
 }
 
 body::-webkit-scrollbar {

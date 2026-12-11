@@ -1,9 +1,15 @@
 import { BLOCKS } from "../graphics/game_assets.js";
+import { isSolidBlock } from "./blocks.js"
 import { Cord } from '../ui/measures/cord.js'
+import { parseCoord, coordKeyOf } from '../utils.js'
 
 import { createNoise2D } from './simplex-noise.js';
 import alea from './alea.js'
 import { ORIENTATION, Struct, STRUCTS, Tree } from "./structs.js";
+
+// Las cuatro fases de crecimiento del trigo. La generación reparte todas para
+// que el mundo muestre el ciclo completo, no sólo la semilla (etapa 0).
+const WHEAT_STAGES = [BLOCKS.trigo, BLOCKS['trigo-2'], BLOCKS['trigo-3'], BLOCKS['trigo-4']]
 
 const CHUNK_SIZE = 16
 const MAX_CHUNKS = 64
@@ -13,28 +19,11 @@ const DEFAULT_SEED = 'sample-world'
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 
 /**
- * Acepta un Cord, un objeto {x,y} o las claves canónicas que usa edits.js:
- * `(x, y)` y `x:y`. Así la hidratación y el jugador comparten índice.
+ * Único parser de coordenadas (utils.js): acepta Cord, {x,y} y las claves
+ * canónicas `(x, y)` / `x:y`. Así la hidratación y el jugador comparten índice.
  */
-function coordParts(cord) {
-    if (cord && typeof cord === 'object' &&
-        Number.isFinite(cord.x) && Number.isFinite(cord.y))
-        return { x: Math.round(cord.x), y: Math.round(cord.y) }
-    const text = String(cord ?? '')
-    const colon = /^\s*(-?\d+)\s*:\s*(-?\d+)\s*$/.exec(text)
-    if (colon)
-        return { x: Number(colon[1]), y: Number(colon[2]) }
-    const paren = /^\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*$/.exec(text)
-    if (paren)
-        return { x: Number(paren[1]), y: Number(paren[2]) }
-    return null
-}
-
-function coordKey(x, y) { return `(${x}, ${y})` }
-function chunkKey(x, y) {
-    return `${Math.floor(x / CHUNK_SIZE)}:${Math.floor(y / CHUNK_SIZE)}`
-}
-function cellKey(x, y) { return `${x}:${y}` }
+const coordParts = parseCoord
+const coordKey = coordKeyOf
 
 /**
  * `onSet(cord, block, origin)` es la costura explícita entre el mapa y la
@@ -62,6 +51,25 @@ export class Map {
     #generatorKey = null
     #generatorRegistry = null
     #genCtx = null
+    #cordsByNum = null
+    /** Cord reutilizado para notificar onSet con origen 'generate': edits.js
+     *  sólo lee (x, y) y nunca guarda la referencia; las escrituras del
+     *  jugador/mod sí reciben un Cord nuevo por si alguien lo retiene. */
+    #notifyCord = new Cord(0, 0)
+
+    /** Clave numérica sin colisiones para |x|,|y| <= 2^20 (COORD_LIMIT=1e6). */
+    #cordNum(x, y) {
+        if (x >= -1048576 && x <= 1048576 && y >= -1048576 && y <= 1048576)
+            return (x + 1048576) * 2097152 + (y + 1048576)
+        return coordKey(x, y) // fuera de rango: clave string, sin colisiones
+    }
+
+    /** Clave del chunk: numérica en rango seguro, string fuera de él. */
+    #chunkKeyNum(cx, cy) {
+        if (cx >= -32768 && cx <= 32767 && cy >= -32768 && cy <= 32767)
+            return (cx + 32768) * 65536 + (cy + 32768)
+        return `${cx}:${cy}`
+    }
 
     constructor(seed = DEFAULT_SEED, onSet = null) {
         this.onSet = typeof onSet === 'function' ? onSet : null
@@ -70,10 +78,21 @@ export class Map {
         // como fuente de verdad; la generación NUNCA escribe aquí.
         this.cords = {}
 
+        // Índice numérico de cords para el hot path (getXY/colisiones): evitar
+        // el hasOwnProperty con clave string por celda. La fuente de verdad
+        // sigue siendo `cords` (edits.js la serializa): el índice es un cache
+        // con lazy backfill (cualquier entrada de cords que falte en el índice
+        // se incorpora en la primera consulta) y deleteCord() lo mantiene al
+        // día en el único borrado directo (edits.reset).
+        this.#cordsByNum = new globalThis.Map()
+
         // caché LRU de celdas generadas, agrupada en chunks de 16×16.
         // globalThis.Map: el nombre `Map` está tomado por esta propia clase.
+        // Claves numéricas (cx+32768)*65536+(cy+32768); fuera de rango, string.
+        // Cada chunk es {cx, cy, cells: Map<lx + ly*16, block>}.
         this.chunks = new globalThis.Map()
         this.heightCache = new globalThis.Map()
+        this.waterCache = new globalThis.Map()
         this.biomeCache = new globalThis.Map()
         this.treeCache = new globalThis.Map()
         this.decoCache = new globalThis.Map()
@@ -95,6 +114,7 @@ export class Map {
     clearGenerated() {
         this.chunks.clear()
         this.heightCache.clear()
+        this.waterCache.clear()
         this.biomeCache.clear()
         this.treeCache.clear()
         this.decoCache.clear()
@@ -188,6 +208,7 @@ export class Map {
         return {
             chunks: this.chunks.size,
             height: this.heightCache.size,
+            water: this.waterCache.size,
             biome: this.biomeCache.size,
             tree: this.treeCache.size,
             deco: this.decoCache.size,
@@ -201,12 +222,12 @@ export class Map {
     generatedEntries() {
         const pairs = []
         for (const chunk of this.chunks.values()) {
-            for (const [cell, block] of chunk) {
-                const colon = cell.indexOf(':')
-                pairs.push([
-                    coordKey(Number(cell.slice(0, colon)), Number(cell.slice(colon + 1))),
-                    block,
-                ])
+            const baseX = chunk.cx * CHUNK_SIZE
+            const baseY = chunk.cy * CHUNK_SIZE
+            for (const [cell, block] of chunk.cells) {
+                const lx = cell % CHUNK_SIZE
+                const ly = (cell - lx) / CHUNK_SIZE
+                pairs.push([coordKey(baseX + lx, baseY + ly), block])
             }
         }
         return pairs
@@ -229,17 +250,21 @@ export class Map {
     }
 
     #putGenerated(x, y, block) {
-        const key = chunkKey(x, y)
+        const cx = Math.floor(x / CHUNK_SIZE)
+        const cy = Math.floor(y / CHUNK_SIZE)
+        const key = this.#chunkKeyNum(cx, cy)
         let chunk = this.chunks.get(key)
         if (!chunk) {
-            chunk = new globalThis.Map()
+            chunk = { cx, cy, cells: new globalThis.Map() }
             if (this.chunks.size >= MAX_CHUNKS) {
                 const oldest = this.chunks.keys().next().value
                 if (oldest !== undefined)
                     this.chunks.delete(oldest)
             }
         }
-        chunk.set(cellKey(x, y), block)
+        // lx/ly ∈ [0, 15] siempre (cx/cy son floor), así que la clave celda
+        // cabe en un número pequeño: cero strings en el hot path.
+        chunk.cells.set((x - cx * CHUNK_SIZE) + (y - cy * CHUNK_SIZE) * CHUNK_SIZE, block)
         this.#touchChunk(key, chunk)
     }
 
@@ -252,13 +277,11 @@ export class Map {
         return true
     }
 
-    /** Presencia de árbol en la raíz x; depende sólo de seed y x. */
-    #treeAt(x) {
-        const cached = this.treeCache.get(x)
-        if (cached !== undefined) {
-            this.#remember(this.treeCache, x, cached)
-            return cached
-        }
+    /** Probabilidad pura de que la columna x sea raíz de árbol. */
+    #treeChance(x) {
+        // Un árbol no nace en una columna sumergida.
+        if (this.heightAt(x) <= this.waterLevel(x))
+            return false
         const biome = this.biomeAt(x)
         const hum = (this.nHum(x / 70, 0) + 1) / 2
         let chance = 0.10 + 0.25 * hum
@@ -268,13 +291,27 @@ export class Map {
             chance += 0.05
         else if (biome === 'seco')
             chance -= 0.06
-
-        let ok = chance > 0 && this.#flatForTree(x) &&
+        return chance > 0 && this.#flatForTree(x) &&
             alea(`${this.seed}:tree:${x}`)() < chance
-        // Hueco libre: una copa no nace encima de otra ya elegida a la izquierda.
+    }
+
+    /**
+     * Presencia de árbol en la raíz x; función PURA de (seed, x) para CUALQUIER
+     * x (incluyendo negativo). El veto consulta #treeChance de las 4 columnas
+     * previas en vez de recursar: finito, memoizado e independiente del orden
+     * de generación (R5E-2 + sonda ascendente/descendente). Ser conservador
+     * (vetar chances, no árboles ya elegidos) evita copas solapadas.
+     */
+    #treeAt(x) {
+        const cached = this.treeCache.get(x)
+        if (cached !== undefined) {
+            this.#remember(this.treeCache, x, cached)
+            return cached
+        }
+        let ok = this.#treeChance(x)
         if (ok) {
             for (let c = x - 4; c < x; c++) {
-                if (this.#treeAt(c)) {
+                if (this.#treeChance(c)) {
                     ok = false
                     break
                 }
@@ -291,9 +328,14 @@ export class Map {
         if (value === undefined) {
             const roll = alea(`${this.seed}:deco:${x}`)()
             const placed = roll < 0.20 || ((x % 11) + 11) % 11 === 4
-            value = placed
-                ? (this.biomeAt(x) === 'seco' ? BLOCKS.trigo : BLOCKS.flor)
-                : null
+            if (!placed)
+                value = null
+            else if (this.biomeAt(x) === 'seco') {
+                // Fase determinista por columna: las cuatro etapas conviven.
+                const stage = Math.floor(alea(`${this.seed}:wheat:${x}`)() * WHEAT_STAGES.length)
+                value = WHEAT_STAGES[stage]
+            } else
+                value = BLOCKS.flor
         }
         this.#remember(this.decoCache, x, value)
         return value
@@ -305,6 +347,9 @@ export class Map {
      * su fila inferior (offset.y=1) se asienta sobre h(c)+1.
      */
     #treeBlockAt(x, y) {
+        // Las hojas bajo el nivel del agua se ahogan: no se dibujan.
+        if (y <= this.waterLevel(x))
+            return null
         for (let c = x - 4; c <= x + 4; c++) {
             if (!this.#treeAt(c))
                 continue
@@ -321,18 +366,75 @@ export class Map {
         return null
     }
 
+    /** ¿Hay copa de árbol justo encima de esta columna? */
+    #underCanopy(x) {
+        return !!this.#treeBlockAt(x, this.heightAt(x) + 2)
+    }
+
+    /**
+     * Flor/trigo en h+1. Si la columna está bajo una copa, la planta se
+     * desplaza a un vecino llano y libre: en 2D una flor bajo las hojas queda
+     * tapada. El destino se deriva sólo de (seed, x) y del vecino —sin escribir
+     * en otra columna ni PRNG global— para no romper el determinismo.
+     */
+    #flowerAt(x) {
+        if (this.#underCanopy(x))
+            return null
+        const h = this.heightAt(x)
+        const own = this.#decoAt(x)
+        if (own)
+            return own
+        for (const n of [x - 1, x + 1]) {
+            if (!this.#decoAt(n) || !this.#underCanopy(n) || this.heightAt(n) !== h)
+                continue
+            // Preferir el vecino derecho; si está ocupado, el izquierdo.
+            let dest = null
+            if (!this.#underCanopy(n + 1) && this.heightAt(n + 1) === h)
+                dest = n + 1
+            else if (!this.#underCanopy(n - 1) && this.heightAt(n - 1) === h)
+                dest = n - 1
+            if (dest !== x)
+                continue
+            // Evitar que dos vecinos desplacen su flor a la misma celda:
+            // gana el vecino izquierdo.
+            if (n === x + 1 && this.#decoAt(x - 1) && this.#underCanopy(x - 1) &&
+                !this.#underCanopy(x))
+                continue
+            return this.#decoAt(n)
+        }
+        return null
+    }
+
+    /** Nivel del agua: los valles bajos se inundan de forma determinista.
+     *  Caché LRU por columna: la consulta por celda en #baseBlock,
+     *  #treeBlockAt y #corridorClear re-evaluaba el ruido cada vez. */
+    waterLevel(x) {
+        const xi = Math.round(x)
+        let value = this.waterCache.get(xi)
+        if (value === undefined)
+            value = 8 + 1.2 * this.nCont(xi / 140, 0)
+        this.#remember(this.waterCache, xi, value)
+        return value
+    }
+
     /** Terreno base de la celda, sin overrides ni árboles. */
     #baseBlock(x, y) {
         const h = this.heightAt(x)
-        if (y > h)
-            return y === h + 1 ? (this.#decoAt(x) ?? BLOCKS.air) : BLOCKS.air
+        if (y > h) {
+            // Agua superficial:charset h+1..nivel, sin escribir en cords.
+            if (y <= this.waterLevel(x))
+                return BLOCKS.agua
+            return y === h + 1 ? (this.#flowerAt(x) ?? BLOCKS.air) : BLOCKS.air
+        }
         if (y <= 0)
             return BLOCKS.command
         if (y === h)
             return this.biomeAt(x) === 'seco' ? BLOCKS.tierra : BLOCKS.grass
-        if (y < h - 4 && y > 2 && this.nCueva(x / 13, y / 11) > 0.72)
+        // Boca de cueva y menas en la franja que realmente ve la cámara de
+        // 5 teselas (y ∈ [h-4, h-1]); antes quedaban enterradas y nunca se veían.
+        if (y < h && y >= h - 4 && y > 2 && this.nCueva(x / 13, y / 11) > 0.72)
             return BLOCKS.air
-        if (y < h - 5 && this.nMena(x / 5, y / 5) > 0.86)
+        if (y < h && y >= h - 4 && this.nMena(x / 5, y / 5) > 0.86)
             return BLOCKS.empanadillas
         const dirt = clamp(3 + Math.floor((this.nDirt(x / 9, 0) + 1) * 1.5), 3, 5)
         if (y > h - dirt)
@@ -342,18 +444,47 @@ export class Map {
 
     set_map(cord, block, origin = 'player') {
         const parts = coordParts(cord)
+        if (!parts) {
+            // Cord no numérico (legado): clave literal, igual que antes.
+            this.cords[String(cord)] = block
+            this.onSet?.(cord, block, origin)
+            return block
+        }
+        return this.#setXY(parts.x, parts.y, block, origin)
+    }
+
+    /** Núcleo numérico de set_map; generateXY lo usa sin asignar un Cord. */
+    #setXY(x, y, block, origin) {
         // Bedrock estructural: en y<=0 se rechaza TODO origen salvo 'generate'
         // (que crea la capa en la LRU). Ni /set, ni ATTACK, ni mod, ni hydrate
         // pueden dejar una entrada en cords: bedrock nunca se serializa.
-        if (parts && this.isBedrock(parts) && origin !== 'generate')
+        if (y <= 0 && origin !== 'generate')
             return BLOCKS.command
-        const key = parts ? coordKey(parts.x, parts.y) : String(cord)
-        if (origin === 'generate' && parts)
-            this.#putGenerated(parts.x, parts.y, block)
-        else
-            this.cords[key] = block
-        this.onSet?.(parts ? new Cord(parts.x, parts.y) : cord, block, origin)
+        if (origin === 'generate') {
+            this.#putGenerated(x, y, block)
+        } else {
+            this.cords[coordKey(x, y)] = block
+            this.#cordsByNum.set(this.#cordNum(x, y), block)
+        }
+        if (this.onSet) {
+            const notifyCord = origin === 'generate' ? this.#notifyCord : new Cord(x, y)
+            if (origin === 'generate') {
+                notifyCord.x = x
+                notifyCord.y = y
+            }
+            this.onSet(notifyCord, block, origin)
+        }
         return block
+    }
+
+    /** Borra una celda de cords (y su índice numérico). La usa edits.reset. */
+    deleteCord(x, y) {
+        const key = coordKey(x, y)
+        if (!Object.prototype.hasOwnProperty.call(this.cords, key))
+            return false
+        delete this.cords[key]
+        this.#cordsByNum.delete(this.#cordNum(x, y))
+        return true
     }
 
     /**
@@ -373,6 +504,17 @@ export class Map {
 
     /** Bloque que produciría la generación estándar en la celda (x, y). */
     defaultBlock(x, y) {
+        // Mundo de pruebas: suelo continuo y aire limpio, sin agua/cuevas/
+        // árboles que estorben al probar horno, inventario o física.
+        if (this.seed === 'debug') {
+            if (y <= 0)
+                return BLOCKS.command
+            if (y <= 6)
+                return BLOCKS.cobblestone
+            if (y === 7)
+                return BLOCKS.pasto
+            return BLOCKS.air
+        }
         return this.#treeBlockAt(x, y) ?? this.#baseBlock(x, y)
     }
 
@@ -386,7 +528,11 @@ export class Map {
         const parts = coordParts(cord)
         if (!parts)
             return this.cords[String(cord)]
-        const { x, y } = parts
+        return this.generateXY(parts.x, parts.y)
+    }
+
+    /** Igual que generate(), pero sin parsear ni asignar un Cord para el caller. */
+    generateXY(x, y) {
         let block = this.defaultBlock(x, y)
         if (this.#generatorFn) {
             const ctx = this.#genCtx
@@ -409,26 +555,48 @@ export class Map {
         // Bedrock es estructural: gana incluso si el mod devuelve otro bloque.
         if (y <= 0)
             block = BLOCKS.command
-        return this.set_map(new Cord(x, y), block, 'generate')
+        return this.#setXY(x, y, block, 'generate')
     }
 
     get(cord) {
+        if (cord && typeof cord === 'object' &&
+            Number.isFinite(cord.x) && Number.isFinite(cord.y))
+            return this.getXY(Math.round(cord.x), Math.round(cord.y))
         const parts = coordParts(cord)
         if (!parts)
             return this.cords[String(cord)]
-        const { x, y } = parts
+        return this.getXY(parts.x, parts.y)
+    }
+
+    /** Fast path numérico: el bucle de terreno evita ~50 Cord/frame. */
+    getXY(x, y) {
+        // cords por índice numérico: sin string por consulta. Si el índice no
+        // sabe de la celda, el hasOwnProperty canónico resuelve y rellena el
+        // índice (backfill perezoso; cubre escrituras directas a cords).
+        const num = this.#cordNum(x, y)
+        const index = this.#cordsByNum
+        const indexed = index.get(num)
+        if (indexed !== undefined)
+            return indexed
         const key = coordKey(x, y)
-        if (Object.prototype.hasOwnProperty.call(this.cords, key))
-            return this.cords[key]
-        const chunk = chunkKey(x, y)
-        const local = cellKey(x, y)
-        const cached = this.chunks.get(chunk)
-        if (cached && cached.has(local)) {
-            const block = cached.get(local)
-            this.#touchChunk(chunk, cached)
+        if (Object.prototype.hasOwnProperty.call(this.cords, key)) {
+            const block = this.cords[key]
+            index.set(num, block)
             return block
         }
-        return this.generate(cord)
+        const cx = Math.floor(x / CHUNK_SIZE)
+        const cy = Math.floor(y / CHUNK_SIZE)
+        const chunkKey = this.#chunkKeyNum(cx, cy)
+        const chunk = this.chunks.get(chunkKey)
+        if (chunk) {
+            const cell = (x - cx * CHUNK_SIZE) + (y - cy * CHUNK_SIZE) * CHUNK_SIZE
+            const block = chunk.cells.get(cell)
+            if (block !== undefined) {
+                this.#touchChunk(chunkKey, chunk)
+                return block
+            }
+        }
+        return this.generateXY(x, y)
     }
 
     /**
@@ -438,12 +606,17 @@ export class Map {
      */
     #corridorClear(x, h, left, right, twoHigh) {
         for (let c = x - left; c <= x + right; c++) {
-            const ground = this.get(new Cord(c, h))
-            if (!ground || ground === BLOCKS.air)
+            // El spawn nunca nace sumergido: exigir suelo por encima del nivel
+            // del agua (objeción confirmada por el crítico del plan).
+            if (h <= this.waterLevel(c))
                 return false
-            if (this.get(new Cord(c, h + 1)) !== BLOCKS.air)
+            // Las plantas (flor/trigo/agua) son transparentes: no son suelo ni
+            // pared para el corredor de spawn (D-11 / R5I-03).
+            if (!isSolidBlock(this.getXY(c, h)))
                 return false
-            if (twoHigh && this.get(new Cord(c, h + 2)) !== BLOCKS.air)
+            if (isSolidBlock(this.getXY(c, h + 1)))
+                return false
+            if (twoHigh && isSolidBlock(this.getXY(c, h + 2)))
                 return false
         }
         return true

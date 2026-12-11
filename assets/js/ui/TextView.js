@@ -77,10 +77,17 @@ export class TextView extends View {
 
     draw() {
         const move = super.draw()
+        // El texto vacío no pinta nada: evitar save/clip/fillText/restore en
+        // las 8 ranuras vacías de la hotbar (medido en perf-hotbar.mjs).
+        if (this.text === '' || this.text == null)
+            return move
         ctx.save()
         ctx.beginPath()
-        ctx.rect(this.position.x + this.padding.x, this.position.y + this.text_position.y + this.padding.y,
-                 this.position.x - this.padding.x - this.padding.h + this.size.x, this.position.y + this.text_position.y - this.padding.y - this.padding.x + this.size.y)
+        // ctx.rect(x, y, ANCHO, ALTO): el ancho/alto son medidas, no coordenadas.
+        ctx.rect(this.position.x + this.padding.x,
+                 this.position.y + this.text_position.y + this.padding.y,
+                 Math.max(0, this.size.x - this.padding.x - this.padding.h),
+                 Math.max(0, this.size.y - this.padding.y - this.padding.w))
         ctx.clip()
 
         ctx.fillStyle = this.textProperties.color

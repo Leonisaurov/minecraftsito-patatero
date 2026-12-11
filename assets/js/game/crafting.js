@@ -1,6 +1,7 @@
 "use strict"
 
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
+import { getRegistries } from "../mods/api.js"
 
 const RECIPES = []
 
@@ -56,7 +57,10 @@ export function process_recipe(table) {
             amount: 0,
         }
 
-    for (let scheme of RECIPES) {
+    // Las recetas de mods viven en el registro central; sin esto `addRecipe`
+    // parecía funcionar pero nunca afectaba al crafting real.
+    const modRecipes = getRegistries()?.recipes ?? []
+    for (let scheme of [...RECIPES, ...modRecipes]) {
         const recipe = scheme[0]
         const crafted_item = scheme[1]
 
@@ -82,7 +86,9 @@ export function process_recipe(table) {
             continue
 
         const max_row = recipe.reduce((max, value) => {
-            return value > max? value: max
+            // Cada fila es un array: compararlo con un número daba NaN y
+            // desactivaba en silencio las recetas más anchas que 1 columna.
+            return Math.max(max, Array.isArray(value) ? value.length : 0)
         }, 0)
 
         if (max_row + first_item.x > 3)
@@ -96,7 +102,12 @@ export function process_recipe(table) {
             for (let j = 0; j < row.length; j++) {
                 const need = row[j]
                 const item = table[first_item.y + i][first_item.x + j]
-                if (item.type != need) {
+                // Un mod puede conservar una referencia antigua al bloque si
+                // otro mod overridea su textura: comparar también por id.
+                const needId = need?.id ?? need?.name
+                const sameModBlock = needId != null &&
+                    (item.type?.id === needId || item.type?.name === needId)
+                if (item.type != need && !sameModBlock) {
                     crafted = false
                     break
                 }
@@ -105,7 +116,7 @@ export function process_recipe(table) {
 
         if (crafted)
             return {
-                type: crafted_item.type,
+                type: BLOCKS[crafted_item.type?.name] ?? crafted_item.type,
                 amount: crafted_item.amount,
             }
     }

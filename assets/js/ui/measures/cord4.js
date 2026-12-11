@@ -1,4 +1,4 @@
-const cord4_pattern = /^(-?\d+):(-?\d+)~(-?\d+):(-?\d)$/
+const cord4_pattern = /^(-?\d+):(-?\d+)~(-?\d+):(-?\d+)$/
 
 export class Cord4 {
     constructor(x, y, h, w) {

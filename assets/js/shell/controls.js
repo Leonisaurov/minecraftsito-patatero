@@ -91,15 +91,20 @@ function emitKey(type, key) {
 }
 
 /** Botón derecho sintético: única vía táctil a `keys.mouseRight` de inputs.js. */
-function emitMouse(type) {
+function emitMouse(type, target = null) {
     if (typeof document === 'undefined')
         return
     try {
+        const rect = target?.getBoundingClientRect?.()
         document.dispatchEvent(new MouseEvent(type, {
             button: 2,
             buttons: type === 'mousedown' ? 2 : 0,
             bubbles: true,
             cancelable: true,
+            // Sin clientX/clientY, inputs.js situaba el cursor en (0,0) y la
+            // puntería del juego saltaba a la esquina del canvas.
+            clientX: rect ? rect.left + rect.width / 2 : globalThis.innerWidth / 2,
+            clientY: rect ? rect.top + rect.height / 2 : globalThis.innerHeight / 2,
         }))
     } catch {}
 }
@@ -196,7 +201,7 @@ export function installTouchControls(options = {}) {
             set_hold(ATTACK_KEY, false)
             emitKey('keyup', ATTACK_KEY)
         } else if (zone === 'interact') {
-            emitMouse('mouseup')
+            emitMouse('mouseup', actions.querySelector('[data-action="interact"]'))
         }
         // 'up', 'jump' e 'inventory' son taps: su propio `tap` emite el keyup.
         return true
@@ -343,7 +348,7 @@ export function installTouchControls(options = {}) {
             active.set(name, ev.pointerId)
             try { button.setPointerCapture(ev.pointerId) } catch {}
             if (name === 'interact')
-                emitMouse('mousedown')
+                emitMouse('mousedown', button)
             else if (name === 'attack') {
                 set_hold(ATTACK_KEY, true)
                 emitKey('keydown', ATTACK_KEY)

@@ -46,6 +46,13 @@ window.addEventListener('resize', resizeCanvas)
 
 export let ctx = canvas.getContext('2d')
 
+/**
+ * Las vistas importan `ctx` como enlace vivo: cambiarlo permite renderizar el
+ * overlay en un canvas offscreen y hacer un único blit por frame.
+ */
+export function setRenderContext(next) { ctx = next }
+export const getRenderContext = () => ctx
+
 let init_fn = null
 export function setInit(init) {
     init_fn = init
@@ -62,16 +69,17 @@ export async function setUpdate(update) {
 
     let lastTime = null
     const wrapper = (time) => {
-        if (!lastTime) {
+        if (lastTime === null) {
             rawDt = 0
             lastDt = 0
             update(0)
+            lastTime = typeof time === 'number' ? time : performance.now()
         } else {
-            rawDt = (time - lastTime) / 1000
+            rawDt = Math.max(0, (time - lastTime) / 1000)
             lastDt = Math.min(rawDt, 0.05)
             update(lastDt)
+            lastTime = time
         }
-        lastTime = time
         requestAnimationFrame(wrapper)
     }
 
@@ -81,7 +89,12 @@ export async function setUpdate(update) {
 }
 
 export function draw_image(img, x, y, h, w) {
-    ctx.drawImage(img.img, x, y, h, w)
+    const source = img?.img ?? img
+    // Un bloque de mod sin textura cargada (o una imagen rota) no debe tirar
+    // el drawImage y congelar el bucle entero: simplemente no se dibuja.
+    if (!source || !source.width || !source.height)
+        return
+    ctx.drawImage(source, x, y, h, w)
 }
 
 export function normalize(x, y, w, h) {

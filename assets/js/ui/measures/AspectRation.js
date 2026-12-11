@@ -35,7 +35,7 @@ export const evalRef = (parent_size, parent_container, parent_ref, self_containe
         case CONTAINER_REFERENCE.MATCH_PARENT: 
             if (on_x)
                 return parent_ref != undefined && parent_ref.raw_x == CONTAINER_REFERENCE.WRAP_CONTENT?Math.max(self_container.x, parent_container.x):parent_container.x
-            return parent_ref != undefined && parent_ref.raw_y == CONTAINER_REFERENCE.WRAP_CONTENT?Math.max(self_container.y, parent_container.x):parent_container.y
+            return parent_ref != undefined && parent_ref.raw_y == CONTAINER_REFERENCE.WRAP_CONTENT?Math.max(self_container.y, parent_container.y):parent_container.y
         case CONTAINER_REFERENCE.WRAP_CONTENT: return on_x?self_container.x:self_container.y
             // if(on_x)
             //     return parent_ref.raw_x === CONTAINER_REFERENCE.WRAP_CONTENT?self_container.x:Math.min(self_container.x, parent_container.x)

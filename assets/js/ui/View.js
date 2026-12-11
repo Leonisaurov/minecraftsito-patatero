@@ -3,7 +3,7 @@
 import { canvas, ctx } from "../canvas.js"
 import { Cord } from "./measures/cord.js";
 import { Cord4 } from "./measures/cord4.js"
-import { gettype, todo } from "../utils.js"
+import { gettype } from "../utils.js"
 
 import { Color } from "./Color.js"
 
@@ -78,7 +78,10 @@ export class View {
 
         switch (gettype(padding)) {
             case 'Cord4': this.padding = padding; break
-            case 'object': this.padding = Cord4.from(padding); break
+            case 'object': this.padding = new Cord4(
+                padding.x ?? 0, padding.y ?? 0, padding.h ?? padding.x ?? 0,
+                padding.w ?? padding.y ?? 0,
+            ); break
             case 'number': this.padding = Cord4.with(padding); break
             default: this.padding = Cord4.empty()
         }
@@ -216,6 +219,15 @@ export class View {
             this.father.resize_up()
     }
 
+    /**
+     * Marca repintado SIN re-layout. Lo usan las vistas cuya geometría ya está
+     * fijada (ItemSlot.layout) y ViewRoot para invalidar su caché offscreen.
+     */
+    invalidatePaint() {
+        this.dirty = true
+        this.father?.invalidatePaint?.()
+    }
+
     resize(father) {
         if (father == null)
             father = canvas
@@ -235,12 +247,21 @@ export class View {
         */
     click(click) {
         if (this.visibility != VISIBILITY.VISIBLE)
-            return
+            return false
         if ((click.x >= this.position.x && click.x <= this.position.x + this.size.x) &&
             (click.y >= this.position.y && click.y <= this.position.y + this.size.y)) {
-            return this.on_click?(this.on_click(this) ?? true):true
+            // Una HOJA sin on_click ya no consume el clic: dejarlo pasar era
+            // lo que obligaba al parche position_layout.click de camera.js y
+            // se comería los clics del mundo bajo cualquier vista decorativa
+            // de un mod. Los layouts (LinearLayout/RelativeLayout) consumen si
+            // un hijo consumió o si tienen on_click propio.
+            // Un handler EJECUTADO consume el clic salvo false explícito: los
+            // slots devuelven 0 al rechazar (insertInput) y eso era falsy →
+            // el clic caía al dim y cerraba el menú del horno.
+            if (!this.on_click)
+                return false
+            return this.on_click(this) === false ? false : true
         }
-            // return this.on_click?this.on_click(this):true
         return false
     }
 

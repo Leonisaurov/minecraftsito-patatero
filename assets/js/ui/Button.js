@@ -3,7 +3,7 @@
 import { ctx } from "../canvas.js"
 // import { Cord } from "../measures/cord.js";
 import TextView from "./TextView.js"
-import { ALIGN, View } from "./View.js"
+import { ALIGN, View, VISIBILITY } from "./View.js"
 
 class Button extends TextView {
     /**
@@ -35,9 +35,16 @@ class Button extends TextView {
     }
 
     click(click) {
-        const clicked = super.click(click)
-        if (!clicked)
+        // Bounds propios: View.click ya no consume las hojas sin on_click y el
+        // botón no puede depender de eso para invocar a onclick.
+        if (this.visibility != VISIBILITY.VISIBLE)
             return false
+        if (!(click.x >= this.position.x && click.x <= this.position.x + this.size.x &&
+              click.y >= this.position.y && click.y <= this.position.y + this.size.y))
+            return false
+        // Compatibilidad con el contrato antiguo de View (on_click del TextView).
+        if (this.on_click)
+            this.on_click(this)
 
         this.bgcolor_time = 0.35
         if (this.onclick)

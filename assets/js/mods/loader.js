@@ -3,11 +3,36 @@
 import {
     api, getRegistries, setCurrentMod, notify, warn, fail, clearMod,
 } from './api.js'
+import {
+    readVersioned, writeVersioned, registerSchema, watchStorage,
+} from '../shell/storage.js'
 
 const SETTINGS_KEY = 'mcp.mods.v1'
 const CATALOG_URL = '/mods/mods.json'
 const ID_PATTERN = /^[a-z0-9-]+$/
 const FILE_PATTERN = /^\/mods\/[a-z0-9-]+\/(mod\.json|index\.js)$/
+
+// v0 = {enabled, present, unreadable} sin `v`; v1 conserva sólo los booleanos
+// con id válido (present/unreadable son estado de sesión).
+registerSchema(SETTINGS_KEY, {
+    version: 1,
+    migrations: {
+        0: data => {
+            const enabled = {}
+            if (data && typeof data === 'object' && data.enabled &&
+                typeof data.enabled === 'object') {
+                for (const [id, value] of Object.entries(data.enabled)) {
+                    if (ID_PATTERN.test(id) && typeof value === 'boolean')
+                        enabled[id] = value
+                }
+            }
+            return { enabled }
+        },
+    },
+    validate: value => value && typeof value === 'object' &&
+        value.enabled && typeof value.enabled === 'object'
+        ? null : new Error('enabled no es un objeto'),
+})
 
 let entries = []
 let manifestsById = new globalThis.Map()
@@ -18,38 +43,37 @@ let settingsCache = null
 function readSettings() {
     if (settingsCache)
         return settingsCache
-    let parsed = null
-    let unreadable = false
-    try {
-        const raw = localStorage.getItem(SETTINGS_KEY)
-        parsed = raw == null ? null : JSON.parse(raw)
-    } catch (error) {
-        unreadable = true
-    }
-    const valid = !unreadable && parsed && typeof parsed === 'object' &&
-        parsed.enabled && typeof parsed.enabled === 'object'
+    const result = readVersioned(SETTINGS_KEY)
+    const unreadable = result.status === 'corrupt'
     if (unreadable)
         warn('settings: preferencias ilegibles; mods desactivados por defecto')
     settingsCache = {
-        enabled: valid ? { ...parsed.enabled } : {},
-        present: valid || unreadable,
+        enabled: result.value?.enabled ? { ...result.value.enabled } : {},
+        // Instalación nueva (clave ausente) => respetar el catálogo; con
+        // preferencias guardadas, un mod sin entrada se considera apagado.
+        present: result.status !== 'absent',
         unreadable,
     }
     return settingsCache
 }
 
 function writeSettings(settings) {
-    try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
-        settingsCache = {
-            enabled: { ...settings.enabled }, present: true, unreadable: false,
-        }
-        return true
-    } catch (error) {
-        fail('settings', error)
+    if (!writeVersioned(SETTINGS_KEY, 1, { enabled: settings.enabled })) {
+        fail('settings', new Error('no se pudo escribir mcp.mods.v1'))
         return false
     }
+    settingsCache = {
+        enabled: { ...settings.enabled }, present: true, unreadable: false,
+    }
+    return true
 }
+
+// Otra pestaña cambió las preferencias: invalidar la caché para que el
+// siguiente readSettings() vea el estado nuevo.
+watchStorage(key => {
+    if (key === SETTINGS_KEY)
+        settingsCache = null
+})
 
 function isEnabled(mod) {
     const settings = readSettings()
@@ -83,15 +107,38 @@ export function details() {
     })
 }
 
-export function enable(id) {
+export async function enable(id) {
     if (!ID_PATTERN.test(id) || !entries.some(mod => mod.id === id))
         return false
+    const manifest = manifestsById.get(id)
+    if (!manifest?.indexPath) {
+        fail(`enable:${id}`, new Error('sin manifest; recarga la página'))
+        return false
+    }
     const settings = readSettings()
     const next = {
         enabled: { ...settings.enabled }, present: true, unreadable: false,
     }
     next.enabled[id] = true
-    return writeSettings(next)
+    if (!writeSettings(next))
+        return false
+    // Reactivar en la MISMA sesión debe volver a ejecutar index.js (el import
+    // normal está en caché, por eso se añade un query distinto). Esperar al
+    // import para no informar de éxito si el registro falla.
+    setCurrentMod(id)
+    try {
+        await import(`${manifest.indexPath}?enable=${Date.now()}`)
+    } catch (error) {
+        fail(`import:${id}`, error)
+        next.enabled[id] = false
+        writeSettings(next)
+        return false
+    } finally {
+        setCurrentMod('core')
+        getRegistries().mods = details()
+        notify('commands:register', { mods: details() })
+    }
+    return true
 }
 
 export function disable(id) {
@@ -102,9 +149,12 @@ export function disable(id) {
         enabled: { ...settings.enabled }, present: true, unreadable: false,
     }
     next.enabled[id] = false
-    // Revertir en caliente: el registro no debe quedar mutado tras desactivar.
+    // Persistir PRIMERO: si la escritura falla (cuota, versión futura), el
+    // registro en vivo no debe revertirse mientras el disco dice otra cosa.
+    if (!writeSettings(next))
+        return false
     clearMod(id)
-    return writeSettings(next)
+    return true
 }
 
 function validPath(path) {
@@ -119,8 +169,10 @@ async function fetchJSON(path) {
 }
 
 function majorVersion(value) {
-    const major = String(value ?? '').split('.')[0]
-    return /^\d+$/.test(major) ? Number(major) : NaN
+    const text = String(value ?? '')
+    if (!/^1(?:\.\d+){1,2}$/.test(text))
+        return NaN
+    return Number(text.split('.')[0])
 }
 
 function sortByDependencies(mods) {
@@ -140,6 +192,8 @@ function sortByDependencies(mods) {
             const other = byId.get(dep)
             if (other)
                 visit(other)
+            else
+                warn(`dependencia no encontrada: ${mod.id} -> ${dep}`)
         }
         visiting.delete(mod.id)
         sorted.push(mod)
@@ -161,6 +215,12 @@ async function loadManifest(entry) {
         throw new Error(`${entry.path}: id ${manifest.id} no coincide con el catálogo (${entry.id})`)
     if (majorVersion(manifest.apiVersion) !== 1)
         throw new Error(`${entry.path}: apiVersion ${manifest.apiVersion} no es compatible con 1.x`)
+    for (const field of ['depends', 'loadAfter']) {
+        const value = manifest[field]
+        if (value !== undefined &&
+            (!Array.isArray(value) || value.some(dep => typeof dep !== 'string')))
+            throw new Error(`${entry.path}: ${field} debe ser una lista de ids`)
+    }
     return {
         ...entry,
         ...manifest,
@@ -197,17 +257,36 @@ async function execute() {
     }
 
     entries = found
-    const enabled = found.filter(isEnabled)
-    const manifests = []
-    for (const entry of enabled) {
+    // Leer TODOS los manifests (incluso desactivados) para que enable() en
+    // caliente sepa qué index.js importar; antes sólo estaban los activos.
+    const allManifests = []
+    for (const entry of found) {
         try {
-            manifests.push(await loadManifest(entry))
+            allManifests.push(await loadManifest(entry))
         } catch (error) {
             fail(`manifest:${entry.id}`, error)
         }
     }
+    const enabledIds = new Set(found.filter(isEnabled).map(entry => entry.id))
+    const manifests = allManifests.filter(manifest => enabledIds.has(manifest.id))
 
-    for (const mod of sortByDependencies(manifests)) {
+    let ordered
+    try {
+        ordered = sortByDependencies(manifests)
+    } catch (error) {
+        // Un depends/loadAfter mal formado no debe dejar boot.js sin mods:
+        // descartar sólo los manifests inválidos y seguir con los buenos.
+        fail('dependencies', error)
+        const sane = manifests.filter(mod =>
+            (mod.depends === undefined || Array.isArray(mod.depends)) &&
+            (mod.loadAfter === undefined || Array.isArray(mod.loadAfter)))
+        try {
+            ordered = sortByDependencies(sane)
+        } catch {
+            ordered = []
+        }
+    }
+    for (const mod of ordered) {
         if (!validPath(mod.indexPath)) {
             fail(`import:${mod.id}`, new Error(`ruta no permitida: ${mod.indexPath}`))
             continue
@@ -222,7 +301,7 @@ async function execute() {
         }
     }
     setCurrentMod('core')
-    manifestsById = new globalThis.Map(manifests.map(mod => [mod.id, mod]))
+    manifestsById = new globalThis.Map(allManifests.map(mod => [mod.id, mod]))
     getRegistries().mods = details()
     notify('commands:register', { mods: getRegistries().mods })
 }

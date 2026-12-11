@@ -88,6 +88,33 @@ function startWorld(id) {
 
 let renameTarget = null
 
+/**
+ * Botón de confirmación en dos clics: el primero arma (cambia el rótulo),
+ * el segundo ejecuta. Sin esto, "Eliminar" borraba un mundo al primer toque
+ * mientras el resto de acciones destructivas (consola) piden confirmación.
+ */
+function confirmButton(text, width, height, onclick) {
+    const b = button(text, width, height, null, MENU_THEME.buttonDanger)
+    let armed = false
+    let timer = null
+    b.onclick = () => {
+        if (armed) {
+            clearTimeout(timer)
+            armed = false
+            b.set_text(text)
+            onclick(b)
+            return
+        }
+        armed = true
+        b.set_text('¿Seguro?')
+        timer = setTimeout(() => {
+            armed = false
+            b.set_text(text)
+        }, 4000)
+    }
+    return b
+}
+
 function worldRow(world) {
     const row = new LinearLayout({
         size: new Cord(690, 64),
@@ -106,10 +133,11 @@ function worldRow(world) {
     }, MENU_THEME.buttonAlt))
     // "Eliminar" mide ~103px a 22px Caskaydia: con 90px y padding 4 se
     // recortaba. 130px deja el rótulo entero sin empujar a sus hermanos.
-    row.addView(button('Eliminar', 130, 44, () => {
+    // Dos clics para borrar: '¿Seguro?' 4 s, después se desarma solo.
+    row.addView(confirmButton('Eliminar', 130, 44, () => {
         worlds.remove(world.id)
         render()
-    }, MENU_THEME.buttonDanger))
+    }))
     return row
 }
 
@@ -222,10 +250,13 @@ function optionsScreen() {
 function controlsScreen() {
     const view = panel('Controles', 640)
     for (const text of [
-        'WASD / Flechas — Moverse',
+        'A/D o ←/→ — Moverse',
         'E — Abrir inventario',
-        'Espacio / Enter — Interactuar',
-        'Clic — Elegir un bloque',
+        'Espacio — Saltar · F — Atacar',
+        'H — Comer · G — Cambiar modo',
+        'Ctrl+E — Menú creativo',
+        'Clic izq. — romper bloque · mover ratón — seleccionar',
+        'Clic der. — colocar / interactuar / comer',
     ])
         view.addView(label(text, 580, 42, 20, MENU_THEME.text, [ALIGN.CENTER_HORIZONTAL]))
     view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
@@ -239,6 +270,7 @@ function modsScreen() {
         ? api.details()
         : typeof api.list == 'function' ? api.list() : []
     const errors = Array.isArray(api.errors) ? api.errors.slice(-4) : []
+    const warnings = Array.isArray(api.warnings) ? api.warnings.slice(-4) : []
 
     if (!installed.length)
         view.addView(label('No hay mods instalados.', 650, 44, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
@@ -252,10 +284,10 @@ function modsScreen() {
             orientation: ORIENTATION.HORIZONTAL,
         })
         row.addView(label(`${mod.name ?? mod.id}  v${mod.version ?? '?'}`, 400, 56, 20, MENU_THEME.title, [ALIGN.CENTER_VERTICAL]))
-        row.addView(button(mod.enabled ? 'Desactivar' : 'Activar', 170, 46, () => {
-            const changed = mod.enabled
+        row.addView(button(mod.enabled ? 'Desactivar' : 'Activar', 170, 46, async () => {
+            const changed = await (mod.enabled
                 ? api.disable?.(mod.id)
-                : api.enable?.(mod.id)
+                : api.enable?.(mod.id))
             if (changed)
                 location.reload()
             else
@@ -265,6 +297,8 @@ function modsScreen() {
     }
     if (errors.length)
         view.addView(label(`Errores: ${errors.map(error => error.message).join(' | ')}`, 650, 60, 14, MENU_THEME.textDanger, [ALIGN.CENTER_HORIZONTAL]))
+    if (warnings.length)
+        view.addView(label(`Avisos: ${warnings.map(w => w.message ?? String(w)).join(' | ')}`, 650, 60, 13, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
     view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }

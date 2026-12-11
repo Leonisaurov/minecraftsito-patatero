@@ -20,7 +20,7 @@ import { InventoryView } from "../ui/InventoryView.js"
 import { process_recipe } from "./crafting.js"
 
 const MAX_STACK = 64
-export const INVENTORY_SIZE = new Cord(8, 4)
+export const INVENTORY_SIZE = new Cord(9, 4)
 
 /**
  * Entrada plana que notifica al inventario cuando cambia. Las vistas enlazan
@@ -168,6 +168,20 @@ export class Inventory {
 
     bump() { this.revision++ }
 
+    /** Consume unidades de una entrada (comer, combustible). Devuelve éxito. */
+    consume(entry, n = 1) {
+        const count = Math.floor(Number(n) || 0)
+        if (!entry || count <= 0 || entry.type === BLOCKS.air || !(entry.amount >= count))
+            return false
+        entry.amount -= count
+        if (entry.amount <= 0) {
+            entry.type = BLOCKS.air
+            entry.amount = 0
+        }
+        this.bump()
+        return true
+    }
+
     entryAt(row, col) {
         return row === 4 ? this.crafting[col] : this.data[row]?.[col]
     }
@@ -223,41 +237,6 @@ export class Inventory {
             return true
         }
 
-        return false
-    }
-
-    /** Alias de la referencia histórica; `/give` sigue usando add_item. */
-    give(block) {
-        for (const slot of this.hotbar_data) {
-            if (slot.type == block && slot.amount < MAX_STACK) {
-                slot.amount++
-                return true
-            }
-        }
-        for (const slot of this.hotbar_data) {
-            if (slot.type == BLOCKS.air) {
-                slot.type = block
-                slot.amount = 1
-                return true
-            }
-        }
-        for (let y = 0; y < this.data.length - 1; y++) {
-            for (const slot of this.data[y]) {
-                if (slot.type == block && slot.amount < MAX_STACK) {
-                    slot.amount++
-                    return true
-                }
-            }
-        }
-        for (let y = 0; y < this.data.length - 1; y++) {
-            for (const slot of this.data[y]) {
-                if (slot.type == BLOCKS.air) {
-                    slot.type = block
-                    slot.amount = 1
-                    return true
-                }
-            }
-        }
         return false
     }
 
@@ -375,6 +354,9 @@ export class Inventory {
             if (res > 0) {
                 second.amount = MAX_STACK
                 first.amount = res
+                // Aunque no quepa todo, la rejilla ya cambió: consumir y
+                // recalcular el resultado como en cualquier otro swap.
+                this.afterCraftSwap(slot1, slot2)
                 return
             }
             first.amount = 0

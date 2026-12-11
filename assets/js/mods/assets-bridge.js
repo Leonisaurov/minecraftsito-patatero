@@ -5,7 +5,9 @@
 // Cada mutación se snapshottea y se revierte: al desactivar un mod, sus ids y
 // texturas desaparecen en lugar de quedar pegados a los gráficos base.
 import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
+import { loadImage } from '../graphics/image.js'
 import { getRegistries, onChange, warn } from './api.js'
+import { makeBlockToString } from '../utils.js'
 
 const initialTexture = new Map()
 for (const [id, graphic] of Object.entries(BLOCKS))
@@ -40,17 +42,23 @@ function decorate(graphic, id, texture) {
     if (graphic.texture !== texture)
         graphic.texture = texture
     if (!owns(graphic, 'toString'))
-        graphic.toString = function () { return String(this.name ?? '') }
+        graphic.toString = makeBlockToString()
     return graphic
 }
 
 /** Construye un gráfico reutilizando la Image de una textura ya cargada. */
 function graphicFor(id, texture, fallback) {
     const target = typeof texture === 'string' && texture ? texture : id
-    const source = BLOCKS[target] ?? ITEMS[target] ?? fallback
+    const source = BLOCKS[target] ?? ITEMS[target]
+    // Un bloque de mod puede traer su propio PNG (p. ej. /assets/images/horno.png).
+    // Sin esto el puente caía al pasto aunque la textura existiera en disco.
+    const loaded = source ? null : loadImage(`/assets/images/${target}.png`)
+    const img = source?.img ?? loaded ?? fallback?.img ?? null
+    if (!source && !loaded)
+        warn(`textura "${target}" de ${id} no existe; se usa la de respaldo`)
     const graphic = {
         name: target,
-        img: source?.img ?? fallback?.img ?? null,
+        img,
         id,
         texture: target,
     }
@@ -105,7 +113,7 @@ export function revertAssets() {
 
 function reportRemoved(event) {
     for (const id of event?.blocks ?? [])
-        warn(`bloque de mod ${id} retirado del registro; las ediciones que lo usen se omitirán`)
+        warn(`bloque de mod ${id} retirado del registro; las ediciones que lo usen se conservan como id opaco`)
     for (const id of event?.items ?? [])
         warn(`ítem de mod ${id} retirado del registro`)
 }

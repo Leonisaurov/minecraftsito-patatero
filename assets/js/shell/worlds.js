@@ -3,32 +3,38 @@
 import { getRegistries } from '../mods/api.js'
 import { edits } from './edits.js'
 import {
-    readWorlds, writeWorlds, exists as worldExists,
+    readWorlds, writeWorlds, exists as worldExists, WORLDS_KEY,
 } from './world-store.js'
+import {
+    readVersioned, writeVersioned, registerSchema, watchStorage, readRaw,
+} from './storage.js'
 
 const SETTINGS_KEY = 'mcp.settings.v1'
 export const NAME_MAX = 24
 const TOUCH_MODES = ['auto', 'on', 'off']
 
+// v0 = {touch} sin `v`; v1 añade el campo y valida el modo.
+registerSchema(SETTINGS_KEY, {
+    version: 1,
+    migrations: {
+        0: data => ({
+            touch: data && TOUCH_MODES.includes(data.touch) ? data.touch : 'auto',
+        }),
+    },
+    validate: value => value && typeof value === 'object' &&
+        TOUCH_MODES.includes(value.touch) ? null : new Error('touch no válido'),
+})
+
 const emptyState = () => ({ worlds: [], lastWorldId: null })
 const emptySettings = () => ({ touch: 'auto' })
 
 function read(key) {
-    try {
-        const raw = localStorage.getItem(key)
-        return raw == null ? null : JSON.parse(raw)
-    } catch {
-        return null
-    }
+    const result = readVersioned(key)
+    return result.value && typeof result.value === 'object' ? result.value : null
 }
 
 function write(key, value) {
-    try {
-        localStorage.setItem(key, JSON.stringify(value))
-        return true
-    } catch {
-        return false
-    }
+    return writeVersioned(key, 1, value)
 }
 
 function finite(value, fallback) {
@@ -95,15 +101,30 @@ function makeSeed(name, id) {
     return `mundo-${(hash >>> 0).toString(16)}`
 }
 
+// Caché de la lista saneada: list()/get()/play() releían y re-parseaban
+// localStorage en cada llamada (worlds.get entra en /world, /save,
+// resolveWorld y el autocompletado). La frescura se comprueba con el string
+// crudo (getItem sin JSON.parse): así cualquier escritura la invalida, SEA de
+// este propio código, de la misma página a pelo (los arneses la siembran así;
+// los eventos 'storage' no se disparan en la pestaña que escribe) o de otra.
+let worldsCache = null
+const invalidateWorlds = () => { worldsCache = null }
+watchStorage(key => { if (key === WORLDS_KEY) invalidateWorlds() })
+
 export const worlds = {
     load() {
-        const raw = readWorlds()
-        if (!raw || typeof raw !== 'object' || !Array.isArray(raw.worlds))
+        const raw = readRaw(WORLDS_KEY)
+        if (worldsCache && worldsCache.raw === raw)
+            return worldsCache.state
+        worldsCache = null
+        const state = readWorlds()
+        if (!state || typeof state !== 'object' || !Array.isArray(state.worlds))
             return emptyState()
-        const list = raw.worlds.map(cleanWorld).filter(Boolean)
-        const lastWorldId = typeof raw.lastWorldId === 'string' &&
-            list.some(world => world.id === raw.lastWorldId) ? raw.lastWorldId : null
-        return { worlds: list, lastWorldId }
+        const list = state.worlds.map(cleanWorld).filter(Boolean)
+        const lastWorldId = typeof state.lastWorldId === 'string' &&
+            list.some(world => world.id === state.lastWorldId) ? state.lastWorldId : null
+        worldsCache = { raw, state: { worlds: list, lastWorldId } }
+        return worldsCache.state
     },
 
     list() {
@@ -132,7 +153,9 @@ export const worlds = {
         if (!world)
             return false
         world.seed = seed.slice(0, 128)
-        return writeWorlds(state)
+        const ok = writeWorlds(state)
+        invalidateWorlds()
+        return ok
     },
 
     create(name) {
@@ -154,7 +177,9 @@ export const worlds = {
             ...currentSnapshot(),
         })
         state.lastWorldId = id
-        return writeWorlds(state) ? id : null
+        const ok = writeWorlds(state)
+        invalidateWorlds()
+        return ok ? id : null
     },
 
     /** Cambia solo el nombre de un mundo; conserva id, semilla y metadatos. */
@@ -167,7 +192,9 @@ export const worlds = {
         if (!world)
             return false
         world.name = clean
-        return writeWorlds(state)
+        const ok = writeWorlds(state)
+        invalidateWorlds()
+        return ok
     },
 
     play(id) {
@@ -177,7 +204,9 @@ export const worlds = {
             return false
         world.lastPlayed = Date.now()
         state.lastWorldId = id
-        return writeWorlds(state)
+        const ok = writeWorlds(state)
+        invalidateWorlds()
+        return ok
     },
 
     remove(id) {
@@ -186,10 +215,19 @@ export const worlds = {
         state.worlds = state.worlds.filter(world => world.id !== id)
         if (state.worlds.length === before)
             return false
-        edits.clear(id)
-        if (state.lastWorldId === id)
-            state.lastWorldId = null
-        return writeWorlds(state)
+        if (state.lastWorldId === id) {
+            const next = state.worlds.slice()
+                .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))[0]
+            state.lastWorldId = next?.id ?? null
+        }
+        // Persistir PRIMERO: si_writeWorlds falla, el mundo sigue en la lista
+        // y su delta (incluso el pendiente en debounce) debe sobrevivir.
+        const ok = writeWorlds(state)
+        invalidateWorlds()
+        if (!ok)
+            return false
+        edits.clear(id) // cancela el debounce y borra el delta ya persistido
+        return true
     },
 
     /** Actualiza la configuración de mods/generador guardada para un mundo. */
@@ -199,7 +237,9 @@ export const worlds = {
         if (!world)
             return false
         Object.assign(world, currentSnapshot())
-        return writeWorlds(state)
+        const ok = writeWorlds(state)
+        invalidateWorlds()
+        return ok
     },
 
     /** Compara la configuración guardada del mundo con los mods activos. */

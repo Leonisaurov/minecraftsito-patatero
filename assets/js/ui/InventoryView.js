@@ -3,6 +3,7 @@
 import { canvas } from "../canvas.js"
 import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
 import { mouse } from "../inputs.js"
+import setRect from "./setRect.js"
 import ImageView from "./ImageView.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { Cord } from "./measures/cord.js"
@@ -133,20 +134,10 @@ export class InventoryView extends RelativeLayout {
             this.slots.push({ row, col, slot, icon, amount })
         }
         for (let row = 0; row < 4; row++)
-            for (let col = 0; col < 8; col++)
+            for (let col = 0; col < 9; col++)
                 make(row, col)
         for (let col = 0; col < 5; col++)
             make(4, col)
-    }
-
-    setRect(view, x, y, w, h) {
-        view.defined_position = new Cord(x, y)
-        view.position = new Cord(x, y)
-        view.defined_size = new Cord(w, h)
-        view.size = new Cord(w, h)
-        view.inner_size = view.size.toSub(view.padding)
-        view.total_inner_size = view.inner_size.copy()
-        view.used_size = new Cord(w, h)
     }
 
     resize(father) {
@@ -154,17 +145,17 @@ export class InventoryView extends RelativeLayout {
         if (!this.slots.length)
             return
         const m = this.metrics()
-        this.setRect(this.dim, 0, 0, canvas.width, canvas.height)
-        this.setRect(this.background, m.X, m.Y, m.W, m.H)
-        this.setRect(this.portrait, m.portrait.x, m.portrait.y, m.portrait.size, m.portrait.size)
+        setRect(this.dim, 0, 0, canvas.width, canvas.height)
+        setRect(this.background, m.X, m.Y, m.W, m.H)
+        setRect(this.portrait, m.portrait.x, m.portrait.y, m.portrait.size, m.portrait.size)
 
         for (const s of this.slots) {
             const pos = this.slotPos(s.row, s.col, m)
             const entry = m.entry
             const inset = entry * 0.038
-            this.setRect(s.slot, pos.x, pos.y, entry, entry)
-            this.setRect(s.icon, inset, inset, entry - inset * 2, entry - inset * 2)
-            this.setRect(s.amount, inset, entry - m.font - inset, entry - inset * 2, m.font)
+            setRect(s.slot, pos.x, pos.y, entry, entry)
+            setRect(s.icon, inset, inset, entry - inset * 2, entry - inset * 2)
+            setRect(s.amount, inset, entry - m.font - inset, entry - inset * 2, m.font)
             s.amount.textProperties.font_size = m.font
             s.amount.textProperties.refresh(String(s.amount.text ?? ''))
             s.slot.resize(this)

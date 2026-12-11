@@ -57,8 +57,15 @@ export class InputView extends TextView {
         this.onKeyDownCapture = ev => this.key(ev)
         // El foco también cambia sin pasar por focus()/blur(): clic fuera,
         // teclado móvil, navegación con Tab. El <input> es la fuente de verdad.
-        this.onFocus = () => { this.focused = true }
-        this.onBlur = () => { this.focused = false }
+        this.onFocus = () => { this.focused = true; this.#repaint() }
+        this.onBlur = () => { this.focused = false; this.#repaint() }
+        // El caret se mueve con flechas dentro del <input> sin pasar por key():
+        // selectionchange es la única señal fiable para repintar el cache.
+        this.onSelectionChange = () => {
+            if (this.visibility === VISIBILITY.VISIBLE)
+                this.#repaint()
+        }
+        document.addEventListener('selectionchange', this.onSelectionChange)
 
         this.el.addEventListener('input', this.onInput)
         this.el.addEventListener('compositionstart', this.onCompositionStart)
@@ -68,6 +75,15 @@ export class InputView extends TextView {
         document.addEventListener('keydown', this.onKeyDownCapture, true)
     }
 
+    /** Marca la raíz del overlay como sucia (pintado cacheado). */
+    #repaint() {
+        let root = this
+        while (root?.father)
+            root = root.father
+        if (typeof root?.invalidate === 'function')
+            root.invalidate()
+    }
+
     setValue(value) {
         const next = String(value ?? '').slice(0, this.maxLength)
         if (next == this.value)
@@ -75,12 +91,17 @@ export class InputView extends TextView {
         this.value = next
         this.el.value = next
         this.set_text(next || this.placeholder)
+        this.#repaint()
         this.onChange?.(next)
         return true
     }
 
     key(ev) {
         if (this.visibility != VISIBILITY.VISIBLE || this.composing || ev.isComposing)
+            return
+        // Sin foco propio, este campo no debe secuestrar Backspace ni caracteres
+        // de otros inputs de la página (B-03).
+        if (document.activeElement !== this.el && ev.target !== this.el)
             return
         if (ev.target instanceof HTMLInputElement && ev.target !== this.el)
             return
@@ -146,8 +167,11 @@ export class InputView extends TextView {
 
         const props = this.textProperties
         const start = this.position.x + this.text_position.x + this.padding.x
-        // size.x ya está medido por TextView.set_text(): cero measureText por frame.
-        const end = this.value ? start + props.size.x : start
+        // El caret sigue al cursor real del <input>, no siempre al final.
+        const caret = Number.isFinite(this.el?.selectionStart) ? this.el.selectionStart : this.value.length
+        const prefix = caret > 0 ? String(this.value ?? '').slice(0, caret) : ''
+        ctx.font = props.toString()
+        const end = prefix ? start + ctx.measureText(prefix).width : start
         const maxX = this.position.x + this.size.x - this.padding.h - CARET_WIDTH
         ctx.save()
         ctx.globalAlpha = 1
@@ -163,6 +187,7 @@ export class InputView extends TextView {
 
     dispose() {
         document.removeEventListener('keydown', this.onKeyDownCapture, true)
+        document.removeEventListener('selectionchange', this.onSelectionChange)
         this.el.removeEventListener('input', this.onInput)
         this.el.removeEventListener('compositionstart', this.onCompositionStart)
         this.el.removeEventListener('compositionend', this.onCompositionEnd)

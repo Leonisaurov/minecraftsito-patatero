@@ -13,13 +13,6 @@ import { ctx } from '../canvas.js'
 
 const MARK = Symbol.for('mcp.shell.console.installed')
 
-// Teclas que inputs.js traduce a movimiento/interacción. Se interceptan en
-// fase capture para que escribir en la consola nunca mueva al jugador.
-const CONTROL_KEYS = new Set([
-    ' ', 'Enter', 'w', 'a', 's', 'd', 'e', 'f',
-    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-])
-
 const panelWidth = (_parent, container) => Math.min(760, Math.max(320, container.x - 40))
 const panelHeight = (_parent, container) => Math.min(460, Math.max(220, container.y - 140))
 
@@ -87,6 +80,13 @@ function createCanvasAdapter(overlay, state, handlers) {
         textProperties: { font_size: 14, font: 'sans-serif', color: '#8fcc8f' },
     })
 
+    const suggestions = new TextView({
+        size: new Cord((_parent, container) => Math.max(100, container.x - 16), 18),
+        position: new Cord(0, 0),
+        text: '',
+        textProperties: { font_size: 12, font: 'monospace', color: '#ffd777' },
+    })
+
     const panel = new LinearLayout({
         size: new Cord(panelWidth, panelHeight),
         position: new Cord(
@@ -99,6 +99,7 @@ function createCanvasAdapter(overlay, state, handlers) {
     })
     panel.addView(title)
     panel.addView(logScroll)
+    panel.addView(suggestions)
     panel.addView(input)
 
     const hudButton = new Button({
@@ -114,6 +115,7 @@ function createCanvasAdapter(overlay, state, handlers) {
     })
 
     panel.visibility = VISIBILITY.GONE
+    panel.blocksWorld = true
     input.visibility = VISIBILITY.GONE
     overlay.add(panel, hudButton)
     overlay.invalidate?.()
@@ -121,7 +123,7 @@ function createCanvasAdapter(overlay, state, handlers) {
     const adapter = {
         mode: 'canvas',
         ui: {
-            input, panel, logScroll, hudButton,
+            input, panel, logScroll, suggestions, hudButton,
             get isOpen() { return state.isOpen },
             getValue: () => adapter.getValue(),
             setValue: value => adapter.setValue(value),
@@ -163,6 +165,8 @@ function createCanvasAdapter(overlay, state, handlers) {
         },
         invalidate() { overlay.invalidate?.(); },
         dispose() {
+            // onKey/onKeyUp viven en installConsole(), no en este scope:
+            // quitarlos aquí lanzaba ReferenceError y abortaba el dispose.
             input.dispose()
             logScroll.dispose()
             overlay.views = overlay.views.filter(view => view !== panel && view !== hudButton)
@@ -212,10 +216,15 @@ export async function installConsole(world, ctx = {}) {
         player: ctx.player ?? world.player ?? null,
         camera: world.camera ?? ctx.camera ?? null,
         inventory: ctx.player?.inventory ?? ctx.inventory ?? null,
-        onLog: () => adapter?.refreshLog(commands.log.slice(-40)),
-        onClear: () => adapter?.refreshLog([]),
+        survival: ctx.survival ?? null,
+        // Con la consola cerrada el rebuild no se ve: cada pushLog (p. ej. un
+        // aviso de edits) reconstruía hasta 40 TextView para nada. Al abrir,
+        // open() ya hace refresh() completo.
+        onLog: () => { if (state.isOpen) adapter?.refreshLog(commands.log.slice(-40)) },
+        onClear: () => { if (state.isOpen) adapter?.refreshLog([]) },
     })
     adapter = createCanvasAdapter(overlay, state, handlers)
+    adapter.ui.input.onChange = () => refreshSuggestions()
     adapter.refreshLog(commands.log.slice(-40))
 
     let historyIndex = 0
@@ -242,6 +251,10 @@ export async function installConsole(world, ctx = {}) {
         if (!state.isOpen)
             return facade
         clear_pressed()
+        // Cerrar no debe dejar una confirmación olvidada que se ejecute al
+        // volver a abrir y teclear /confirm.
+        if (commands.pending)
+            commands.cancel()
         state.isOpen = false
         adapter.setVisible(false)
         adapter.blur()
@@ -263,18 +276,81 @@ export async function installConsole(world, ctx = {}) {
         adapter.caretEnd()
     }
 
-    function autocomplete() {
-        const matches = commands.complete(adapter.getValue())
-        if (matches.length === 1) {
-            adapter.setValue(`${matches[0]} `)
-            adapter.caretEnd()
-        } else if (matches.length > 1) {
-            commands.pushLog(`Sugerencias: ${matches.join(', ')}`)
+    let tabState = null
+    let suggestionInfo = []
+
+    function renderSuggestions(index = -1) {
+        if (!suggestionInfo.length) {
+            adapter.ui.suggestions.set_text('')
+            return
         }
+        const shown = suggestionInfo.slice(0, 5).map((item, i) =>
+            `${i === index ? '▸' : ' '} ${item.value}${item.label ? ` (${item.label})` : ''}`)
+        const rest = suggestionInfo.length - shown.length
+        if (rest > 0)
+            shown.push(`  … y ${rest} más`)
+        adapter.ui.suggestions.set_text(shown.join('  '))
+    }
+
+    function refreshSuggestions() {
+        suggestionInfo = typeof commands.completeInfo === 'function'
+            ? commands.completeInfo(adapter.getValue()) : []
+        renderSuggestions()
+    }
+
+    function autocomplete(backwards = false) {
+        const value = adapter.getValue()
+        const info = typeof commands.completeInfo === 'function'
+            ? commands.completeInfo(value)
+            : commands.complete(value).map(item => ({ value: item, label: '' }))
+        if (!info.length) {
+            suggestionInfo = []
+            renderSuggestions()
+            return
+        }
+        suggestionInfo = info
+        if (info.length === 1) {
+            adapter.setValue(`${info[0].value} `)
+            adapter.caretEnd()
+            tabState = null
+            renderSuggestions(0)
+            return
+        }
+        // Prefijo común: '/se' -> '/set' sin elegir entre opciones todavía.
+        let common = info[0].value
+        for (const item of info) {
+            while (!item.value.startsWith(common))
+                common = common.slice(0, -1)
+        }
+        const trimmedCommon = common.trimEnd()
+        if (trimmedCommon.length > value.trimEnd().length) {
+            adapter.setValue(`${trimmedCommon} `)
+            adapter.caretEnd()
+            tabState = null
+            renderSuggestions()
+            return
+        }
+        if (!tabState || tabState.value !== value)
+            tabState = { value, index: backwards ? info.length - 1 : 0 }
+        else
+            tabState.index = (tabState.index + (backwards ? -1 : 1) + info.length) % info.length
+        const chosen = info[tabState.index]
+        adapter.setValue(`${chosen.value} `)
+        adapter.caretEnd()
+        // Recalcular: si el argumento ya está completo no deben quedar
+        // sugerencias duplicadas como "/give X X".
+        refreshSuggestions()
     }
 
     function onKey(ev) {
         if (!state.isOpen) {
+            // No secuestrar '/' en inputs ajenos (p. ej. un mod con su propio
+            // campo de texto): InputView ya hace este guard en su listener.
+            const t = ev.target
+            const inForeignInput = t instanceof HTMLInputElement ||
+                t instanceof HTMLTextAreaElement || t?.isContentEditable === true
+            if (inForeignInput)
+                return
             if (ev.key === '`' || ev.key === '/') {
                 ev.preventDefault()
                 ev.stopImmediatePropagation()
@@ -305,16 +381,22 @@ export async function installConsole(world, ctx = {}) {
         if (ev.key === 'Tab') {
             ev.preventDefault()
             ev.stopImmediatePropagation()
-            autocomplete()
+            autocomplete(ev.shiftKey === true)
             return
         }
-        if (CONTROL_KEYS.has(ev.key)) {
-            // Sin preventDefault: el input nativo sigue insertando el carácter.
-            // stopImmediatePropagation evita que inputs.js registre movimiento.
+        // Sin preventDefault: el input nativo sigue insertando el carácter.
+        // stopImmediatePropagation evita que inputs.js registre movimiento,
+        // salto, ataque o inventario mientras se está escribiendo.
+        ev.stopImmediatePropagation()
+    }
+    // El keyup también debe consumirse: game.js abre el inventario en el
+    // keyup de 'e', que llegaba aunque el keydown se hubiera frenado.
+    function onKeyUp(ev) {
+        if (state.isOpen)
             ev.stopImmediatePropagation()
-        }
     }
     document.addEventListener('keydown', onKey, true)
+    document.addEventListener('keyup', onKeyUp, true)
 
     const facade = {
         installed: true,
@@ -339,6 +421,7 @@ export async function installConsole(world, ctx = {}) {
         dispose() {
             try { commands.__mcpModsUnsubscribe?.() } catch {}
             document.removeEventListener('keydown', onKey, true)
+            document.removeEventListener('keyup', onKeyUp, true)
             adapter.dispose()
             if (globalThis.__commands === facade)
                 delete globalThis.__commands

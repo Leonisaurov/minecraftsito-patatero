@@ -5,6 +5,22 @@ import { Cord } from "../ui/measures/cord.js";
 import { Entity } from "./entity.js";
 import { VISIBILITY } from "../ui/View.js";
 
+// steve.png mide 233×231 y su zona opaca va de x=15 a x=218 (brazos), centrada
+// en la tesela. El cuerpo de colisión ES ese rectángulo: así la manita toca el
+// muro y el sprite no se mete en los bloques. `position` es la esquina
+// inferior-izquierda del sprite, igual que en Entity.
+export const SPRITE_INSET_X = 15 / 233
+export const BODY_W = 204 / 233
+export const PLAYER_JUMP = 8
+
+const SPEED = 4.5
+export const ACCEL = 30
+
+// Sólo la espiga madura (fase 4) da grano al romperla; las fases inferiores
+// se rompen sin botín. El grano no se come: se cocina en el horno.
+const WHEAT = new Set([BLOCKS.trigo, BLOCKS['trigo-2'], BLOCKS['trigo-3'], BLOCKS['trigo-4']])
+const RIPE_WHEAT = BLOCKS['trigo-4']
+
 export class Player extends Entity {
     /***
      * @typedef {symbol & {__brand: 'PlayerAction'}} PlayerAction
@@ -21,10 +37,12 @@ export class Player extends Entity {
     constructor(map) {
         super()
         this.map = map
-        this.max_velocity = new Cord(10, 15)
+        this.max_velocity = new Cord(SPEED, 18)
+        // a / |ln(friction)| = 30 / 6.667 = 4.5 u/s sostenidas, con una
+        // aceleración rápida (τ≈0.15 s) parecida a la del rewrite original.
+        this.friction = new Cord(Math.exp(-ACCEL / SPEED), 1)
         this.look_left = false
-        this.size = new Cord(1, 1)
-        this.can_jump = false
+        this.size = new Cord(BODY_W, 1)
 
         this.inventory = new Inventory()
         this.inventory.main.player = this
@@ -109,11 +127,15 @@ export class Player extends Entity {
 
     draw() {
         if (this.look_left) {
-            ctx.translate(1, 0)
+            // Espejo alrededor del CENTRO DEL CUERPO, no del borde derecho del
+            // sprite: si no, al mirar a la izquierda la manita queda desplazada.
+            ctx.translate(this.size.x, 0)
             ctx.scale(-1, 1)
         }
 
-        draw_image(UI_GRAPHICS.steve, 0, 0, 1, 1);
+        // El sprite se dibuja desplazado para que su zona opaca (x=15..218 de
+        // 233 px) coincida exactamente con el AABB [x, x+BODY_W].
+        draw_image(UI_GRAPHICS.steve, -SPRITE_INSET_X, 0, 1, 1);
         ctx.fillStyle = '#333333bb'
         ctx.fillRect(1/8, 5/8, 1/8, 1/8);
         if (this.hand != null)
@@ -132,11 +154,16 @@ export class Player extends Entity {
                 // El bedrock no se rompe: es la base irrompible del mundo.
                 if (typeof this.map.isBedrock === 'function' && this.map.isBedrock(cursor))
                     break
-                this.inventory.add_item(current)
+                if (!WHEAT.has(current) || current === RIPE_WHEAT)
+                    this.inventory.add_item(current)
                 this.map.set_map(cursor, BLOCKS.air)
                 break
             }
             case Player.Action.INTERACT:
+                // El resultado de crafting es una vista derivada: no se puede
+                // colocar directamente (duplicaba bloques gratis).
+                if (this.inventory.crafting?.includes(this.hand))
+                    break
                 if (this.hand.type != BLOCKS.air && this.map.get(cursor) == BLOCKS.air) {
                     this.map.set_map(cursor, this.hand.type)
                     this.hand.amount--

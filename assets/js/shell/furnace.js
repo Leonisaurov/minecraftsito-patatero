@@ -1,0 +1,229 @@
+"use strict"
+
+/**
+ * Horno vanilla: instala el menú en el overlay, actualiza todos los hornos
+ * aunque estén cerrados y lo abre con clic derecho sobre el bloque `horno`.
+ *
+ * El estado vive por coordenada y se persiste por mundo en
+ * `mcp.world.furnaces.<id>` (el mundo `debug` es efímero y no se guarda).
+ * Al romper el bloque se devuelven sus contenidos a la bolsa y se borra el
+ * estado, para que un horno nuevo en esa coordenada no herede nada.
+ */
+import { addHook, removeHook } from "../mods/api.js"
+import { keys } from "../inputs.js"
+import { BLOCKS } from "../graphics/game_assets.js"
+import { idOf } from "../game/blocks.js"
+import { COOK_TIME, Furnaces, isFuel, isRipe } from "../game/furnace.js"
+import { FurnaceView } from "../ui/FurnaceView.js"
+import { Cord } from "../ui/measures/cord.js"
+import { blockForId } from "./edits.js"
+import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
+
+const clampAmount = value => {
+    const n = Math.floor(Number(value) || 0)
+    return n <= 0 ? 0 : n >= 64 ? 64 : n
+}
+
+export function installFurnace(world, {
+    overlay, player, map, camera, worldId = null,
+} = {}) {
+    if (!overlay || !player || !map || !camera)
+        return { dispose() {}, open: () => null, close: () => false }
+
+    const furnaces = new Furnaces()
+    const view = new FurnaceView({ inventory: player.inventory, player })
+    overlay.add(view)
+
+    const persist = typeof worldId === "string" && worldId !== "" && worldId !== "debug"
+    const key = persist ? `mcp.world.furnaces.${worldId}` : null
+    /** @type {Map<string, number>} */
+    const seenRevisions = new Map()
+    let saveTimer = null
+    let rightWasDown = false
+
+    if (persist) {
+        registerSchema(key, {
+            version: 1,
+            migrations: {
+                0: data => data && typeof data === "object" ? data : { furnaces: {} },
+            },
+            validate: value => value && typeof value === "object" ? null
+                : new Error("estado del horno inválido"),
+        })
+        const saved = readVersioned(key).value
+        const entries = saved?.furnaces
+        if (entries && typeof entries === "object") {
+            for (const [coord, record] of Object.entries(entries)) {
+                const [x, y] = String(coord).split(",").map(Number)
+                if (!Number.isFinite(x) || !Number.isFinite(y) ||
+                    !record || typeof record !== "object")
+                    continue
+                // Un estado huérfano (bloque ya roto) no se restaura.
+                if (idOf(map.get(new Cord(x, y))) !== "horno")
+                    continue
+                const furnace = furnaces.at(x, y)
+                const inputType = blockForId(record.input?.id)
+                const inputAmount = clampAmount(record.input?.amount)
+                if (isRipe(inputType) && inputAmount > 0) {
+                    furnace.inputType = inputType
+                    furnace.inputAmount = inputAmount
+                }
+                const fuelType = blockForId(record.fuel?.id)
+                const fuelAmount = clampAmount(record.fuel?.amount)
+                if (isFuel(fuelType) && fuelAmount > 0) {
+                    furnace.fuelType = fuelType
+                    furnace.fuelAmount = fuelAmount
+                }
+                furnace.outputAmount = clampAmount(record.output)
+                furnace.burnTime = Math.max(0, Math.min(600, Number(record.burnTime) || 0))
+                furnace.burnTotal = Math.max(0, Math.min(600, Number(record.burnTotal) || 0))
+                furnace.cookTime = Math.max(0, Math.min(COOK_TIME,
+                    Number(record.cookTime) || 0))
+                furnace.bump()
+            }
+        }
+    }
+
+    const save = () => {
+        if (!persist)
+            return false
+        saveTimer = null
+        const snapshots = {}
+        for (const [coord, furnace] of furnaces.byKey) {
+            if (!furnace.inputAmount && !furnace.fuelAmount &&
+                !furnace.outputAmount && furnace.burnTime <= 0)
+                continue
+            snapshots[coord] = {
+                input: furnace.inputAmount
+                    ? { id: idOf(furnace.inputType), amount: furnace.inputAmount }
+                    : null,
+                fuel: furnace.fuelAmount
+                    ? { id: idOf(furnace.fuelType), amount: furnace.fuelAmount }
+                    : null,
+                output: furnace.outputAmount,
+                burnTime: furnace.burnTime,
+                burnTotal: furnace.burnTotal,
+                cookTime: furnace.cookTime,
+            }
+        }
+        return writeVersioned(key, 1, { furnaces: snapshots, savedAt: Date.now() })
+    }
+    const scheduleSave = () => {
+        if (!persist || saveTimer != null)
+            return
+        saveTimer = setTimeout(save, 700)
+    }
+    const trackRevisions = () => {
+        let changed = false
+        for (const [coord, furnace] of furnaces.byKey) {
+            if (seenRevisions.get(coord) !== furnace.revision) {
+                seenRevisions.set(coord, furnace.revision)
+                changed = true
+            }
+        }
+        for (const coord of seenRevisions.keys()) {
+            if (!furnaces.byKey.has(coord)) {
+                seenRevisions.delete(coord)
+                changed = true
+            }
+        }
+        if (changed)
+            scheduleSave()
+    }
+
+    const give = (type, amount) => {
+        if (!type || idOf(type) === "air" || amount <= 0)
+            return
+        const inv = player.inventory
+        for (let i = 0; i < amount; i++) {
+            if (!inv?.add_item?.(type))
+                break
+        }
+    }
+
+    /** Si el bloque ya no es un horno, devuelve el contenido y borra el estado. */
+    const purgeBroken = () => {
+        const broken = []
+        for (const furnace of furnaces.byKey.values()) {
+            if (idOf(map.get(new Cord(furnace.x, furnace.y))) === "horno")
+                continue
+            broken.push(furnace)
+        }
+        for (const furnace of broken) {
+            give(furnace.inputType, furnace.inputAmount)
+            give(furnace.fuelType, furnace.fuelAmount)
+            give(BLOCKS.empanadillas, furnace.outputAmount)
+            if (view.furnace === furnace)
+                view.hide()
+            furnaces.remove(furnace.x, furnace.y)
+        }
+        if (broken.length) {
+            overlay.invalidate?.()
+            scheduleSave()
+        }
+        return broken.length
+    }
+
+    const open = (x, y) => {
+        const furnace = furnaces.at(x, y)
+        view.open(furnace)
+        overlay.invalidate?.()
+        return furnace
+    }
+    const close = () => {
+        view.hide()
+        overlay.invalidate?.()
+        return true
+    }
+
+    const hook = ctx => {
+        if (ctx.phase !== "after")
+            return
+        // Cocina también con el menú cerrado.
+        furnaces.update(ctx.dt ?? 0)
+        purgeBroken()
+        trackRevisions()
+
+        const down = !!keys.mouseRight
+        if (down && !rightWasDown &&
+            !globalThis.__commands?.isOpen &&
+            !ctx.player?.is_inventory_open &&
+            !globalThis.__game?.isUiBlocking?.()) {
+            const selected = ctx.camera?.selected_tile
+            const block = selected && ctx.map?.get(new Cord(selected.x, selected.y))
+            if (idOf(block) === "horno")
+                open(selected.x, selected.y)
+        }
+        rightWasDown = down
+    }
+    addHook("frame", hook)
+
+    const onVisibility = () => { if (document.hidden) save() }
+    const onPageHide = () => save()
+    document.addEventListener("visibilitychange", onVisibility)
+    globalThis.addEventListener?.("pagehide", onPageHide)
+
+    return {
+        furnaces,
+        view,
+        open,
+        close,
+        at: (x, y) => furnaces.at(x, y),
+        state: () => view.furnace,
+        save,
+        get isOpen() { return view.isOpen },
+        dispose() {
+            if (saveTimer != null)
+                clearTimeout(saveTimer)
+            save()
+            removeHook("frame", hook)
+            document.removeEventListener("visibilitychange", onVisibility)
+            globalThis.removeEventListener?.("pagehide", onPageHide)
+            view.dispose?.()
+            overlay.views = (overlay.views ?? []).filter(v => v !== view)
+            overlay.invalidate?.()
+        },
+    }
+}
+
+export default installFurnace

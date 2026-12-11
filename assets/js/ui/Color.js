@@ -1,5 +1,5 @@
 export class Color {
-    static TRANSPARENT = new Color()
+    static TRANSPARENT = new Color(0, 0, 0, 0)
 
     constructor(red, green, blue, alpha) {
         /** @type {number} */
@@ -43,6 +43,9 @@ export class Color {
     static fromHex(hex) {
         if (hex.startsWith('#'))
             hex = hex.substring(1)
+        // Expansión lineal del dígito de 4 bits: d*16 + d. La antigua
+        // (d+1)²-1 comprimía el círculo cromático (#888 daba 80, no 136).
+        const nibble = digit => parseInt(digit, 16) * 17
         const color = new Color(0, 0, 0, 0)
         color.alpha = null
 
@@ -50,18 +53,18 @@ export class Color {
             case 3:
                 color.alpha = 255
             case 4:
-                color.red       =   (parseInt(hex[0], 16) + 1) ** 2 - 1
-                color.green     =   (parseInt(hex[1], 16) + 1) ** 2 - 1
-                color.blue      =   (parseInt(hex[2], 16) + 1) ** 2 - 1
-                color.alpha     ??= (parseInt(hex[3], 16) + 1) ** 2 - 1
+                color.red   = nibble(hex[0])
+                color.green = nibble(hex[1])
+                color.blue  = nibble(hex[2])
+                color.alpha ??= nibble(hex[3])
                 break;
             case 6:
                 color.alpha = 255
             case 8:
-                color.red       =   parseInt(hex.substring(0, 2), 16)
-                color.green     =   parseInt(hex.substring(2, 4), 16)
-                color.blue      =   parseInt(hex.substring(4, 6), 16)
-                color.alpha     ??= parseInt(hex.substring(6, 8), 16)
+                color.red   = parseInt(hex.substring(0, 2), 16)
+                color.green = parseInt(hex.substring(2, 4), 16)
+                color.blue  = parseInt(hex.substring(4, 6), 16)
+                color.alpha ??= parseInt(hex.substring(6, 8), 16)
                 break;
             default:
                     throw new Error('Cannot parse the hex code: ' + hex)
@@ -70,33 +73,51 @@ export class Color {
         return color
     }
 
+    // Caché de keywords resueltos: el color computado de un nombre CSS no
+    // depende del contexto, así que basta resolverlo una vez. Los FALLOS no se
+    // cachean (otro stylesheet podría registrar el color más tarde).
+    static keywordCache = new Map()
+    static keywordProbe = null
+
     /**
         * @param {string} keyword 
         */
     static fromKeyword(keyword) {
-        const temp = document.createElement('div')
-        temp.style.color = keyword
-        temp.style.display = 'none'
+        const cached = Color.keywordCache.get(keyword)
+        if (cached)
+            return cached.copy()
 
-        document.body.append(temp)
+        // Un único elemento sonda reutilizado: crear y añadir un <div> por
+        // llamada forzaba layout + GC en cada color por nombre.
+        Color.keywordProbe ??= (() => {
+            const probe = document.createElement('div')
+            probe.style.display = 'none'
+            document.body.append(probe)
+            return probe
+        })()
+        const probe = Color.keywordProbe
+        probe.style.color = keyword
 
-        const computedColor = window.getComputedStyle(temp).color
-        temp.remove()
+        const computedColor = window.getComputedStyle(probe).color
+        // Acepta rgb() y rgba(); un keyword inválido computa a transparente.
+        const rgb_pattern = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/
+        const match = rgb_pattern.exec(computedColor)
+        if (!match)
+            throw new Error('Unknown color keyword: ' + keyword)
 
-        const rgb_pattern = /^rgb\((\d+), (\d+), (\d+)\)$/
-        const [_, r, g, b] = rgb_pattern.exec(computedColor)
-
-        const color = new Color(r, g, b)
+        const color = new Color(match[1], match[2], match[3],
+            match[4] != null ? Math.round(Number(match[4]) * 255) : 255)
+        Color.keywordCache.set(keyword, color)
         return color
     }
 
     toHex() {
-        let hex = '#'
-        hex += this.red.toString(16)
-        hex += this.green.toString(16)
-        hex += this.blue.toString(16)
+        // Con padding: sin él, el round-trip fromHex('#0a0a0a') → toHex()
+        // perdía el cero y producía '#aaaa'.
+        const byte = value => (value & 255).toString(16).padStart(2, '0')
+        let hex = '#' + byte(this.red) + byte(this.green) + byte(this.blue)
         if (this.alpha != 255)
-            hex += this.alpha.toString(16)
+            hex += byte(this.alpha)
 
         return hex
     }

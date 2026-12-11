@@ -7,10 +7,13 @@ import { edits } from './edits.js'
 import { createCommands, bridgeApi } from './commands.js'
 import { installConsole } from './console.js'
 import { installTouchControls, clear_pressed } from './controls.js'
+import { installCreative } from './creative.js'
+import { installFurnace } from './furnace.js'
 import { ViewRoot } from '../ui/ViewRoot.js'
 import { api as modApi, getRegistries, onChange } from '../mods/api.js'
 import { applyAssets, installAssetsBridge } from '../mods/assets-bridge.js'
 import { publishGlobals, lookup, clearGlobals } from './globals.js'
+import { installDebugWorld } from './debug-world.js'
 
 const SHELL = Symbol.for('mcp.shell.installed')
 
@@ -36,6 +39,14 @@ export function attachOverlayDraw(camera) {
             if (!camera.__overlayWarned) {
                 camera.__overlayWarned = true
                 console.warn('[shell] overlay draw:', error?.message ?? error)
+            }
+        }
+        try {
+            camera.drawCrosshair?.()
+        } catch (error) {
+            if (!camera.__crosshairWarned) {
+                camera.__crosshairWarned = true
+                console.warn('[shell] crosshair draw:', error?.message ?? error)
             }
         }
         return result
@@ -70,6 +81,13 @@ export function resolveWorld(seed, worldId = null) {
     const fallbackSeed = typeof seed === 'string' && seed ? seed : 'sample-world'
     const fromUrl = new URLSearchParams(globalThis.location?.search ?? '').get('world')
     const candidate = worldId ?? fromUrl ?? worlds.last()
+    // Mundo de pruebas efímero: no se crea en localStorage ni contamina saves.
+    if (candidate === 'debug')
+        return {
+            worldId: 'debug',
+            meta: { id: 'debug', name: 'Depuración', seed: 'debug', mods: [], generator: 'default', genVersion: 1 },
+            seed: 'debug',
+        }
     let id = typeof candidate === 'string' && candidate ? candidate : null
     let meta = id ? worlds.get(id) : null
     if (!meta)
@@ -87,7 +105,7 @@ export function resolveWorld(seed, worldId = null) {
  * No modifica game.js, canvas.js, inputs.js ni ui/.
  */
 export async function installShell(options = {}) {
-    const { map, player, world, camera } = options
+    const { map, player, world, camera, survival } = options
     if (!map || !camera || !world)
         throw new TypeError('installShell necesita map, world y camera')
     if (world[SHELL])
@@ -123,15 +141,29 @@ export async function installShell(options = {}) {
     // 'world:generate', no una notificación por tesela. Si el generador cambia
     // en caliente se reenlaza y se devuelve al jugador a un punto despejado.
     let firstLink = true
+    let prevGen = null
     const linkGenerator = () => {
         const active = modApi.getActiveGenerator()
-        map.setGenerator(active.fn, active.name, getRegistries().blocks)
-        modApi.notify('world:generate', {
-            map, seed, worldId, generator: active.name, version: active.version,
-        })
-        if (!firstLink)
+        // Registrar un generador que no es el activo NO debe re-enlazar ni
+        // vaciar la caché de terreno: setGenerator() limpia chunks y se
+        // llevaba por delante los fixtures del mundo debug al activar un mod.
+        const unchanged = prevGen && prevGen.fn === active.fn &&
+            prevGen.name === active.name && prevGen.version === active.version
+        if (!unchanged) {
+            // Contrato único: ctx.registry es getRegistries() completo; los mods
+            // leen ctx.registry.blocks.* (antes recibían sólo el mapa de bloques).
+            map.setGenerator(active.fn, active.name, getRegistries())
+            modApi.notify('world:generate', {
+                map, seed, worldId, generator: active.name, version: active.version,
+            })
+        }
+        // Un cambio real de generador devuelve al jugador a un punto despejado
+        // (R5Q-01: registrar otro generador no debe respawnear).
+        const changed = prevGen && !unchanged
+        if (!firstLink && changed)
             world.respawn?.()
         firstLink = false
+        prevGen = { fn: active.fn, name: active.name, version: active.version }
         return active
     }
     linkGenerator()
@@ -144,6 +176,20 @@ export async function installShell(options = {}) {
 
     const overlay = await createOverlay(camera)
     camera.overlay = overlay
+    // clearMod() retira los listeners del mod ANTES de emitir 'mod-disabled',
+    // así que un mod no puede limpiar su propia vista. El shell (core) sí oye
+    // el evento y retira las vistas que el mod marcó con `modOwner`.
+    const unlinkModViews = onChange((_registry, event = {}) => {
+        if (event.type !== 'mod-disabled' || !event.mod)
+            return
+        const stale = (overlay.views ?? []).filter(v => v?.modOwner === event.mod)
+        if (!stale.length)
+            return
+        overlay.views = overlay.views.filter(view => !stale.includes(view))
+        for (const view of stale)
+            view.dispose?.()
+        overlay.invalidate?.()
+    })
     // No se mete en camera.ui: Camera.draw() espera layouts con draw(). El
     // overlay se acopla envolviendo resize/click y el dibujo se hace aparte.
     const originalResize = camera.resize?.bind(camera)
@@ -164,13 +210,13 @@ export async function installShell(options = {}) {
             return originalClick(cord)
         }
     }
-    attachOverlayDraw(camera)
+    const restoreDraw = attachOverlayDraw(camera)
 
     let consoleFacade = null
     try {
         consoleFacade = await installConsole(world, {
             seed, worldId, api: modApi, mods: boot.loader ?? options.mods,
-            map, player, camera, inventory: player?.inventory ?? null,
+            map, player, camera, inventory: player?.inventory ?? null, survival,
         })
     } catch (error) {
         console.warn('[shell] consola no instalada:', error?.message ?? error)
@@ -178,9 +224,12 @@ export async function installShell(options = {}) {
     commands = consoleFacade?.commands ?? createCommands({
         world, map, player, camera, seed, worldId,
         api: modApi, mods: boot.loader ?? options.mods,
-        inventory: player?.inventory ?? null,
+        inventory: player?.inventory ?? null, survival,
     })
     bridgeApi(commands, modApi)
+
+    // Mundo debug: terreno plano, horno y materiales listos para probar.
+    installDebugWorld({ map, player, seed })
 
     // El parámetro de URL manda sobre la preferencia guardada (útil para
     // probar y para forzar la UI táctil en escritorio o desactivarla en móvil).
@@ -189,6 +238,8 @@ export async function installShell(options = {}) {
         : touchParam === '0' ? 'off'
             : settings.get().touch
     const disposeTouch = installTouchControls({ mode: touchMode })
+    const creative = installCreative(world, { overlay, player })
+    const furnace = installFurnace(world, { overlay, player, map, camera, worldId })
 
     const facade = {
         installed: true,
@@ -198,9 +249,12 @@ export async function installShell(options = {}) {
         map,
         player,
         camera,
+        survival,
         overlay,
         commands,
         console: consoleFacade,
+        creative,
+        furnace,
         mods: boot,
         get isOpen() { return !!consoleFacade?.isOpen },
         openConsole: () => consoleFacade?.open(),
@@ -212,11 +266,18 @@ export async function installShell(options = {}) {
         clearPressed: clear_pressed,
         dispose() {
             disposeTouch()
+            creative.dispose()
+            furnace.dispose()
+            survival?.dispose?.()
             disposeAssets()
+            unlinkModViews()
             unlinkGeneration()
             detachEdits()
             consoleFacade?.dispose?.()
             overlay.dispose?.()
+            restoreDraw?.()
+            if (originalResize) camera.resize = originalResize
+            if (originalClick) camera.click = originalClick
             // Sólo lo publicado por el shell; el hook de game.js permanece.
             clearGlobals(facade)
             if (world[SHELL] === facade)

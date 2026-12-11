@@ -18,7 +18,7 @@ const WARN_LIMIT = 3
 
 const DEFAULT_BLOCKS = [
     'grass', 'empanadillas', 'air', 'cobblestone', 'command', 'flor',
-    'hojas', 'ladder', 'pasto', 'tienda', 'tierra', 'tnt-1', 'tnt-2',
+    'hojas', 'horno', 'ladder', 'pasto', 'tienda', 'tierra', 'tnt-1', 'tnt-2',
     'tnt', 'trabajo', 'trigo-2', 'trigo-3', 'trigo-4', 'trigo', 'tronco',
     'wood', 'cat-flower',
 ]
@@ -90,6 +90,9 @@ export function setCurrentMod(id) {
 export function warn(message) {
     const entry = { mod: currentMod, message: String(message) }
     state.warnings.push(entry)
+    // Mismo tope que errors: un mod ruidoso no debe crecer sin límite.
+    if (state.warnings.length > MAX_ERRORS)
+        state.warnings.splice(0, state.warnings.length - MAX_ERRORS)
     console.warn(`[mods] ${entry.message}`)
     return entry
 }
@@ -136,7 +139,19 @@ export function onChange(listener) {
     if (typeof listener !== 'function')
         return () => {}
     state.listeners.add(listener)
-    return () => state.listeners.delete(listener)
+    // Registrar el dueño para que clearMod() pueda retirar listener de un mod
+    // desactivado; si no, reactivar vuelve a importar y los acumula.
+    if (!state.listenerOwners)
+        state.listenerOwners = new Map()
+    const dispose = () => state.listeners.delete(listener)
+    let owners = state.listenerOwners.get(currentMod)
+    if (!owners)
+        state.listenerOwners.set(currentMod, owners = new Set())
+    owners.add(dispose)
+    return () => {
+        dispose()
+        owners.delete(dispose)
+    }
 }
 
 /**
@@ -322,6 +337,19 @@ export function addHook(name, fn, options = {}) {
     return true
 }
 
+export function removeHook(name, fn) {
+    const list = state.hooks[name]
+    if (!list)
+        return false
+    const index = list.findIndex(hook => hook.fn === fn)
+    if (index < 0)
+        return false
+    list.splice(index, 1)
+    if (!list.length)
+        delete state.hooks[name]
+    return true
+}
+
 export function notify(name, context = {}) {
     const hooks = state.hooks[name]
     if (!hooks)
@@ -445,8 +473,12 @@ export function clearMod(modId) {
         delete state.generatorOwners[name]
         generators.push(name)
     }
-    if (generators.includes(state.generation?.generator))
+    if (generators.includes(state.generation?.generator)) {
         state.generation.generator = 'default'
+        // game-shell sólo relinka el Map cuando recibe este evento; sin él el
+        // generador del mod desactivado seguía activo en el mundo.
+        emit({ type: 'generation', ...state.generation })
+    }
 
     const biomes = []
     for (const id of Object.keys(state.biomes)) {
@@ -475,6 +507,12 @@ export function clearMod(modId) {
     }
     recipes.reverse()
 
+    // Retirar los listeners que este mod registró: si no, al reactivar se
+    // vuelve a importar el módulo y nhau muchos listeners para el mismo evento.
+    for (const dispose of state.listenerOwners?.get(modId) ?? [])
+        dispose()
+    state.listenerOwners?.delete(modId)
+
     if (!blocks.length && !items.length && !overrides.size && !hooks.length &&
         !commands.length && !generators.length && !biomes.length &&
         !views.length && !recipes.length)
@@ -497,6 +535,7 @@ export const api = {
     useGenerator,
     getActiveGenerator,
     addHook,
+    removeHook,
     notify,
     registerCommand,
     registerView,

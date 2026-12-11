@@ -97,10 +97,30 @@ export class ScrollView extends LinearLayout {
     }
 
     draw() {
+        // El fondo pertenece al viewport, no al contenido desplazado.
+        const bg = this.bgcolor, border = this.border
+        if (bg != null && bg.alpha > 0 && bg.toString() != '') {
+            ctx.save()
+            ctx.globalAlpha = bg.alpha / 255
+            ctx.fillStyle = bg
+            ctx.fillRect(this.position.x, this.position.y, this.size.x, this.size.y)
+            ctx.restore()
+        }
+        if (border) {
+            ctx.save()
+            ctx.strokeStyle = border.color
+            ctx.lineWidth = border.width
+            ctx.strokeRect(this.position.x, this.position.y, this.size.x, this.size.y)
+            ctx.restore()
+        }
+        this.bgcolor = null
+        this.border = null
         ctx.save()
         ctx.translate(0, -this.offset)
         super.draw()
         ctx.restore()
+        this.bgcolor = bg
+        this.border = border
     }
 
     /** Los hijos se dibujan desplazados hacia arriba; el clic debe desplazarse igual. */

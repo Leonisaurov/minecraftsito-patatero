@@ -5,6 +5,8 @@ import { Cord } from "../ui/measures/cord.js"
 import { api as modApi, onChange as modOnChange } from "../mods/api.js"
 import { worlds } from "./worlds.js"
 import { edits, blockForId } from "./edits.js"
+import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
+import { makeBlockToString } from "../utils.js"
 
 const LOG_LIMIT = 80
 const HISTORY_LIMIT = 50
@@ -12,8 +14,10 @@ const HISTORY_KEY = 'mcp.console.v1'
 const COORD_LIMIT = 1_000_000
 const RESERVED_COMMANDS = new Set([
     'help', 'confirm', 'mod', 'reset', 'save', 'give', 'set', 'tp',
-    'seed', 'world', 'inventory', 'clear', 'cancel',
+    'seed', 'world', 'inventory', 'clear', 'cancel', 'gamemode',
 ])
+// El core posee estos aliases; un mod no puede secuestrarlos (H-02).
+const RESERVED_ALIAS_OWNERS = { '?': 'help', 'i': 'inventory' }
 
 // Los bloques son registros {name, img}; String(block) debe ser legible en el log
 // y para quien consulte el mapa desde fuera (map.get devuelve el registro).
@@ -21,7 +25,7 @@ function decorateBlocks() {
     for (const block of Object.values(BLOCKS)) {
         if (block && typeof block === 'object' &&
             !Object.prototype.hasOwnProperty.call(block, 'toString')) {
-            block.toString = function () { return String(this.name ?? '') }
+            block.toString = makeBlockToString()
         }
     }
 }
@@ -73,10 +77,10 @@ function resolveBlock(token, api) {
 function parseCoord(token, base) {
     if (token == null)
         return base
-    const match = /^(~)?([+-]?\d+)$/.exec(String(token).trim())
-    if (!match)
+    const match = /^(~)?([+-]?\d+)?$/.exec(String(token).trim())
+    if (!match || (!match[1] && match[2] === undefined))
         return null
-    const value = Number.parseInt(match[2], 10)
+    const value = match[2] === undefined ? 0 : Number.parseInt(match[2], 10)
     const result = match[1] ? base + value : value
     return Number.isSafeInteger(result) && Math.abs(result) <= COORD_LIMIT ? result : null
 }
@@ -84,8 +88,12 @@ function parseCoord(token, base) {
 function coordsFor(args, offset, ctx) {
     const pos = ctx.player?.position
     const sel = ctx.camera?.selected_tile
-    const baseX = Number.isFinite(sel?.x) ? sel.x : (Number.isFinite(pos?.x) ? pos.x : 0)
-    const baseY = Number.isFinite(sel?.y) ? sel.y : (Number.isFinite(pos?.y) ? pos.y : 0)
+    // `~N` es relativo al JUGADOR, como dice la ayuda. El tile seleccionado
+    // sólo se usa como reserva si no hay posición de jugador.
+    const baseX = Number.isFinite(pos?.x) ? Math.floor(pos.x)
+        : (Number.isFinite(sel?.x) ? sel.x : 0)
+    const baseY = Number.isFinite(pos?.y) ? Math.floor(pos.y)
+        : (Number.isFinite(sel?.y) ? sel.y : 0)
     const x = parseCoord(args[offset], baseX)
     const y = parseCoord(args[offset + 1], baseY)
     return x == null || y == null ? null : { x, y }
@@ -143,6 +151,16 @@ export function bridgeApi(commands, api) {
         try {
             api.addHook('commands:register', (first, second) => {
                 const object = first && typeof first === 'object' ? first : null
+                // El loader avisa con `{ mods }` tras cargar o reactivar: no
+                // trae un nombre, así que se re-sincroniza el registro entero.
+                if (object && object.name == null && object.id == null &&
+                    typeof api.getRegistries === 'function') {
+                    const regs = api.getRegistries()
+                    for (const [name, spec] of entriesOf(regs?.commands)) {
+                        try { commands.registerCommand(name, spec) } catch {}
+                    }
+                    return
+                }
                 const name = object ? (object.name ?? object.id) : first
                 const spec = object ? object : second
                 try { commands.registerCommand(name, spec) } catch {}
@@ -185,6 +203,7 @@ export function createCommands(options = {}) {
     const camera = options.camera ?? world?.camera ?? null
     const map = options.map ?? world?.map ?? null
     const inventory = options.inventory ?? player?.inventory ?? null
+    const survival = options.survival ?? null
     const ui = options.ui ?? null
     const api = options.api ?? modApi
     const mods = options.mods ?? api?.mods ?? null
@@ -223,13 +242,22 @@ export function createCommands(options = {}) {
         return pushLog(`Error: ${text}`)
     }
 
-    let history = []
-    try {
-        const raw = globalThis.localStorage?.getItem(HISTORY_KEY)
-        const parsed = raw == null ? null : JSON.parse(raw)
-        if (Array.isArray(parsed))
-            history = parsed.filter(item => typeof item === 'string').slice(-HISTORY_LIMIT)
-    } catch {}
+    // v0 = array plano de strings; v1 = {v:1, history:[...]}.
+    registerSchema(HISTORY_KEY, {
+        version: 1,
+        migrations: {
+            0: data => ({
+                history: Array.isArray(data)
+                    ? data.filter(item => typeof item === 'string').slice(-HISTORY_LIMIT)
+                    : [],
+            }),
+        },
+        validate: value => value && Array.isArray(value.history) ? null
+            : new Error('historial inválido'),
+    })
+    const loadedHistory = readVersioned(HISTORY_KEY)
+    let history = Array.isArray(loadedHistory.value?.history)
+        ? loadedHistory.value.history.slice(-HISTORY_LIMIT) : []
 
     function remember(line) {
         const text = String(line ?? '').trim()
@@ -238,9 +266,7 @@ export function createCommands(options = {}) {
         history.push(text)
         if (history.length > HISTORY_LIMIT)
             history.splice(0, history.length - HISTORY_LIMIT)
-        try {
-            globalThis.localStorage?.setItem(HISTORY_KEY, JSON.stringify(history))
-        } catch {}
+        writeVersioned(HISTORY_KEY, 1, { history })
     }
 
     function normalizeName(name) {
@@ -291,28 +317,79 @@ export function createCommands(options = {}) {
         const list = Array.isArray(definition.aliases) ? definition.aliases : []
         for (const alias of list) {
             const normalized = normalizeName(alias)
-            if (normalized)
-                aliases.set(normalized, key)
+            if (!normalized)
+                continue
+            const owner = RESERVED_ALIAS_OWNERS[normalized]
+            if (owner && owner !== key) {
+                pushLog(`Alias /${normalized} reservado por /${owner}; se ignora para /${key}.`)
+                continue
+            }
+            aliases.set(normalized, key)
         }
         return entry
     }
 
-    function complete(input) {
-        const text = String(input ?? '').trim()
+    /** Candidatos para el argumento que se está escribiendo. */
+    function argumentCandidates(command, prefix) {
+        const ids = Object.keys(api?.getRegistries?.()?.blocks ?? {})
+            .filter(id => id !== 'air' && id)
+            .sort()
+        if (command === 'set' || command === 'give')
+            return ids.map(id => ({ value: id, label: 'bloque' }))
+        if (command === 'mod') {
+            const extras = ['enable', 'disable', 'list']
+            const modIds = (mods?.list?.() ?? []).map(id => String(id))
+            return [...extras, ...modIds].map(value => ({ value, label: 'mod' }))
+        }
+        if (command === 'world')
+            return worlds.list().map(w => ({ value: String(w.id), label: w.name ?? 'mundo' }))
+        return []
+    }
+
+    /**
+     * Sugerencias ricas: `{ value, label }`. El value es lo que se inserta en
+     * la consola; el label se muestra en la barra de sugerencias.
+     */
+    function completeInfo(input) {
+        const text = String(input ?? '').trimStart()
         if (!text.startsWith('/'))
             return []
-        const prefix = normalizeName(text.slice(1))
-        const names = []
-        for (const name of registry.keys())
+        const parts = text.slice(1).split(/\s+/)
+        const last = parts[parts.length - 1] ?? ''
+        if (parts.length >= 2) {
+            const candidates = argumentCandidates(parts[0], last)
+                .filter(c => c.value.startsWith(last.toLowerCase()))
+            if (last === '' && (!candidates.length || parts.length > 2))
+                return [] // argumento ya escrito: no volver a sugerir el comando ni duplicarlo
+            if (candidates.length) {
+                const head = parts.slice(0, -1).join(' ')
+                return candidates.map(c => ({
+                    value: `/${head} ${c.value}`,
+                    label: c.label,
+                }))
+            }
+        }
+        const prefix = normalizeName(parts[0] ?? '')
+        const found = new Map()
+        for (const [name, entry] of registry) {
             if (name.startsWith(prefix))
-                names.push(`/${name}`)
-        for (const alias of aliases.keys())
+                found.set(`/${name}`, entry.description || entry.usage || '')
+        }
+        for (const [alias, name] of aliases) {
             if (alias.startsWith(prefix))
-                names.push(`/${alias}`)
-        return [...new Set(names)].sort()
+                found.set(`/${alias}`, registry.get(name)?.description ?? '')
+        }
+        return [...found].sort(([a], [b]) => a.localeCompare(b))
+            .map(([value, label]) => ({ value, label }))
+    }
+
+    function complete(input) {
+        return completeInfo(input).map(item => item.value)
     }
 
     function confirm(label, fn) {
+        if (pending)
+            pushLog(`Se reemplaza la confirmación pendiente: ${pending.label}`)
         pending = {
             label: String(label ?? ''),
             run: typeof fn === 'function' ? fn : null,
@@ -329,8 +406,13 @@ export function createCommands(options = {}) {
     }
 
     /** Envuelve una acción para pedir confirmación antes de ejecutarla. */
-    function requireConfirm(label, fn) {
+    function requireConfirm(label, fn, validate = null) {
         return (args, ctx) => {
+            if (validate) {
+                const error = validate(args, ctx)
+                if (error)
+                    return ctx.error(error)
+            }
             const text = typeof label === 'function' ? label(args, ctx) : String(label ?? '')
             return ctx.confirm(text, () => fn(args, ctx))
         }
@@ -338,10 +420,10 @@ export function createCommands(options = {}) {
 
     function makeCtx(name) {
         return {
-            world, player, camera, map, inventory, ui, api, mods,
+            world, player, camera, map, inventory, ui, api, mods, survival,
             seed: effectiveSeed, worldId,
             command: name,
-            log: pushLog, error, confirm, cancel, clear, complete, requireConfirm,
+            log: pushLog, error, confirm, cancel, clear, complete, completeInfo, requireConfirm,
         }
     }
 
@@ -421,8 +503,19 @@ export function createCommands(options = {}) {
                         return ctx.error('Coordenadas inválidas; usa enteros o ~N.')
                     if (!ctx.map || typeof ctx.map.set_map !== 'function')
                         return ctx.error('Mapa no disponible.')
+                    // set_map devuelve un bloque command aunque rechace la celda:
+                    // sin este precheck el comando mentía sobre bedrock (y<=0).
+                    if (ctx.map.isBedrock?.(new Cord(pos.x, pos.y)))
+                        return ctx.error('Bedrock y<=0: no se puede colocar.')
                     ctx.map.set_map(new Cord(pos.x, pos.y), found.block)
                     return `Colocado ${found.key} en (${pos.x}, ${pos.y}).`
+                },
+                (args, ctx) => {
+                    if (!resolveBlock(args[0], ctx.api))
+                        return `Bloque desconocido: ${args[0] ?? '(vacío)'}.`
+                    if (!coordsFor(args, 1, ctx))
+                        return 'Coordenadas inválidas; usa enteros o ~N.'
+                    return null
                 }),
         })
 
@@ -438,19 +531,28 @@ export function createCommands(options = {}) {
                     const pos = coordsFor(args, 0, ctx)
                     if (!pos || !ctx.player || !ctx.player.position)
                         return ctx.error('Coordenadas inválidas; usa enteros o ~N.')
-                    ctx.player.position.x = pos.x + 0.5
+                    // Entity usa la esquina inferior-izquierda del cuerpo.
+                    ctx.player.position.x = pos.x
                     ctx.player.position.y = pos.y
                     if (ctx.player.velocity) {
                         ctx.player.velocity.x = 0
                         ctx.player.velocity.y = 0
                     }
                     ctx.player.can_jump = false
+                    // Un /tp durante un escalón dejaba stepTargetY/stepUsed vivos:
+                    // la gravedad quedaba congelada y el jugador caía sin control.
+                    ctx.player.resetStepState?.()
+                    // Sin esto, un pico de caída anterior se contaba como
+                    // caída al aterrizar tras el teletransporte.
+                    ctx.survival?.onTeleport?.()
                     if (ctx.camera?.position) {
                         ctx.camera.position.x = ctx.player.position.x
                         ctx.camera.position.y = ctx.player.position.y
                     }
                     return `Teletransportado a (${pos.x}, ${pos.y}).`
-                }),
+                },
+                (args, ctx) => coordsFor(args, 0, ctx)
+                    ? null : 'Coordenadas inválidas; usa enteros o ~N.'),
         })
 
         registerCommand('seed', {
@@ -471,16 +573,27 @@ export function createCommands(options = {}) {
             },
         })
 
+        registerCommand('gamemode', {
+            usage: '/gamemode [survival|creative]',
+            description: 'Alterna entre supervivencia y creativo (o fija el modo).',
+            run: (args, ctx) => {
+                if (!ctx.survival)
+                    return ctx.error('Supervivencia no disponible.')
+                const wanted = String(args[0] ?? '').toLowerCase()
+                if (wanted && wanted !== 'survival' && wanted !== 'creative')
+                    return ctx.error('Modo desconocido: usa survival o creative.')
+                const mode = wanted
+                    ? ctx.survival.applyMode(wanted)
+                    : ctx.survival.applyMode()
+                return `Modo: ${mode}.`
+            },
+        })
+
         registerCommand('inventory', {
             aliases: ['i'],
             usage: '/inventory',
-            description: 'Abre o cierra el inventario.',
-            run: (_args, ctx) => {
-                if (!ctx.player || typeof ctx.player.is_inventory_open !== 'boolean')
-                    return ctx.error('Inventario no disponible.')
-                ctx.player.is_inventory_open = !ctx.player.is_inventory_open
-                return `Inventario ${ctx.player.is_inventory_open ? 'abierto' : 'cerrado'}.`
-            },
+            description: 'Explica cómo abrir el inventario (tecla E).',
+            run: () => 'Abre el inventario con E (o el botón táctil); la consola no abre menús.',
         })
 
         registerCommand('mod', {
@@ -510,10 +623,12 @@ export function createCommands(options = {}) {
                     return ctx.error(`Falta el id del mod para ${action}.`)
                 if (!loader || typeof loader[action] !== 'function')
                     return ctx.error('Sin cargador de mods; no se puede cambiar el estado.')
-                return ctx.confirm(`${action} ${id}`, () => {
-                    let changed = true
-                    try { changed = loader[action](id) !== false } catch { changed = false }
-                    return `Mod ${id} ${action === 'enable' ? 'activado' : 'desactivado'}${changed ? '' : ' (sin cambios)'}.`
+                return ctx.confirm(`${action} ${id}`, async () => {
+                    let changed = false
+                    try { changed = await loader[action](id) !== false } catch { changed = false }
+                    return changed
+                        ? `Mod ${id} ${action === 'enable' ? 'activado' : 'desactivado'}.`
+                        : `No se pudo ${action} ${id}; el estado no cambió.`
                 })
             },
         })
@@ -555,6 +670,8 @@ export function createCommands(options = {}) {
             run: requireConfirm('borrar ediciones del mundo', (_args, ctx) => {
                 if (!ctx.map)
                     return ctx.error('Mapa no disponible.')
+                // El /reset reinicia también salud/hambre del mundo.
+                try { ctx.survival?.reset?.() } catch {}
                 // Antes de vaciar el mapa: invalida el debounce de attach.
                 let cleared = false
                 try { cleared = edits.reset(ctx.map, ctx.worldId) } catch {}
@@ -603,6 +720,7 @@ export function createCommands(options = {}) {
         registerCommand,
         register: registerCommand,
         complete,
+        completeInfo,
         confirm,
         cancel,
         clear,

@@ -74,21 +74,19 @@ export class LinearLayout extends View {
 
         const inner_size = this.inner_size.copy()
         this.used_size = Cord.empty()
-        this.views.forEach(view => {
+        this.views.forEach((view, i) => {
             view.resize(this)
             if (this.orientation == ORIENTATION.HORIZONTAL) {
-                if (this.used_size.x != 0)
+                // El gap va entre hijos, no después del primero; usar el
+                // índice evita perderlo cuando el hijo anterior mide 0.
+                if (i > 0)
                     this.used_size.x += this.gap
-                this.inner_size.x -= this.gap
-                this.inner_size.x -= view.size.x
                 this.used_size.x += view.size.x
                 if (view.size.y > this.used_size.y)
                     this.used_size.y = view.size.y
             } else {
-                if (this.used_size.y != 0)
+                if (i > 0)
                     this.used_size.y += this.gap
-                this.inner_size.y -= this.gap
-                this.inner_size.y -= view.size.y
                 this.used_size.y += view.size.y
                 if (view.size.x > this.used_size.x)
                     this.used_size.x = view.size.x
@@ -122,8 +120,13 @@ export class LinearLayout extends View {
         * @param {Cord} click
         */
     click(click) {
-        const clicked = super.click(click)
-        if (!clicked)
+        if (this.visibility != VISIBILITY.VISIBLE)
+            return false
+        // Bounds propios: con la semántica nueva de View.click (las hojas sin
+        // on_click no consumen) el contenedor no puede apoyarse en super.click
+        // para saber si el punto está dentro.
+        if (!(click.x >= this.position.x && click.x <= this.position.x + this.size.x &&
+              click.y >= this.position.y && click.y <= this.position.y + this.size.y))
             return false
 
         const relative_click = this.relativeClick(click)
@@ -144,7 +147,13 @@ export class LinearLayout extends View {
             if (this.views[i].click(relative_click.toSub(offsets[i])))
                 return true
         }
-        return false
+        // Padding/relleno sin hijo: consumir sólo si el contenedor es
+        // interactivo; si no, el clic pasa al mundo o a la vista de debajo.
+        // Un handler ejecutado consume salvo false explícito (los slots
+        // devuelven 0 al rechazar y 0 es falsy).
+        if (!this.on_click)
+            return false
+        return this.on_click(this) === false ? false : true
     }
 
     /**

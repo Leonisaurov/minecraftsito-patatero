@@ -3,19 +3,22 @@ import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
 import { ctx, draw_image, normalize } from "../canvas.js"
 import { Cord } from "../ui/measures/cord.js"
 import { Entity } from "./entity.js"
+import { idOf } from "./blocks.js"
 import { mouse } from "../inputs.js"
 
 import { LinearLayout } from '../ui/LinearLayout.js'
 import { TextView } from '../ui/TextView.js'
 import { ImageView } from '../ui/ImageView.js'
 import { C_PERCENTAGE, C_pXRATIO, C_RATIO, C_SUB, C_SUM, C_XRATIO, C_YRATIO, CONTAINER_REFERENCE } from "../ui/measures/AspectRation.js"
-import { ALIGN, ORIENTATION } from "../ui/View.js"
+import { ALIGN, ORIENTATION, VISIBILITY } from "../ui/View.js"
 import { Cord4 } from "../ui/measures/cord4.js"
 import { RelativeLayout } from "../ui/RelativeLayout.js"
 import { Player } from "./player.js"
 
 const ATTACK_COOLDOWN_MS = 220
+const INTERACT_COOLDOWN_MS = 220
 let lastAttackAt = -Infinity
+let lastInteractAt = -Infinity
 
 /**
  * Único punto de ataque: comparten cooldown el clic izquierdo (camera.click) y
@@ -30,6 +33,18 @@ export function tryAttack(player, tile) {
         return false
     lastAttackAt = now
     player.do(Player.Action.ATTACK, tile)
+    return true
+}
+
+/** INTERACT con flanco/cooldown: el botón derecho mantenido no repetía la acción. */
+export function tryInteract(player, tile) {
+    if (!player || typeof player.do !== 'function' || !tile)
+        return false
+    const now = globalThis.performance?.now?.() ?? Date.now()
+    if (now - lastInteractAt < INTERACT_COOLDOWN_MS)
+        return false
+    lastInteractAt = now
+    player.do(Player.Action.INTERACT, tile)
     return true
 }
 
@@ -69,6 +84,9 @@ export class Camera extends Entity {
             ),
             padding: 8,
         })
+        // Es sólo una etiqueta de coordenadas: no consume clics. La semántica
+        // de View/LinearLayout (hojas y contenedores sin on_click dejan pasar
+        // el clic) hace innecesario el parche position_layout.click de antes.
         position_layout.addView(this.position_ui)
         this.ui.push(position_layout)
         this.ui.push(this.player.inventory.hotbar)
@@ -97,9 +115,16 @@ export class Camera extends Entity {
         const ry = Math.floor(this.position.y)
         for (let y = -1; y <= this.tiles; y++) {
             for (let x = -1; x <= this.tiles; x++) {
-                const block_position = new Cord(rx + x - this.tile_offset, ry - y + this.tile_offset)
-                draw_image(this.map.get(block_position), x, y, 1, 1)
-                if (this.selected_tile.x != block_position.x || this.selected_tile.y != block_position.y)
+                const bx = rx + x - this.tile_offset
+                const by = ry - y + this.tile_offset
+                const block = this.map.getXY(bx, by)
+                // El aire no blitea nada: su PNG es transparente y gastaba
+                // fill-rate en ~49 teselas/frame. Comparar por id (no por
+                // identidad): un generador de mod puede devolver el def del
+                // registro {id:'air'}, no el gráfico de BLOCKS.
+                if (idOf(block) !== 'air')
+                    draw_image(block, x, y, 1, 1)
+                if (this.selected_tile.x != bx || this.selected_tile.y != by)
                     continue
                 ctx.strokeStyle = 'firebrick'
                 ctx.lineWidth = 0.03
@@ -122,7 +147,41 @@ export class Camera extends Entity {
         for (const layout of this.ui) {
             layout.draw()
         }
+    }
+
+    /**
+     * La crosshair se dibuja el ÚLTIMO, después del overlay del shell, para que
+     * siga viéndose encima del menú creativo, la consola o el horno.
+     */
+    drawCrosshair() {
         draw_image(UI_GRAPHICS.crosshair, mouse.x - 12.5, mouse.y - 12.5, 25, 25)
+    }
+
+    /**
+     * Tile apuntado desde una posición de canvas. Lo usa update() para la
+     * crosshair y click() para atacar: así un tap no ataca con el tile del
+     * frame anterior (M-04).
+     */
+    tileAt(x, y) {
+        const p = this.player
+        const pcx = p.position.x + p.size.x / 2
+        let sx = (x - this.offset.x) / this.tile_size - 2 + this.position.x
+        if (sx < pcx)
+            p.look_left = true
+        else if (sx > pcx + 1)
+            p.look_left = false
+        // Alcance generoso: a media tesela o en pleno salto se debe poder
+        // seleccionar bloques por encima/debajo del cuerpo, no sólo el de al lado.
+        if (sx < pcx - 2)
+            sx = pcx - 2
+        else if (sx > pcx + 2.5)
+            sx = pcx + 2.5
+        let sy = -(y - this.offset.y) / this.tile_size + 3 + this.position.y
+        if (sy < p.position.y - 2.5)
+            sy = p.position.y - 2.5
+        else if (sy > p.position.y + 3)
+            sy = p.position.y + 3
+        return new Cord(Math.floor(sx), Math.floor(sy))
     }
 
     update(dt) {
@@ -137,23 +196,9 @@ export class Camera extends Entity {
         if (Math.abs(py - this.position.y) < this.snap_distance)
             this.position.y = py
 
-        let sx = (mouse.x - this.offset.x) / this.tile_size - 2 + this.position.x
-        if (sx < px)
-            this.player.look_left = true
-        else if (sx > px + 1)
-            this.player.look_left = false
-        if (sx < px - 0.70)
-            sx = px - 0.70
-        else if (sx > px + 1.5)
-            sx = px + 1.5
-        this.selected_tile.x = Math.floor(sx)
-
-        let sy = -(mouse.y - this.offset.y) / this.tile_size + 3 + this.position.y
-        if (sy < py - 1)
-            sy = py - 1
-        else if (sy > py + 1)
-            sy = py + 1
-        this.selected_tile.y = Math.floor(sy)
+        const tile = this.tileAt(mouse.x, mouse.y)
+        this.selected_tile.x = tile.x
+        this.selected_tile.y = tile.y
     }
 
     resize(canvas) {
@@ -171,6 +216,31 @@ export class Camera extends Entity {
             const clicked = ui.click(click)
             if (clicked) return
         }
-        tryAttack(this.player, this.selected_tile)
+        if (!globalThis.__game?.isUiBlocking?.())
+            tryAttack(this.player, this.tileAt(click.x, click.y))
+    }
+
+    /**
+     * ¿Hay una vista interactiva (p. ej. la hotbar) bajo el puntero? El ataque
+     * del bucle va por `keys.mouseLeft`, no por el evento click, así que hacía
+     * falta esta comprobación para que seleccionar un slot no rompa/coloque.
+     */
+    uiAt(click) {
+        if (!click)
+            return false
+        const walk = view => {
+            if (!view || view.visibility !== VISIBILITY.VISIBLE)
+                return false
+            if (typeof view.on_click === 'function' && view.contains?.(click.x, click.y))
+                return true
+            for (const child of (view.views ?? []))
+                if (walk(child))
+                    return true
+            return false
+        }
+        for (let i = this.ui.length - 1; i >= 0; i--)
+            if (walk(this.ui[i]))
+                return true
+        return false
     }
 }

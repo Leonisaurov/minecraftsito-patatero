@@ -1,19 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
     <head>
         <meta charset="UTF-8">
         <meta http-equiv="X-UA-Compatible" content="IE=Edge">
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta property="og:title" content="Minecraftsito Patatero">
         <meta property="og:description" content="En lugar de divertirte jugando el grandioso minecraft, y gastando en comprarlo o en el virus, juega ya Minecraftsito Patatero! Oiste bien, Minecraftsito Patatero!!">
-        <meta property="og:image" content="https://minecraftsitopatatero.surge.sh/accets/steve.png">
+        <meta property="og:image" content="https://minecraftsitopatatero.surge.sh/assets/images/steve.png">
 
         <title>Minecraftsito Patatero</title>
 
         <link rel="stylesheet" href="/assets/styles/main.css">
     </head>
     <body>
-        <canvas></canvas>
+        <canvas role="application" aria-label="Menú de Minecraftsito Patatero"></canvas>
+        <p class="sr-only">Menú: usa el ratón o los botones táctiles para jugar, crear mundos y ajustar opciones.</p>
         <script type='module' src="/assets/js/inputs.js"></script>
         <script type="module">
             await import('/assets/js/mods/boot.js')

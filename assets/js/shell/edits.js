@@ -3,14 +3,16 @@
 import { BLOCKS } from '../graphics/game_assets.js'
 import { getRegistries } from '../mods/api.js'
 import { exists as worldExists } from './world-store.js'
+import { writeVersioned, readRaw, removeRaw } from './storage.js'
+import {
+    makeBlockToString, parseCoord, coordKeyOf, COLON_COORD, PAREN_COORD,
+} from '../utils.js'
 
 // Persistencia del delta del jugador. No importa worlds.js ni game.js: la
 // existencia del mundo se consulta al dueño de la clave (world-store.js).
 const KEY_PREFIX = 'mcp.world.edits.'
 const VERSION = 1
 const DEBOUNCE_MS = 1500
-const COLON_COORD = /^(-?\d+):(-?\d+)$/
-const PAREN_COORD = /^\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)$/
 
 export const MAX_EDITS = 10000
 export const MAX_CHARS = 1_500_000
@@ -97,24 +99,9 @@ function sameConfig(stored, current) {
         finite(stored?.genVersion, 1) === current.genVersion
 }
 
-/** Los textos de coordenada aceptados por Cord.toString y por el formato x:y. */
-function parseCoord(value) {
-    if (value && typeof value === 'object' &&
-        Number.isFinite(value.x) && Number.isFinite(value.y))
-        return { x: value.x, y: value.y }
-    const text = String(value ?? '')
-    const colon = COLON_COORD.exec(text)
-    if (colon)
-        return { x: Number(colon[1]), y: Number(colon[2]) }
-    const paren = PAREN_COORD.exec(text)
-    if (paren)
-        return { x: Number(paren[1]), y: Number(paren[2]) }
-    return null
-}
-
-function coordKey(coord) {
-    return `(${coord.x}, ${coord.y})`
-}
+// parseCoord y coordKey viven ahora en utils.js: única implementación
+// compartida con game/map.js (superconjunto tolerante de formatos).
+const coordKey = coord => coordKeyOf(coord.x, coord.y)
 
 /** Estilo que realmente usa el mapa del juego para indexar sus celdas. */
 function coordStyle(map) {
@@ -140,7 +127,9 @@ function storeKey(coord, style) {
 function generatedPairs(entries) {
     if (!entries)
         return []
-    if (typeof entries.entries === 'function' && typeof entries.forEach === 'function')
+    // Array también tiene .entries(): sin este guard, el array de pares de
+    // generatedEntries() se clasificaba como Map y produced pares [índice, par].
+    if (entries instanceof Map)
         return Array.from(entries.entries())
     if (Array.isArray(entries))
         return entries.map(item => Array.isArray(item)
@@ -178,8 +167,16 @@ export function blockForId(id) {
         return BLOCKS[id]
     const registries = getRegistries()
     const def = registries?.blocks?.[id] ?? registries?.items?.[id]
-    if (!def || typeof def !== 'object')
-        return null
+    if (!def || typeof def !== 'object') {
+        // Id de un mod desactivado: conservar la celda con un bloque opaco en
+        // vez de descartarla y perderla para siempre en el próximo /save.
+        const base = BLOCKS.grass
+        return {
+            ...(base && typeof base === 'object' ? base : {}),
+            id, name: id, texture: id,
+            toString: makeBlockToString(),
+        }
+    }
     const texture = typeof def.texture === 'string' && def.texture ? def.texture : id
     const base = BLOCKS[texture] ?? BLOCKS.grass ?? null
     // No devolver el bloque base: un bloque de mod debe conservar su identidad
@@ -192,7 +189,7 @@ export function blockForId(id) {
         texture,
     }
     if (!Object.prototype.hasOwnProperty.call(block, 'toString'))
-        block.toString = function () { return String(this.name ?? '') }
+        block.toString = makeBlockToString()
     return block
 }
 
@@ -201,7 +198,9 @@ function idForBlock(block, reverse) {
     if (!block || typeof block !== 'object')
         return reverse.get(block) ?? null
     const own = block.id
-    if (typeof own === 'string' && own && blockForId(own))
+    // Persistir el id aunque su mod esté desactivado: blockForId lo reconstruye
+    // opaco en load(), así el delta sobrevive a desactivar/reactivar el mod.
+    if (typeof own === 'string' && own)
         return own
     return reverse.get(block) ?? null
 }
@@ -259,11 +258,16 @@ export function save(map, worldId, meta) {
         return failure('limit-edits', count, json.length)
     if (json.length > MAX_CHARS)
         return failure('limit-chars', count, json.length)
+    // Nunca degradar un delta escrito por un cliente más nuevo. Distinguir
+    // este caso de la cuota para que /save informe del motivo correcto.
     try {
-        globalThis.localStorage.setItem(key, json)
-    } catch {
+        const current = JSON.parse(readRaw(key) ?? 'null')
+        if (current && typeof current === 'object' && Number.isInteger(current.v) &&
+            current.v > VERSION)
+            return failure('future-version', count, json.length)
+    } catch {}
+    if (!writeVersioned(key, VERSION, payload))
         return failure('quota', count, json.length)
-    }
     return { ok: true, count, chars: json.length, reason: null }
 }
 
@@ -274,8 +278,7 @@ export function load(worldId, meta) {
     if (!key)
         return empty('no-world')
 
-    let raw = null
-    try { raw = globalThis.localStorage.getItem(key) } catch { return empty('none') }
+    const raw = readRaw(key)
     if (raw == null)
         return empty('none')
 
@@ -284,15 +287,23 @@ export function load(worldId, meta) {
         warn(`JSON corrupto para ${worldId}; se ignoran las ediciones guardadas`)
         return empty('corrupt')
     }
-    if (!data || typeof data !== 'object' || data.v !== VERSION ||
+    // v0 = payload sin campo `v`: se acepta y se trata como v1 (mismo shape).
+    const version = data?.v === undefined ? 0 : data.v
+    if (!data || typeof data !== 'object' || version > VERSION || version < 0 ||
+        (version !== 0 && version !== VERSION) ||
         !data.edits || typeof data.edits !== 'object' || Array.isArray(data.edits)) {
-        warn(`formato desconocido para ${worldId}; se ignoran las ediciones guardadas`)
+        warn(`formato desconocido para ${worldId}; se conserva la clave original`)
         return empty('corrupt')
     }
-    if (meta?.seed != null && String(data.seed ?? '') !== String(meta.seed)) {
-        warn(`semilla distinta para ${worldId} (${data.seed} vs ${meta.seed}); se ignoran las ediciones guardadas`)
-        return empty('seed-mismatch')
-    }
+    // Límites también en lectura: avisar sin truncar ni borrar (R3G-02).
+    if (raw.length > MAX_CHARS)
+        warn(`edits de ${worldId} exceden ${MAX_CHARS} chars; se conservan`)
+    if (Object.keys(data.edits).length > MAX_EDITS)
+        warn(`edits de ${worldId} exceden ${MAX_EDITS} entradas; se conservan`)
+    // La semilla es metadato, no clave de validez del delta: cambiarla no debe
+    // borrar silenciosamente las ediciones del jugador. Se conservan y se avisa.
+    if (meta?.seed != null && String(data.seed ?? '') !== String(meta.seed))
+        warn(`semilla distinta para ${worldId} (${data.seed} vs ${meta.seed}); se conserva el delta guardado`)
 
     const snap = snapshot(meta, null)
     if (!sameConfig(data, snap))
@@ -336,14 +347,7 @@ export function clear(worldId) {
     const key = keyFor(worldId)
     if (!key)
         return false
-    try {
-        if (globalThis.localStorage.getItem(key) == null)
-            return false
-        globalThis.localStorage.removeItem(key)
-        return true
-    } catch {
-        return false
-    }
+    return removeRaw(key)
 }
 
 /** Vacia el delta en memoria (y las celdas del mapa) además del persistido. */
@@ -360,8 +364,14 @@ export function reset(map, worldId) {
                     continue
                 const norm = coordKey(parsed)
                 const generated = owns(state.baseline, norm) && state.baseline[norm] === block
-                if (state.edits[norm] || !generated)
-                    delete target[key]
+                if (state.edits[norm] || !generated) {
+                    // En map.cords borrar vía el dueño: map mantiene un índice
+                    // numérico de hot path que un delete directo dejaría viejo.
+                    if (target === map.cords && typeof map.deleteCord === 'function')
+                        map.deleteCord(parsed.x, parsed.y)
+                    else
+                        delete target[key]
+                }
             }
         }
         state.edits = Object.create(null)
@@ -375,7 +385,7 @@ export function stats(worldId) {
     if (!key)
         return { count: 0, chars: 0 }
     try {
-        const raw = globalThis.localStorage.getItem(key)
+        const raw = readRaw(key)
         if (raw == null)
             return { count: 0, chars: 0 }
         const data = JSON.parse(raw)
@@ -458,6 +468,7 @@ export function attach(map, worldId, meta, log = null) {
 
     let timer = null
     let dirty = false
+    let retries = 0
     let disposed = false
     let generation = 0
     const cancelPending = () => {
@@ -476,12 +487,26 @@ export function attach(map, worldId, meta, log = null) {
             clearTimeout(timer)
             timer = null
         }
-        dirty = false
         if (!worldExists(worldId)) {
             warn(`el mundo ${worldId} ya no existe; se descartan las ediciones pendientes`)
+            dirty = false
             return
         }
-        save(map, worldId, meta)
+        // No descartar el delta hasta saber que save() escribió: marcaba dirty
+        // en falso aunque fallara cuota/límites y la pérdida era silenciosa.
+        const result = save(map, worldId, meta)
+        if (result?.ok) {
+            dirty = false
+            retries = 0
+        } else {
+            warn(`flush: ${result?.reason ?? 'error'}; se conserva el delta pendiente`)
+            if (retries < 3) {
+                retries++
+                timer = setTimeout(flush, 5000)
+            } else {
+                warn('flush: 3 reintentos agotados; se reintentará con la próxima edición')
+            }
+        }
     }
     const onSet = (cord, block, origin) => {
         const parsed = parseCoord(cord)

@@ -1,6 +1,6 @@
 "use strict"
 
-import { canvas, ctx } from "../canvas.js"
+import { canvas, ctx, setRenderContext, getRenderContext } from "../canvas.js"
 import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import LinearLayout from "./LinearLayout.js"
@@ -22,6 +22,11 @@ export class ViewRoot extends LinearLayout {
             position: position ?? Cord.empty(),
         })
         this.tag = 'view-root'
+        // Cache de pintado: el overlay se dibuja aquí sólo cuando cambia y se
+        // hace un único drawImage al canvas real en cada frame.
+        this._cache = document.createElement('canvas')
+        this._cacheCtx = this._cache.getContext('2d')
+        this._dirty = true
         this.resize(canvas)
     }
 
@@ -35,7 +40,19 @@ export class ViewRoot extends LinearLayout {
             if (view != null)
                 this.addView(view)
         }
+        this._dirty = true
         return this
+    }
+
+    /*** Fuerza repintar el cache en el próximo frame (sin re-layout). */
+    invalidate() {
+        this._dirty = true
+        return this
+    }
+
+    /** Mismo contrato que View.invalidatePaint: sólo repintado, sin resize. */
+    invalidatePaint() {
+        this._dirty = true
     }
 
     /** Mantiene el tamaño de la raíz y deja a cada hijo sus coordenadas propias. */
@@ -43,6 +60,7 @@ export class ViewRoot extends LinearLayout {
         View.prototype.resize.call(this, father ?? canvas)
         for (const view of this.views)
             view.resize(this)
+        this._dirty = true
         return this
     }
 
@@ -79,10 +97,83 @@ export class ViewRoot extends LinearLayout {
         return this.hitTest(cord)?.click(cord) === true
     }
 
-    /** Actualiza bindings y dibuja el overlay sobre el frame ya pintado. */
+    /**
+     * Estado visible del overlay: `visible` = nº de hijos VISIBLE, `bounds` =
+     * rect que los cubre a todos (null si falta medir alguno → blit completo)
+     * Lo usa tick() para recortar el blit: con solo el hudButton de la consola
+     * visible, blitear el cache completo a pantalla era el mayor coste fijo
+     * del overlay. `bounds` se calcula con los screen_rect del último pintado;
+     * una vista recién hecha visible aún no tiene rect y fuerza blit completo.
+     */
+    #visibleBounds() {
+        let visible = 0
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+        for (const view of this.views) {
+            if (view.visibility !== VISIBILITY.VISIBLE)
+                continue
+            visible++
+            const r = view.screen_rect
+            // Un hijo sin rect aún (no dibujado) obliga a blit completo: sin él
+            // podríamos recortar una vista que sí se ve.
+            if (!r || !Number.isFinite(r.x) || !Number.isFinite(r.w) ||
+                !Number.isFinite(r.h))
+                return { visible, bounds: null }
+            x0 = Math.min(x0, r.x)
+            y0 = Math.min(y0, r.y)
+            x1 = Math.max(x1, r.x + r.w)
+            y1 = Math.max(y1, r.y + r.h)
+        }
+        if (x1 <= x0 || y1 <= y0)
+            return { visible, bounds: null }
+        return { visible, bounds: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } }
+    }
+
+    /** Blit del cache recortado al bbox dado (o completo si bounds=null). */
+    #blit(main, bounds) {
+        if (!bounds)
+            main.drawImage(this._cache, 0, 0)
+        else
+            main.drawImage(this._cache, bounds.x, bounds.y, bounds.w, bounds.h,
+                bounds.x, bounds.y, bounds.w, bounds.h)
+    }
+
+    /** Actualiza bindings y compone el overlay cacheado sobre el frame pintado. */
     tick() {
         this.update(0)
-        this.drawInto(ctx)
+        const main = getRenderContext()
+        const w = canvas.width, h = canvas.height
+        const cache = this._cache
+        if (cache.width !== w || cache.height !== h) {
+            cache.width = w
+            cache.height = h
+            this._dirty = true
+        }
+        // Los rects de pantalla son del último pintado; calcularlos ANTES de
+        // repintar (drawInto los re-sincroniza, pero el resultado coincide).
+        const before = this.#visibleBounds()
+        if (!before.visible && !this._dirty) {
+            // Nada visible ni nada que repintar: el canvas principal se
+            // repinta entero cada frame, así que no hace falta ningún blit.
+            return this
+        }
+        if (!this._dirty && before.bounds) {
+            this.#blit(main, before.bounds)
+            return this
+        }
+        // Se limpia ANTES de dibujar: una vista que invalide durante draw()
+        // (p. ej. el cursor) deja el cache marcado para el siguiente frame.
+        this._dirty = false
+        setRenderContext(this._cacheCtx)
+        try {
+            this._cacheCtx.clearRect(0, 0, w, h)
+            this.drawInto(this._cacheCtx)
+        } finally {
+            setRenderContext(main)
+        }
+        // Re-medir tras pintar: los rects ya existen (drawInto los sincroniza
+        // para cualquier vista VISIBLE), así que aquí bounds solo es null si
+        // de verdad no hay nada visible que blitar.
+        this.#blit(main, this.#visibleBounds().bounds)
         return this
     }
 

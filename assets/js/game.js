@@ -4,15 +4,21 @@ import { setUpdate, ctx, canvas, notify_resize, notify_click, rawDt, lastDt } fr
 import { keys, mouse, keyUp, keyDown } from './inputs.js'
 import { ACTIONS, ATTACK_KEY, is_pressed } from './shell/controls.js'
 import { BLOCKS } from './graphics/game_assets.js'
+import { isSolidBlock } from './game/blocks.js'
 import { api as modsApi } from './mods/api.js'
-import { Camera, tryAttack } from './game/camera.js'
+import { Camera, tryAttack, tryInteract } from './game/camera.js'
 import { Map } from './game/map.js'
-import { Player } from './game/player.js'
+import { Player, PLAYER_JUMP, ACCEL } from './game/player.js'
 import { World } from './game/world.js'
+import { Survival } from './game/survival.js'
 import { Cord } from './ui/measures/cord.js'
 import { VISIBILITY } from './ui/View.js'
 import { installShell, resolveWorld } from './shell/game-shell.js'
 import { publishGlobals } from './shell/globals.js'
+import { loadFont } from './graphics/fonts.js'
+
+// La partida también usa la fuente; sin esto AreFontsLoaded() resolvía vacío.
+loadFont('Caskaydia')
 
 // La semilla del mundo se resuelve ANTES de construir el Map: el terreno se
 // genera con la semilla guardada (mundo-xxxx), no con el literal por defecto.
@@ -30,6 +36,9 @@ camera.position.x = player.position.x
 camera.position.y = player.position.y
 notify_resize(camera)
 notify_click(camera)
+
+const survival = new Survival({ worldId: session.worldId, world, player, camera })
+survival.installHud(camera)
 
 // Un único contexto mutable por frame: los hooks reciben siempre el mismo
 // objeto; sólo se reescriben sus campos (ni un objeto nuevo por frame).
@@ -57,34 +66,57 @@ const draw = () => {
 }
 
 const a = Cord.empty()
+
+/**
+ * Unica regla de "hay un menu encima". Cualquier vista del overlay marcada con
+ * `blocksWorld` (creativo, horno, consola) congela ataque, colocacion, salto,
+ * movimiento e inventario. Así no se puede romper/colocar el mundo a ciegas.
+ */
+const hasBlockingOverlay = () =>
+    (globalThis.__game?.shell?.overlay?.views ?? [])
+        .some(view => view?.blocksWorld === true && view.visibility === VISIBILITY.VISIBLE)
+
+const isUiBlocking = () =>
+    globalThis.__commands?.isOpen === true ||
+    player.is_inventory_open === true ||
+    hasBlockingOverlay()
+
 const update = dt => {
     frameCtx.dt = dt
     frameCtx.phase = 'before'
     notifyHooks('player:beforeUpdate')
     notifyHooks('frame')
 
-    a.x = 0
+    // Entrada como aceleración de Entity: con friction.x = exp(-ACCEL/4.5)
+    // la velocidad sostenida es 4.5 u/s sin curvas propias del jugador.
+    // Se SUMA (applyForce), no se asigna, para no pisar lo que escribió un
+    // hook `player:beforeUpdate` en `acceleration`.
+    const blocked = isUiBlocking()
+    // Un menú modal (inventario, horno, creativo, consola) oculta la hotbar
+    // del mundo: cada GUI dibuja su propia fila sincronizada dentro del panel.
+    if (player.inventory.hotbar)
+        player.inventory.hotbar.visibility =
+            blocked ? VISIBILITY.INVISIBLE : VISIBILITY.VISIBLE
+    const left = is_pressed(ACTIONS.LEFT)
+    const right = is_pressed(ACTIONS.RIGHT)
+    a.x = blocked ? 0 : ((right ? 1 : 0) - (left ? 1 : 0)) * ACCEL
     a.y = 0
-    if (is_pressed(ACTIONS.LEFT)) {
-        player.look_left = true
-        a.x = -10
-    }
-    if (is_pressed(ACTIONS.RIGHT)) {
-        player.look_left = false
-        a.x = 10
-    }
-    if (keys.mouseLeft || is_pressed(ATTACK_KEY)) {
-        const commands = globalThis.__commands
-        if (!commands?.isOpen && !player.is_inventory_open &&
-            !player.inventory?.is_inventory_open)
-            tryAttack(player, camera.selected_tile)
-    }
-    if (keys.mouseRight) {
-        player.do(Player.Action.INTERACT, camera.selected_tile)
-    }
     player.applyForce(a)
-
+    if (!blocked) {
+        if (left)
+            player.look_left = true
+        else if (right)
+            player.look_left = false
+        // La hotbar consume el clic: el ataque por botón no debe filtrarse al
+        // mundo mientras se selecciona un slot con el ratón.
+        const overUi = !!camera.uiAt?.(new Cord(mouse.x, mouse.y))
+        if ((!overUi && keys.mouseLeft) || is_pressed(ATTACK_KEY))
+            tryAttack(player, camera.selected_tile)
+        if (!overUi && keys.mouseRight && !survival.tryEat(player))
+            tryInteract(player, camera.selected_tile)
+    }
     world.update(dt)
+    survival.update(dt)
     notifyHooks('player:update')
     camera.update(dt)
     notifyHooks('camera:update')
@@ -94,21 +126,32 @@ const update = dt => {
 }
 
 keyUp(ACTIONS.INVENTORY, () => {
+    // Si hay otro menú abierto, 'E' no debe abrir también el inventario.
+    if (globalThis.__commands?.isOpen || hasBlockingOverlay())
+        return
     player.is_inventory_open = !player.is_inventory_open
 })
 
 // Salto como IMPULSO en el flanco de la tecla, no como aceleración de un frame:
 // antes a 30 fps o tras un stall el salto llegaba a 15 u/s y subía ~4 teselas.
 keyDown(ACTIONS.INTERACT, () => {
-    if (!player.can_jump || globalThis.__commands?.isOpen || player.is_inventory_open)
+    if (!player.can_jump || isUiBlocking())
         return
-    player.velocity.y = 8.5
+    player.velocity.y = PLAYER_JUMP
     player.can_jump = false
 })
-// Soltar antes del ápice acorta el salto (jump-cut), como en un platformer.
-keyUp(ACTIONS.INTERACT, () => {
-    if (player.velocity.y > 0)
-        player.velocity.y *= 0.5
+
+// Atajos de supervivencia fuera de ACTIONS (no cambiar el contrato canónico
+// que verifica input-design-verify). 'h' come, 'g' alterna modo.
+keyDown('h', () => {
+    if (isUiBlocking())
+        return
+    survival.tryEat(player)
+})
+keyDown('g', () => {
+    if (isUiBlocking())
+        return
+    survival.applyMode()
 })
 
 // Dueño del hook de depuración: installShell publica su facade en `hook.shell`
@@ -119,6 +162,7 @@ const GAME_OWNER = Symbol('mcp.game.globals')
 // No se congela porque el shell necesita publicar su facade aquí.
 const hook = {
     shell: null,
+    isUiBlocking,
     // Mismo objeto que reciben los hooks: observable sin asignar por frame.
     frame: frameCtx,
     snapshot() {
@@ -130,13 +174,14 @@ const hook = {
                 vx: player.velocity.x,
                 vy: player.velocity.y,
                 can_jump: player.can_jump,
+                size: { x: player.size.x, y: player.size.y },
             },
             camera: { x: camera.position.x, y: camera.position.y },
             selected: { x: camera.selected_tile.x, y: camera.selected_tile.y },
         }
     },
     solid(x, y) {
-        return map.get(new Cord(x, y)) != BLOCKS.air
+        return isSolidBlock(map.get(new Cord(x, y)))
     },
     place(x, y) {
         const type = player.hand && player.hand.type != BLOCKS.air
@@ -165,7 +210,7 @@ const hook = {
 publishGlobals({ __game: hook }, GAME_OWNER)
 
 await installShell({
-    map, player, world, camera,
+    map, player, world, camera, survival,
     worldId: session.worldId,
     seed: session.seed,
 })

@@ -64,6 +64,19 @@ const isTextTarget = el =>
 
 const isTyping = () => isTextTarget(document.activeElement)
 
+// Normalizar por `code`: con Shift/Caps el `key` del keyup cambia ('w' → 'W')
+// y dejaba la tecla pegada y los callbacks de keyUp sin dispararse.
+const CODE_TO_KEY = {
+    KeyA: 'a', KeyB: 'b', KeyC: 'c', KeyD: 'd', KeyE: 'e', KeyF: 'f',
+    KeyG: 'g', KeyH: 'h', KeyI: 'i', KeyJ: 'j', KeyK: 'k', KeyL: 'l',
+    KeyM: 'm', KeyN: 'n', KeyO: 'o', KeyP: 'p', KeyQ: 'q', KeyR: 'r',
+    KeyS: 's', KeyT: 't', KeyU: 'u', KeyV: 'v', KeyW: 'w', KeyX: 'x',
+    KeyY: 'y', KeyZ: 'z', Space: ' ', Enter: 'Enter', Escape: 'Escape',
+    Backquote: '`', Tab: 'Tab', ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown',
+    ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight',
+}
+const keyOf = ev => CODE_TO_KEY[ev.code] ?? ev.key
+
 const blocked = (ev, keyboard = false) =>
     ev.defaultPrevented === true || (keyboard && isTyping())
 
@@ -122,17 +135,19 @@ const on = (target, type, fn, options) => {
 on(document, 'keydown', ev => {
     if (blocked(ev, true))
         return
-    keys[ev.key] = true
+    const key = keyOf(ev)
+    keys[key] = true
     if (!ev.repeat)
-        runCallbacks(keyDownFns.get(ev.key), ev.key)
+        runCallbacks(keyDownFns.get(key), key)
 })
 
 on(document, 'keyup', ev => {
     // El keyup SIEMPRE limpia el estado: si se suelta dentro de un campo de
     // texto, ignorarlo dejaría la tecla pegada al cerrar la consola.
-    keys[ev.key] = false
+    const key = keyOf(ev)
+    keys[key] = false
     if (!ev.repeat && !isTyping() && !ev.defaultPrevented)
-        runCallbacks(keyUpFns.get(ev.key), ev.key)
+        runCallbacks(keyUpFns.get(key), key)
 })
 
 on(document, 'contextmenu', ev => {
@@ -143,7 +158,7 @@ on(document, 'contextmenu', ev => {
 })
 
 on(document, 'mousedown', ev => {
-    if (blocked(ev))
+    if (blocked(ev) || isTyping() || globalThis.__commands?.isOpen === true)
         return
     setButton(ev.button, true)
     const { x, y, inside } = toCanvas(ev)
@@ -153,11 +168,13 @@ on(document, 'mousedown', ev => {
 })
 
 on(document, 'mouseup', ev => {
-    if (blocked(ev))
-        return
+    // Soltar SIEMPRE, aunque la consola se haya abierto mientras el botón
+    // estaba pulsado: si no, el botón quedaba pegado al cerrarla.
     setButton(ev.button, false)
     if (ev.buttons === 0)
         clearButtons()
+    if (blocked(ev) || isTyping() || globalThis.__commands?.isOpen === true)
+        return
 })
 
 on(document, 'mousemove', ev => {
@@ -168,6 +185,21 @@ on(document, 'mousemove', ev => {
     mouse.y = y
     mouse.inside = inside
 })
+
+// Apuntado táctil: el dedo mueve la crosshair y el tile seleccionado igual
+// que el ratón. Los botones de acción siguen en controls.js (pointer events).
+if (canvas) {
+    const aimFromPointer = ev => {
+        if (ev.pointerType === 'mouse' || blocked(ev))
+            return
+        const { x, y, inside } = toCanvas(ev)
+        mouse.x = x
+        mouse.y = y
+        mouse.inside = inside
+    }
+    on(canvas, 'pointerdown', aimFromPointer)
+    on(canvas, 'pointermove', aimFromPointer)
+}
 
 on(document, 'mouseover', ev => {
     if (blocked(ev))

@@ -92,8 +92,12 @@ export class RelativeLayout extends View {
         * @param {Cord} click 
         */
     click(click) {
-        const clicked = super.click(click)
-        if (!clicked)
+        if (this.visibility != VISIBILITY.VISIBLE)
+            return false
+        // Bounds propios: View.click ya no consume las hojas sin on_click y el
+        // contenedor no puede apoyarse en super.click para el hit-test.
+        if (!(click.x >= this.position.x && click.x <= this.position.x + this.size.x &&
+              click.y >= this.position.y && click.y <= this.position.y + this.size.y))
             return false
 
         const relative_click = click.copy()
@@ -130,7 +134,13 @@ export class RelativeLayout extends View {
                 relative_click.x -= view.size.x
         }
 
-        return true
+        // Padding sin hijo: consumir sólo si el contenedor es interactivo;
+        // si no, el clic pasa al mundo o a la vista de debajo.
+        // Un handler ejecutado consume salvo false explícito (los slots
+        // devuelven 0 al rechazar y 0 es falsy).
+        if (!this.on_click)
+            return false
+        return this.on_click(this) === false ? false : true
     }
 
     update(delta) {

@@ -696,6 +696,47 @@ def inventory_gui():
     return g
 
 
+def creative_gui():
+    """Fondo PROPIO del creativo: paleta 9x4, inventario 3x9, hotbar y placa."""
+    g = Grid(360, 330)
+    g.rect(0, 0, 360, 330, C("#17111f"))
+    g.rect(3, 3, 354, 324, C("#4a3a63"))
+    g.rect(6, 6, 348, 318, C("#2e2440"))
+    g.frame(6, 6, 348, 318, C("#8a6bb0"))
+    g.frame(9, 9, 342, 312, C("#5b4678"))
+    # Cabecera y franja de pestañas (las pestañas reales son Botones ui/).
+    g.rect(40, 0, 280, 14, C("#241a33"))
+    g.rect(42, 2, 276, 10, C("#6b4f8f"))
+    g.frame(42, 2, 276, 10, C("#c9a3e8"))
+    text(g, 180, 4, "CREATIVO", C("#fff1bd"))
+    g.rect(12, 16, 336, 18, C("#241a33"))
+    g.frame(12, 16, 336, 18, C("#5b4678"))
+    # Separador y placa del nombre del item señalado.
+    g.rect(12, 176, 336, 3, C("#8a6bb0"))
+    text(g, 14, 181, "MOCHILA", C("#c9a3e8"))
+    g.rect(200, 176, 148, 15, C("#17111f"))
+    g.frame(200, 176, 148, 15, C("#a886cf"))
+
+    def slot(cx, cy):
+        cx, cy = int(cx), int(cy)
+        g.rect(cx - 1, cy - 1, 30, 30, C("#150f1e"))
+        g.rect(cx, cy, 28, 28, C("#3d3052"))
+        g.frame(cx + 1, cy + 1, 26, 26, C("#6d568e"))
+        g.rect(cx + 2, cy + 2, 24, 1, C("#9c7ec2"))
+        g.rect(cx + 2, cy + 25, 24, 1, C("#241a33"))
+
+    # Paleta: 9x4. Inventario del jugador: 3x9 + hotbar.
+    for y in range(4):
+        for x in range(9):
+            slot(12 + 38 * x, 38 + 34 * y)
+    for y in range(3):
+        for x in range(9):
+            slot(12 + 38 * x, 192 + 34 * y)
+    for x in range(9):
+        slot(12 + 38 * x, 294)
+    return g
+
+
 def arrow_button():
     g = Grid(18, 18)
     g.rect(0, 0, 18, 18, C("#3b2b22"))
@@ -767,6 +808,22 @@ def favicon_grid():
 # Entrada
 # --------------------------------------------------------------------------- #
 
+def water_block():
+    """Agua 2D: azul con vetas claras y oscuras, sin transparencia."""
+    g = Grid(16, 16)
+    base = C("#2e6fb7")
+    light = C("#4a94d6")
+    dark = C("#1f4f8a")
+    g.rect(0, 0, 16, 16, base)
+    for y in range(16):
+        for x in range(16):
+            if (x * 3 + y * 5) % 13 == 0:
+                g.set(x, y, light)
+            elif (x + y * 2) % 17 == 0:
+                g.set(x, y, dark)
+    return g
+
+
 def main():
     os.makedirs(IMAGES, exist_ok=True)
     print("Generando arte original en", IMAGES)
@@ -779,6 +836,7 @@ def main():
     save("tronco", log_side(), 512)
     save("hojas", leaves(), 512)
     save("flor", flower(), 554, 516)
+    save("agua", water_block(), 400)
     save("ladder", ladder(), 346, 400)
     save("trigo", wheat(0), 520, 458)
     save("trigo-2", wheat(1), 520, 441)
@@ -795,6 +853,7 @@ def main():
     save("steve", steve_classic(), 233, 231)
     save("air", Grid(1, 1), 233, 231)
     save("inventory", inventory_gui(), 800, 750)
+    save("creative-gui", creative_gui(), 720, 660)
     save("btn", arrow_button(), 54)
     save("action-btn", action_button(), 54)
     save("gui-btn", gui_button(), 112, 31)

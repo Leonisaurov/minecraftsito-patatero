@@ -1,11 +1,10 @@
 "use strict"
 
 import {
-    overrideBlock, registerBlock, registerCommand, registerGenerator,
+    registerBlock, registerCommand, registerGenerator,
 } from '/assets/js/mods/api.js'
 
-// Vegetación dispersa: overridear trigo no convierte toda la capa rocosa en flores.
-overrideBlock('trigo', { texture: 'flor' })
+// El trigo conserva su textura: el mod de prueba no debe teñir la vegetación.
 
 // Bloque registrado por el mod: permite comprobar que el delta guarda y
 // restaura bloques de mods, no solo las identidades de BLOCKS.

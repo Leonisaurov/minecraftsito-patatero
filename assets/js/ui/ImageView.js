@@ -18,10 +18,16 @@ export class ImageView extends View {
 
     draw() {
         const move = super.draw()
+        // Sin imagen no hay nada que blitear: draw_image ya lo ignoraba, pero
+        // aún se hacían save/translate/scale/restore por cada ranura vacía.
+        const source = this.src?.img ?? this.src
+        if (!source || !source.width || !source.height)
+            return move
         const x = this.position.x + this.padding.x
         const y = this.position.y + this.padding.y
-        const w = this.size.x - this.padding.h * 2
-        const h = this.size.y - this.padding.w * 2
+        // Cord4: x=izquierda, y=arriba, h=derecha, w=abajo.
+        const w = this.size.x - this.padding.x - this.padding.h
+        const h = this.size.y - this.padding.y - this.padding.w
         if (this.flipX) {
             ctx.save()
             ctx.translate(x + w / 2, 0)
