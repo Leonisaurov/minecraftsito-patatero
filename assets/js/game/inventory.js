@@ -18,6 +18,11 @@ import TextView from "../ui/TextView.js"
 import { ALIGN, ORIENTATION } from "../ui/View.js"
 import { InventoryView } from "../ui/InventoryView.js"
 import { process_recipe } from "./crafting.js"
+import { idOf } from "./blocks.js"
+
+/** Mismo tipo por identidad o por id (bloques de mod reconstruidos). */
+const sameType = (a, b) => a === b ||
+    (a != null && b != null && idOf(a) != null && idOf(a) === idOf(b))
 
 const MAX_STACK = 64
 export const INVENTORY_SIZE = new Cord(9, 4)
@@ -186,26 +191,46 @@ export class Inventory {
         return row === 4 ? this.crafting[col] : this.data[row]?.[col]
     }
 
-    /**
-     * @param {any} item
-     */
-    add_item(item) {
+    /** Capacidad libre total para `item` (huecos + stacks incompletos). */
+    capacityFor(item) {
+        if (!item || idOf(item) === 'air')
+            return 0
+        let capacity = 0
+        for (const row of this.data) {
+            for (const entry of row) {
+                if (entry.type == BLOCKS.air || idOf(entry.type) === 'air')
+                    capacity += MAX_STACK
+                else if (sameType(entry.type, item))
+                    capacity += Math.max(0, MAX_STACK - (entry.amount || 0))
+            }
+        }
+        return capacity
+    }
+
+    /** ¿Cabe `amount` unidades de `type` enteras? Nunca a medias. */
+    canFit(type, amount = 1) {
+        const n = Math.floor(Number(amount) || 0)
+        if (n <= 0)
+            return true
+        return this.capacityFor(type) >= n
+    }
+
+    /** Añade UNA unidad con la lógica clásica; devuelve si entró. */
+    #addOne(item) {
         let first_empty = null
         let first_uncomplete = null
         const hotbar = this.hotbar_data
 
         for (let x = 0; x < hotbar.length; x++) {
             const entry = hotbar[x]
-            switch (entry.type) {
-                case BLOCKS.air:
-                    if (first_empty == null)
-                        first_empty = entry
-                    break
-                case item:
-                    if (entry.amount < MAX_STACK) {
-                        entry.amount++
-                        return true
-                    }
+            if (entry.type == BLOCKS.air || idOf(entry.type) === 'air') {
+                if (first_empty == null)
+                    first_empty = entry
+            } else if (sameType(entry.type, item)) {
+                if (entry.amount < MAX_STACK) {
+                    entry.amount++
+                    return true
+                }
             }
         }
 
@@ -213,15 +238,12 @@ export class Inventory {
             const row = this.data[y]
             for (let x = 0; x < row.length; x++) {
                 const entry = row[x]
-                switch (entry.type) {
-                    case BLOCKS.air:
-                        if (first_empty == null)
-                            first_empty = entry
-                        break
-                    case item:
-                        if (entry.amount < MAX_STACK && first_uncomplete == null)
-                            first_uncomplete = entry
-                        break
+                if (entry.type == BLOCKS.air || idOf(entry.type) === 'air') {
+                    if (first_empty == null)
+                        first_empty = entry
+                } else if (sameType(entry.type, item)) {
+                    if (entry.amount < MAX_STACK && first_uncomplete == null)
+                        first_uncomplete = entry
                 }
             }
         }
@@ -233,11 +255,48 @@ export class Inventory {
 
         if (first_empty != null) {
             first_empty.type = item
-            first_empty.amount++
+            first_empty.amount = 1
             return true
         }
 
         return false
+    }
+
+    /**
+     * Añade `amount` unidades (1 por defecto) y devuelve cuántas entraron
+     * de verdad. Los llamadores antiguos que ignoraban el retorno siguen
+     * funcionando: 1 (o más) es truthy y 0 es falsy, como el booleano previo.
+     * @param {any} item
+     * @param {number} [amount]
+     * @returns {number} unidades añadidas
+     */
+    add_item(item, amount = 1) {
+        const n = Math.floor(Number(amount) || 0)
+        if (!item || idOf(item) === 'air' || n <= 0)
+            return 0
+        let added = 0
+        for (let i = 0; i < n; i++) {
+            if (!this.#addOne(item))
+                break
+            added++
+        }
+        return added
+    }
+
+    /** Vacía bolsa, hotbar y rejilla de crafteo (muerte sin keepInventory). */
+    clearAll() {
+        for (const row of this.data) {
+            for (const entry of row) {
+                entry.type = BLOCKS.air
+                entry.amount = 0
+            }
+        }
+        for (const entry of this.crafting) {
+            entry.type = BLOCKS.air
+            entry.amount = 0
+        }
+        this.selected = { x: null, y: null }
+        this.bump()
     }
 
     selectSlot(x, y) {
@@ -345,6 +404,21 @@ export class Inventory {
                 return
             if (second.type != BLOCKS.air && second.type !== first.type)
                 return
+            // La toma es todo-o-nada: si el resultado completo no cabe en el
+            // destino (o en la bolsa), NO se consume ningún ingrediente y
+            // nada se entrega. Antes, la toma parcial dejaba el resto en el
+            // slot resultado y el recálculo lo borraba (pérdida silenciosa).
+            const fitsDest = second.type == BLOCKS.air || idOf(second.type) === 'air'
+                ? first.amount <= MAX_STACK
+                : (second.amount || 0) + first.amount <= MAX_STACK
+            if (!fitsDest || !this.canFit(first.type, first.amount))
+                return
+            second.type = first.type
+            second.amount = (second.amount || 0) + first.amount
+            const exclude = slot2.y === 4 && slot2.x < 4 ? slot2.x : null
+            this.consumeCrafting(exclude)
+            this.refreshCraftResult()
+            return
         }
 
         this.bump()

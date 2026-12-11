@@ -1,0 +1,202 @@
+"use strict"
+
+/**
+ * Cofre vanilla: instala el menú en el overlay y lo abre con clic derecho
+ * sobre el bloque `cofre` (patrón `shell/furnace.js`). El estado vive por
+ * coordenada y se persiste por mundo en `mcp.world.chests.<id>` (el mundo
+ * `debug` es efímero y no se guarda). Romper el cofre exige que todo el
+ * contenido quepa en la bolsa: lo comprueba `player.do(ATTACK)` vía
+ * `canBreak`/`takeAll` de esta facade.
+ */
+import { addHook, removeHook } from "../mods/api.js"
+import { keys } from "../inputs.js"
+import { BLOCKS } from "../graphics/game_assets.js"
+import { idOf } from "../game/blocks.js"
+import { Chests, chestFitsInInventory } from "../game/chest.js"
+import { ChestView } from "../ui/ChestView.js"
+import { Cord } from "../ui/measures/cord.js"
+import { blockForId } from "./edits.js"
+import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
+
+const typeForId = id => BLOCKS[id] ?? blockForId(id)
+
+export function installChest(world, {
+    overlay, player, map, camera, worldId = null,
+} = {}) {
+    if (!overlay || !player || !map || !camera)
+        return { dispose() {}, open: () => null, close: () => false }
+
+    const chests = new Chests()
+    let saveTimer = null
+    const persist = typeof worldId === "string" && worldId !== "" && worldId !== "debug"
+    const key = persist ? `mcp.world.chests.${worldId}` : null
+
+    const view = new ChestView({
+        inventory: player.inventory, player,
+        onChange: () => scheduleSave(),
+    })
+    overlay.add(view)
+
+    if (persist) {
+        registerSchema(key, {
+            version: 1,
+            migrations: {
+                0: data => data && typeof data === "object" ? data : { chests: {} },
+            },
+            validate: value => value && typeof value === "object" ? null
+                : new Error("estado del cofre inválido"),
+        })
+        const saved = readVersioned(key).value
+        const entries = saved?.chests
+        if (entries && typeof entries === "object") {
+            for (const [coord, slots] of Object.entries(entries)) {
+                const [x, y] = String(coord).split(",").map(Number)
+                if (!Number.isFinite(x) || !Number.isFinite(y))
+                    continue
+                // Un estado huérfano (bloque ya roto) no se restaura.
+                if (idOf(map.get(new Cord(x, y))) !== "cofre")
+                    continue
+                chests.getOrCreate(x, y).deserialize(slots, typeForId)
+            }
+        }
+    }
+
+    const save = () => {
+        if (!persist)
+            return false
+        saveTimer = null
+        return writeVersioned(key, 1, { chests: chests.serialize(idOf), savedAt: Date.now() })
+    }
+    const scheduleSave = () => {
+        if (!persist || saveTimer != null)
+            return
+        saveTimer = setTimeout(save, 700)
+    }
+
+    const open = (x, y) => {
+        const chest = chests.getOrCreate(x, y)
+        view.open(chest)
+        overlay.invalidate?.()
+        return chest
+    }
+    const close = () => {
+        view.hide()
+        overlay.invalidate?.()
+        return true
+    }
+
+    /** ¿Puede romperse el cofre de (x,y) entregando contenido + cofre? */
+    const canBreak = (x, y, inventory = player.inventory) => {
+        const chest = chests.get(Math.floor(x), Math.floor(y))
+        if (!chest)
+            return inventory?.canFit?.(BLOCKS.cofre, 1) ?? false
+        return chestFitsInInventory(chest, inventory, { type: BLOCKS.cofre, amount: 1 })
+    }
+
+    /** Entrega todo el contenido a la bolsa y borra el estado. Devuelve lo entregado. */
+    const takeAll = (x, y) => {
+        const chest = chests.get(Math.floor(x), Math.floor(y))
+        if (!chest)
+            return []
+        const delivered = []
+        for (const slot of chest.contents()) {
+            const added = player.inventory?.add_item?.(slot.type, slot.amount) ?? 0
+            if (added > 0)
+                delivered.push({ type: slot.type, amount: added })
+        }
+        chests.remove(chest.x, chest.y)
+        if (view.chest === chest)
+            view.hide()
+        scheduleSave()
+        overlay.invalidate?.()
+        return delivered
+    }
+
+    /**
+     * Si el bloque ya no es un cofre (p. ej. /set), entrega lo que quepa;
+     * lo que no quepa se queda en el estado huérfano y se reintenta.
+     */
+    const purgeBroken = () => {
+        let touched = false
+        for (const chest of [...chests.byKey.values()]) {
+            if (idOf(map.get(new Cord(chest.x, chest.y))) === "cofre")
+                continue
+            touched = true
+            for (const slot of chest.contents()) {
+                const added = player.inventory?.add_item?.(slot.type, slot.amount) ?? 0
+                slot.amount -= added
+                if (slot.amount <= 0) {
+                    const i = chest.slots.indexOf(slot)
+                    if (i >= 0)
+                        chest.slots[i] = null
+                }
+            }
+            if (view.chest === chest)
+                view.hide()
+            if (chest.isEmpty)
+                chests.remove(chest.x, chest.y)
+        }
+        if (touched) {
+            overlay.invalidate?.()
+            scheduleSave()
+        }
+    }
+
+    let rightWasDown = false
+    const hook = ctx => {
+        if (ctx.phase !== "after")
+            return
+        purgeBroken()
+        const down = !!keys.mouseRight
+        if (down && !rightWasDown &&
+            !globalThis.__commands?.isOpen &&
+            !ctx.player?.is_inventory_open &&
+            !globalThis.__game?.isUiBlocking?.()) {
+            const selected = ctx.camera?.selected_tile
+            const block = selected && ctx.map?.get(new Cord(selected.x, selected.y))
+            if (idOf(block) === "cofre")
+                open(selected.x, selected.y)
+        }
+        rightWasDown = down
+    }
+    addHook("frame", hook)
+
+    const onVisibility = () => { if (document.hidden) save() }
+    const onPageHide = () => save()
+    document.addEventListener("visibilitychange", onVisibility)
+    globalThis.addEventListener?.("pagehide", onPageHide)
+
+    const facade = {
+        chests,
+        view,
+        open,
+        close,
+        at: (x, y) => chests.getOrCreate(x, y),
+        state: () => view.chest,
+        canBreak,
+        takeAll,
+        save,
+        get isOpen() { return view.isOpen },
+        dispose() {
+            if (saveTimer != null)
+                clearTimeout(saveTimer)
+            save()
+            removeHook("frame", hook)
+            document.removeEventListener("visibilitychange", onVisibility)
+            globalThis.removeEventListener?.("pagehide", onPageHide)
+            view.dispose?.()
+            overlay.views = (overlay.views ?? []).filter(v => v !== view)
+            overlay.invalidate?.()
+        },
+    }
+    // Auto-publicación si el shell ya existe (el game-shell del orquestador
+    // también asignará `shell.chest` al integrar).
+    try {
+        const shell = globalThis.__game?.shell
+        if (shell && !shell.chest)
+            shell.chest = facade
+    } catch {}
+    return facade
+}
+
+export default installChest

@@ -1,0 +1,334 @@
+"use strict"
+
+/**
+ * Mesa de trabajo vanilla: rejilla propia 3×3 (no persistente) + resultado
+ * derivado de `process_recipe` + la bolsa con `InventoryGrid`.
+ *
+ * Clic en la bolsa mete 1 unidad en la primera celda libre; clic en una
+ * celda devuelve 1 unidad a la bolsa (clic derecho: todo el stack de la
+ * celda). Clic en el resultado fabrica SOLO si cabe entero en la bolsa:
+ * consume 1 por celda no vacía al entregar y no copia el resultado.
+ * Al cerrar se devuelve todo lo de la rejilla; si algo no cabe, el panel
+ * permanece abierto con aviso (nada se pierde en silencio).
+ * El botón X es provisional (lo unifica el agente C).
+ */
+import { canvas } from "../canvas.js"
+import { BLOCKS } from "../graphics/game_assets.js"
+import { idOf } from "../game/blocks.js"
+import { process_recipe } from "../game/crafting.js"
+import { keys } from "../inputs.js"
+import Button from "./Button.js"
+import InventoryGrid from "./InventoryGrid.js"
+import ItemSlot from "./ItemSlot.js"
+import setRect from "./setRect.js"
+import TextView from "./TextView.js"
+import { Cord } from "./measures/cord.js"
+import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
+import { RelativeLayout } from "./RelativeLayout.js"
+import { View, VISIBILITY } from "./View.js"
+
+const nameOf = type => type?.name ?? type?.id ?? "item"
+
+export class WorkbenchView extends RelativeLayout {
+    constructor({ inventory, player = null } = {}) {
+        super({
+            size: new Cord(CONTAINER_REFERENCE.MATCH_PARENT, CONTAINER_REFERENCE.MATCH_PARENT),
+            position: new Cord(0, 0),
+        })
+        this.tag = "workbench"
+        this.blocksWorld = true
+        this.visibility = VISIBILITY.GONE
+        this.inventory = inventory
+        this.player = player
+        /** @type {Array<{type:any, amount:number}|null>} 9 celdas, no persistentes */
+        this.cells = new Array(9).fill(null)
+        this.message = null
+        this.messageAt = 0
+        this._result = { type: BLOCKS.air, amount: 0 }
+
+        this.dim = new View({ bgcolor: "#00000066", on_click: () => this.requestClose() })
+        this.background = new View({
+            bgcolor: "#c6c6c6", border: { width: 2, color: "#555555" },
+        })
+        this.title = new TextView({
+            text: "Mesa de trabajo",
+            textProperties: new TextView.TextViewProperties({ font_size: 18, color: "#3f3f3f" }),
+        })
+        this.status = new TextView({
+            text: "",
+            textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#c9b48c" }),
+        })
+        this.status.resize_up = () => this.status.invalidatePaint?.()
+        this.closeButton = new Button({
+            text: "X", bgcolor: "#8b8b8b", border: { width: 1, color: "#dddddd" },
+            textProperties: { font_size: 16, color: "#ffffff" },
+            onclick: () => this.requestClose(),
+        })
+        this.arrow = new TextView({
+            text: "→",
+            textProperties: new TextView.TextViewProperties({ font_size: 28, color: "#555555" }),
+        })
+
+        this.slots = []
+        for (let i = 0; i < 9; i++) {
+            const slot = new ItemSlot({ on_click: () => this.returnCell(i) })
+            slot.slotName = `workbench-${i}`
+            this.slots.push(slot)
+        }
+        this.resultSlot = new ItemSlot({ on_click: () => this.craft() })
+        this.resultSlot.slotName = "result"
+        this.grid = new InventoryGrid({
+            inventory, rows: 3, hotbar: true,
+            onSlotClick: (row, col) => this.insertFromBag(row, col),
+        })
+
+        // Fondos de ranura: sin textura de GUI, una ranura vacía sería
+        // invisible sobre el panel (ItemSlot pone bgcolor null en aire).
+        this.backings = []
+        for (let i = 0; i < 9 + 1 + 36; i++) {
+            const v = new View({ bgcolor: "#8f8f8f", border: { width: 1, color: "#5a5a5a" } })
+            this.backings.push(v)
+        }
+
+        for (const view of [this.dim, this.background, ...this.backings, this.title,
+            this.arrow, this.status, this.closeButton, ...this.slots, this.resultSlot, this.grid])
+            this.addView(view)
+    }
+
+    open() {
+        this.message = null
+        this.visibility = VISIBILITY.VISIBLE
+        this.resize()
+        this.refresh()
+        return this
+    }
+
+    /** Cierre seguro: devuelve la rejilla a la bolsa o se queda abierto. */
+    requestClose() {
+        if (!this.tryReturnAll()) {
+            this.say("Bolsa llena: vacía la rejilla antes de cerrar.")
+            return false
+        }
+        this.hide()
+        return true
+    }
+
+    hide() {
+        this.visibility = VISIBILITY.GONE
+        this.invalidatePaint()
+        return this
+    }
+
+    get isOpen() { return this.visibility === VISIBILITY.VISIBLE }
+
+    say(text) {
+        this.message = String(text)
+        this.messageAt = performance.now()
+        this.status.set_text(this.message)
+        this.invalidatePaint()
+    }
+
+    /** Tabla 3×3 de entradas planas para el matcher de recetas. */
+    recipeTable() {
+        const table = []
+        for (let y = 0; y < 3; y++) {
+            const row = []
+            for (let x = 0; x < 3; x++) {
+                const cell = this.cells[y * 3 + x]
+                row.push(cell && cell.amount > 0
+                    ? { type: cell.type, amount: cell.amount }
+                    : { type: BLOCKS.air, amount: 0 })
+            }
+            table.push(row)
+        }
+        return table
+    }
+
+    refreshResult() {
+        this._result = process_recipe(this.recipeTable())
+        return this._result
+    }
+
+    refresh() {
+        this.slots.forEach((slot, i) => {
+            const cell = this.cells[i]
+            slot.setItem(cell && cell.amount > 0 ? cell.type : BLOCKS.air, cell?.amount ?? 0)
+        })
+        const result = this.refreshResult()
+        this.resultSlot.setItem(result.amount > 0 ? result.type : BLOCKS.air,
+            result.amount ?? 0)
+        const fresh = this.message && performance.now() - this.messageAt < 2200
+        if (!fresh)
+            this.status.set_text(result.amount > 0
+                ? `${nameOf(result.type)} ×${result.amount}: clic para fabricar`
+                : "Coloca los materiales en la rejilla.")
+        this.invalidatePaint()
+    }
+
+    /** Bolsa → rejilla: 1 unidad a la primera celda vacía (o mismo tipo).
+     *  Además deja esa entrada como seleccionada: clic en una celda vacía
+     *  mete 1 unidad de la selección en ESA celda (patrones con huecos). */
+    insertFromBag(row, col) {
+        const inv = this.inventory
+        if (!inv)
+            return 0
+        const entry = inv.entryAt?.(row, col)
+        if (!entry || entry.type == BLOCKS.air || idOf(entry.type) === 'air' || entry.amount <= 0)
+            return 0
+        inv.selected = { x: col, y: row }
+        inv.bump?.()
+        let target = this.cells.findIndex(cell => !cell || cell.amount <= 0)
+        if (target < 0) {
+            this.say("La rejilla está llena.")
+            return 0
+        }
+        const cell = this.cells[target]
+        if (cell)
+            cell.amount++
+        else
+            this.cells[target] = { type: entry.type, amount: 1 }
+        entry.amount--
+        if (entry.amount <= 0) {
+            entry.amount = 0
+            entry.type = BLOCKS.air
+        }
+        inv.bump?.()
+        this.refresh()
+        return 1
+    }
+
+    /** Celda → bolsa: 1 unidad (todo el stack con clic derecho).
+     *  Celda vacía: mete 1 unidad de la entrada seleccionada de la bolsa. */
+    returnCell(index) {
+        const inv = this.inventory
+        const cell = this.cells[index]
+        if ((!cell || cell.amount <= 0) && inv) {
+            const sel = inv.selected
+            const entry = sel && sel.x != null ? inv.entryAt?.(sel.y, sel.x) : null
+            if (entry && entry.amount > 0 && idOf(entry.type) !== 'air') {
+                this.cells[index] = { type: entry.type, amount: 1 }
+                entry.amount--
+                if (entry.amount <= 0) {
+                    entry.amount = 0
+                    entry.type = BLOCKS.air
+                }
+                inv.bump?.()
+                this.refresh()
+                return 1
+            }
+            return 0
+        }
+        if (!cell || cell.amount <= 0 || !inv)
+            return 0
+        const wanted = keys.mouseRight ? cell.amount : 1
+        const added = inv.add_item?.(cell.type, wanted) ?? 0
+        if (!added) {
+            this.say("Inventario lleno: no cabe.")
+            return 0
+        }
+        cell.amount -= added
+        if (cell.amount <= 0)
+            this.cells[index] = null
+        this.refresh()
+        return added
+    }
+
+    /** Fabrica el resultado derivado: consume solo al entregar completo. */
+    craft() {
+        const inv = this.inventory
+        if (!inv)
+            return 0
+        const result = this.refreshResult()
+        if (!result.type || result.amount <= 0 || idOf(result.type) === 'air') {
+            this.say("Esa combinación no da resultado.")
+            return 0
+        }
+        if (!inv.canFit?.(result.type, result.amount)) {
+            this.say("Inventario lleno: no cabe el resultado.")
+            return 0
+        }
+        for (let i = 0; i < 9; i++) {
+            const cell = this.cells[i]
+            if (!cell || cell.amount <= 0)
+                continue
+            cell.amount--
+            if (cell.amount <= 0)
+                this.cells[i] = null
+        }
+        const added = inv.add_item?.(result.type, result.amount) ?? 0
+        this.refresh()
+        this.say(added ? `Fabricaste ${added} ${nameOf(result.type)}.` : "No cupo el resultado.")
+        return added
+    }
+
+    /** Devuelve toda la rejilla a la bolsa; false si algo no cupo. */
+    tryReturnAll() {
+        const inv = this.inventory
+        if (!inv)
+            return false
+        let allBack = true
+        for (let i = 0; i < 9; i++) {
+            const cell = this.cells[i]
+            if (!cell || cell.amount <= 0) {
+                this.cells[i] = null
+                continue
+            }
+            const added = inv.add_item?.(cell.type, cell.amount) ?? 0
+            cell.amount -= added
+            if (cell.amount > 0)
+                allBack = false
+            else
+                this.cells[i] = null
+        }
+        if (allBack)
+            inv.bump?.()
+        this.refresh()
+        return allBack
+    }
+
+    update(delta) {
+        super.update(delta)
+        if (this.visibility !== VISIBILITY.VISIBLE)
+            return
+        if (this.message && performance.now() - this.messageAt > 2200) {
+            this.message = null
+            this.refresh()
+        }
+    }
+
+    resize() {
+        setRect(this, 0, 0, canvas.width, canvas.height)
+        let k = Math.min(352, canvas.width - 20) / 176
+        k = Math.min(k, (canvas.height - 44) / 176)
+        k = Math.max(0.2, k)
+        const W = 176 * k
+        const H = 176 * k
+        const X = (canvas.width - W) / 2
+        const Y = (canvas.height - H) / 2
+        setRect(this.dim, 0, 0, canvas.width, canvas.height)
+        setRect(this.background, X, Y, W, H)
+        setRect(this.title, X + 8 * k, Y + 4 * k, 120 * k, 12 * k)
+        setRect(this.closeButton, X + 154 * k, Y + 5 * k, 18 * k, 18 * k)
+        setRect(this.arrow, X + 76 * k, Y + 34 * k, 22 * k, 20 * k)
+        setRect(this.status, X + 4 * k, Y + H + 6, W - 8 * k, 16)
+        this.slots.forEach((slot, i) => {
+            const row = Math.floor(i / 3), col = i % 3
+            slot.layout(X + (16 + col * 18) * k, Y + (22 + row * 18) * k, 18 * k, 11)
+        })
+        this.resultSlot.layout(X + 104 * k, Y + 40 * k, 18 * k, 11)
+        this.grid.layoutGrid(X + 8 * k, Y + 92 * k, 18 * k, 18 * k, 18 * k, 4 * k, 11)
+        let bi = 0
+        const backingAt = (ux, uy) => setRect(this.backings[bi++], X + ux * k, Y + uy * k, 18 * k, 18 * k)
+        for (let i = 0; i < 9; i++)
+            backingAt(16 + (i % 3) * 18, 22 + Math.floor(i / 3) * 18)
+        backingAt(104, 40)
+        for (let r = 0; r < 3; r++)
+            for (let c = 0; c < 9; c++)
+                backingAt(8 + c * 18, 92 + r * 18)
+        for (let c = 0; c < 9; c++)
+            backingAt(8 + c * 18, 150)
+        return this
+    }
+}
+
+export default WorkbenchView

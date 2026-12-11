@@ -8,7 +8,7 @@
 import { ctx, canvas } from "../canvas.js"
 import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
-import { MAX_STACK, isFuel, isRipe, isWheat } from "../game/furnace.js"
+import { MAX_STACK, isFuel, isRipe, isWheat, canSmelt } from "../game/furnace.js"
 import Button from "./Button.js"
 import ImageView from "./ImageView.js"
 import InventoryGrid from "./InventoryGrid.js"
@@ -214,7 +214,8 @@ export class FurnaceView extends RelativeLayout {
             furnace?.inputAmount ?? 0)
         this.fuelSlot.setItem(furnace?.fuelAmount > 0 ? furnace.fuelType : BLOCKS.air,
             furnace?.fuelAmount ?? 0)
-        this.outputSlot.setItem(furnace?.outputAmount > 0 ? BLOCKS.empanadillas : BLOCKS.air,
+        this.outputSlot.setItem(furnace?.outputAmount > 0
+            ? (furnace.outputType ?? BLOCKS.empanadillas) : BLOCKS.air,
             furnace?.outputAmount ?? 0)
         const fresh = this.message && performance.now() - this.messageAt < 2200
         if (fresh)
@@ -222,7 +223,7 @@ export class FurnaceView extends RelativeLayout {
         else
             this.status.set_text(
                 `${furnace?.inputAmount ?? 0} en horno · ${furnace?.outputAmount ?? 0} listas · ` +
-                `${this.countBag(isRipe)} en bolsa`,
+                `${this.countBag(canSmelt)} en bolsa`,
             )
         this.invalidatePaint()
     }
@@ -282,7 +283,7 @@ export class FurnaceView extends RelativeLayout {
         const entry = this.sourceEntry(match)
         if (!entry) {
             this.say(target === "input"
-                ? "No hay trigo-4 en la bolsa: rómpelo en el campo."
+                ? "No hay material fundible en la bolsa (trigo-4 o tronco)."
                 : "No hay combustible en la bolsa.")
             return 0
         }
@@ -324,7 +325,7 @@ export class FurnaceView extends RelativeLayout {
             this.say("El horno sólo acepta trigo fase 4 (maduro).")
             return 0
         }
-        return this.insert(isRipe, "input")
+        return this.insert(canSmelt, "input")
     }
 
     insertFuel() { return this.insert(isFuel, "fuel") }
@@ -338,13 +339,16 @@ export class FurnaceView extends RelativeLayout {
             this.say("Todavía no hay nada cocinado.")
             return 0
         }
+        const outType = furnace.outputType ?? BLOCKS.empanadillas
         const wanted = furnace.takeOutput(MAX_STACK)
         let taken = 0
         for (let i = 0; i < wanted; i++) {
-            if (!inv.add_item?.(BLOCKS.empanadillas))
+            if (!inv.add_item?.(outType))
                 break
             taken++
         }
+        if (taken < wanted)
+            furnace.outputType = outType
         if (taken < wanted) {
             furnace.outputAmount += wanted - taken
             furnace.bump()
@@ -352,7 +356,7 @@ export class FurnaceView extends RelativeLayout {
         inv.bump?.()
         this.refresh()
         this.say(taken
-            ? `Recogiste ${taken} empanadilla(s).${furnace.outputAmount
+            ? `Recogiste ${taken} ${nameOf(outType)}.${furnace.outputAmount
                 ? ` Quedan ${furnace.outputAmount} en la salida.` : ""}`
             : "Inventario lleno: no cabe la salida.")
         return taken
@@ -369,7 +373,7 @@ export class FurnaceView extends RelativeLayout {
             this._revision = furnace.revision
             this._output = furnace.outputAmount
             if (grew)
-                this.say("¡Empanadilla lista! Coge la salida.")
+                this.say(`¡${nameOf(furnace.outputType)} listo! Coge la salida.`)
             this.refresh()
         }
 

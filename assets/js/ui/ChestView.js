@@ -1,0 +1,263 @@
+"use strict"
+
+/**
+ * Menú del cofre vanilla: rejilla propia 3×9 arriba y la bolsa abajo con
+ * `InventoryGrid` (3 filas + hotbar enlazadas a `inventory.revision`).
+ * Clic en la bolsa mete el stack en el cofre; clic en una ranura del cofre
+ * lo devuelve a la bolsa (clic derecho sostenido: 1 unidad). Patrón
+ * FurnaceView; el botón X es provisional (lo unifica el agente C).
+ */
+import { canvas } from "../canvas.js"
+import { BLOCKS } from "../graphics/game_assets.js"
+import { idOf } from "../game/blocks.js"
+import { CHEST_SLOTS, CHEST_MAX_STACK } from "../game/chest.js"
+import { keys } from "../inputs.js"
+import Button from "./Button.js"
+import InventoryGrid from "./InventoryGrid.js"
+import ItemSlot from "./ItemSlot.js"
+import setRect from "./setRect.js"
+import TextView from "./TextView.js"
+import { Cord } from "./measures/cord.js"
+import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
+import { RelativeLayout } from "./RelativeLayout.js"
+import { View, VISIBILITY } from "./View.js"
+
+const nameOf = type => type?.name ?? type?.id ?? "item"
+
+export class ChestView extends RelativeLayout {
+    constructor({ inventory, player = null, onChange = null } = {}) {
+        super({
+            size: new Cord(CONTAINER_REFERENCE.MATCH_PARENT, CONTAINER_REFERENCE.MATCH_PARENT),
+            position: new Cord(0, 0),
+        })
+        this.tag = "chest"
+        this.blocksWorld = true
+        this.visibility = VISIBILITY.GONE
+        this.inventory = inventory
+        this.player = player
+        this.onChange = onChange
+        this.chest = null
+        this.message = null
+        this.messageAt = 0
+
+        this.dim = new View({ bgcolor: "#00000066", on_click: () => this.hide() })
+        this.background = new View({
+            bgcolor: "#c6c6c6", border: { width: 2, color: "#555555" },
+        })
+        this.title = new TextView({
+            text: "Cofre",
+            textProperties: new TextView.TextViewProperties({ font_size: 18, color: "#3f3f3f" }),
+        })
+        this.status = new TextView({
+            text: "",
+            textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#c9b48c" }),
+        })
+        this.status.resize_up = () => this.status.invalidatePaint?.()
+        this.closeButton = new Button({
+            text: "X", bgcolor: "#8b8b8b", border: { width: 1, color: "#dddddd" },
+            textProperties: { font_size: 16, color: "#ffffff" },
+            onclick: () => this.hide(),
+        })
+
+        this.slots = []
+        for (let i = 0; i < CHEST_SLOTS; i++) {
+            const slot = new ItemSlot({ on_click: () => this.transferFromChest(i) })
+            slot.slotName = `chest-${i}`
+            this.slots.push(slot)
+        }
+        this.grid = new InventoryGrid({
+            inventory, rows: 3, hotbar: true,
+            onSlotClick: (row, col) => this.transferFromBag(row, col),
+        })
+
+        // Fondos de ranura: sin textura de GUI, una ranura vacía sería
+        // invisible sobre el panel (ItemSlot pone bgcolor null en aire).
+        this.backings = []
+        const backing = () => {
+            const v = new View({ bgcolor: "#8f8f8f", border: { width: 1, color: "#5a5a5a" } })
+            this.backings.push(v)
+            return v
+        }
+        for (let i = 0; i < CHEST_SLOTS + 36; i++)
+            backing()
+
+        for (const view of [this.dim, this.background, ...this.backings, this.title,
+            this.status, this.closeButton, ...this.slots, this.grid])
+            this.addView(view)
+    }
+
+    open(chest) {
+        this.chest = chest ?? null
+        this.message = null
+        this.visibility = VISIBILITY.VISIBLE
+        this.resize()
+        this.refresh()
+        return this
+    }
+
+    hide() {
+        this.visibility = VISIBILITY.GONE
+        this.invalidatePaint()
+        return this
+    }
+
+    get isOpen() { return this.visibility === VISIBILITY.VISIBLE }
+
+    say(text) {
+        this.message = String(text)
+        this.messageAt = performance.now()
+        this.status.set_text(this.message)
+        this.invalidatePaint()
+    }
+
+    changed() {
+        this.chest?.bump?.()
+        try { this.onChange?.() } catch {}
+        this.refresh()
+    }
+
+    refresh() {
+        const chest = this.chest
+        this.slots.forEach((slot, i) => {
+            const cell = chest?.slots?.[i]
+            slot.setItem(cell && cell.amount > 0 ? cell.type : BLOCKS.air, cell?.amount ?? 0)
+        })
+        const fresh = this.message && performance.now() - this.messageAt < 2200
+        if (!fresh)
+            this.status.set_text(chest ? "Clic: mueve el stack · clic derecho: 1 unidad" : "")
+        this.invalidatePaint()
+    }
+
+    /** Bolsa → cofre: el stack completo de la entrada pulsada. */
+    transferFromBag(row, col) {
+        const chest = this.chest
+        const inv = this.inventory
+        if (!chest || !inv)
+            return 0
+        const entry = inv.entryAt?.(row, col)
+        if (!entry || entry.type == BLOCKS.air || idOf(entry.type) === 'air' || entry.amount <= 0)
+            return 0
+        const label = nameOf(entry.type)
+        const moved = chest.add(entry.type, entry.amount)
+        if (!moved) {
+            this.say("El cofre está lleno para ese material.")
+            return 0
+        }
+        entry.amount -= moved
+        if (entry.amount <= 0) {
+            entry.amount = 0
+            entry.type = BLOCKS.air
+        }
+        inv.bump?.()
+        this.changed()
+        this.say(`Guardaste ${moved} ${label}.`)
+        return moved
+    }
+
+    /** Cofre → bolsa; con el botón derecho, solo 1 unidad. */
+    transferFromChest(index) {
+        const chest = this.chest
+        const inv = this.inventory
+        if (!chest || !inv)
+            return 0
+        const cell = chest.slots[index]
+        if (!cell || cell.amount <= 0) {
+            // Vacía: meter desde la bolsa (mano/selección o primera pila).
+            const entry = this.sourceEntry()
+            if (!entry) {
+                this.say("No hay nada en la bolsa para guardar.")
+                return 0
+            }
+            const moved = chest.add(entry.type, Math.min(entry.amount, CHEST_MAX_STACK))
+            if (!moved) {
+                this.say("El cofre está lleno para ese material.")
+                return 0
+            }
+            entry.amount -= moved
+            if (entry.amount <= 0) {
+                entry.amount = 0
+                entry.type = BLOCKS.air
+            }
+            inv.bump?.()
+            this.changed()
+            return moved
+        }
+        const wanted = keys.mouseRight ? 1 : cell.amount
+        const added = inv.add_item?.(cell.type, wanted) ?? 0
+        if (!added) {
+            this.say("Inventario lleno: no cabe.")
+            return 0
+        }
+        cell.amount -= added
+        if (cell.amount <= 0)
+            chest.slots[index] = null
+        this.changed()
+        return added
+    }
+
+    sourceEntry() {
+        const inv = this.inventory
+        if (!inv)
+            return null
+        const selected = inv.selected
+        if (selected && selected.x != null) {
+            const entry = inv.entryAt?.(selected.y, selected.x)
+            if (entry && entry.amount > 0 && idOf(entry.type) !== 'air')
+                return entry
+        }
+        const hand = this.player?.hand
+        if (hand && hand.amount > 0 && idOf(hand.type) !== 'air')
+            return hand
+        for (const entry of inv.hotbar_data ?? [])
+            if (entry.amount > 0 && idOf(entry.type) !== 'air')
+                return entry
+        for (let y = 0; y < (inv.data?.length ?? 0) - 1; y++)
+            for (const entry of inv.data[y] ?? [])
+                if (entry.amount > 0 && idOf(entry.type) !== 'air')
+                    return entry
+        return null
+    }
+
+    update(delta) {
+        super.update(delta)
+        if (this.visibility !== VISIBILITY.VISIBLE)
+            return
+        if (this.message && performance.now() - this.messageAt > 2200) {
+            this.message = null
+            this.refresh()
+        }
+    }
+
+    resize() {
+        setRect(this, 0, 0, canvas.width, canvas.height)
+        let k = Math.min(352, canvas.width - 20) / 176
+        k = Math.min(k, (canvas.height - 44) / 166)
+        k = Math.max(0.2, k)
+        const W = 176 * k
+        const H = 166 * k
+        const X = (canvas.width - W) / 2
+        const Y = (canvas.height - H) / 2
+        setRect(this.dim, 0, 0, canvas.width, canvas.height)
+        setRect(this.background, X, Y, W, H)
+        setRect(this.title, X + 8 * k, Y + 4 * k, 100 * k, 12 * k)
+        setRect(this.closeButton, X + 154 * k, Y + 5 * k, 18 * k, 18 * k)
+        setRect(this.status, X + 4 * k, Y + H + 6, W - 8 * k, 16)
+        this.slots.forEach((slot, i) => {
+            const row = Math.floor(i / 9), col = i % 9
+            slot.layout(X + (8 + col * 18) * k, Y + (20 + row * 18) * k, 18 * k, 11)
+        })
+        this.grid.layoutGrid(X + 8 * k, Y + 84 * k, 18 * k, 18 * k, 18 * k, 4 * k, 11)
+        let bi = 0
+        const backingAt = (ux, uy) => setRect(this.backings[bi++], X + ux * k, Y + uy * k, 18 * k, 18 * k)
+        for (let i = 0; i < CHEST_SLOTS; i++)
+            backingAt(8 + (i % 9) * 18, 20 + Math.floor(i / 9) * 18)
+        for (let r = 0; r < 3; r++)
+            for (let c = 0; c < 9; c++)
+                backingAt(8 + c * 18, 84 + r * 18)
+        for (let c = 0; c < 9; c++)
+            backingAt(8 + c * 18, 142)
+        return this
+    }
+}
+
+export default ChestView

@@ -34,6 +34,7 @@ export const BLOCKS = {
     tronco: dry('tronco'),
     wood: dry('wood'),
     'cat-flower': dry('cat-flower'),
+    cofre: dry('cofre'),
 }
 
 /**
@@ -41,6 +42,11 @@ export const BLOCKS = {
     */
 export const ITEMS = {
     stick: dry('stick'),
+    pico: dry('pico'),
+    'pico-piedra': dry('pico-piedra'),
+    pala: dry('pala'),
+    hacha: dry('hacha'),
+    carbon: dry('carbon'),
 }
 
 /**

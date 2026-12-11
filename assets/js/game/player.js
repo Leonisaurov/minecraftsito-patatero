@@ -4,6 +4,7 @@ import { Inventory, INVENTORY_SIZE } from "./inventory.js";
 import { Cord } from "../ui/measures/cord.js";
 import { Entity } from "./entity.js";
 import { VISIBILITY } from "../ui/View.js";
+import { dropFor, hardnessFor, idOf } from "./blocks.js";
 
 // steve.png mide 233×231 y su zona opaca va de x=15 a x=218 (brazos), centrada
 // en la tesela. El cuerpo de colisión ES ese rectángulo: así la manita toca el
@@ -66,8 +67,9 @@ export class Player extends Entity {
         }
 
         this.selected_slot = this.inventory.hotbar_data.length * (this.inventory.data.length - 1)
-        this.hand.type = BLOCKS.tronco
-        this.hand.amount = 10
+        // Sin regalo inicial: `hand` es la entrada del slot seleccionado
+        // (aire/vacía) que fijó el setter de selected_slot.
+        this.lastSwingAt = 0
     }
 
     set is_inventory_open(is_open) {
@@ -142,36 +144,100 @@ export class Player extends Entity {
             draw_image(this.hand.type, 1/8, 5/8, 1/8, 1/8);
     }
 
+    /** Modo vigente vía la facade del shell; null si no está instalado. */
+    #modeDef() {
+        try {
+            const survival = globalThis.__game?.shell?.survival
+            if (survival && typeof survival.modeDef === 'function')
+                return survival.modeDef()
+        } catch {}
+        return null
+    }
+
     /***
-     * @param {PlayerAction} action 
+     * @param {PlayerAction} action
+     * @param {any} cursor tile Cord-like {x, y}
+     * @param {{mined?: boolean, instantBreak?: boolean}} [opts]
      */
-    do(action, cursor) {
+    do(action, cursor, opts = {}) {
+        const tileOf = () => cursor
+        const blockAt = () => {
+            if (!this.map || !cursor)
+                return null
+            if (typeof this.map.getXY === 'function' && cursor.x != null && cursor.y != null)
+                return this.map.getXY(Math.floor(cursor.x), Math.floor(cursor.y))
+            return this.map.get(cursor)
+        }
+        const isBedrock = () => {
+            try {
+                return typeof this.map?.isBedrock === 'function' && this.map.isBedrock(cursor)
+            } catch { return false }
+        }
         switch (action) {
             case Player.Action.ATTACK: {
-                const current = this.map.get(cursor)
-                if (current == BLOCKS.air)
-                    break
+                const current = blockAt()
+                const id = idOf(current)
+                if (!current || id == null || id === 'air')
+                    return false
                 // El bedrock no se rompe: es la base irrompible del mundo.
-                if (typeof this.map.isBedrock === 'function' && this.map.isBedrock(cursor))
-                    break
-                if (!WHEAT.has(current) || current === RIPE_WHEAT)
-                    this.inventory.add_item(current)
+                if (isBedrock())
+                    return false
+                if (!Number.isFinite(hardnessFor(id)))
+                    return false
+                this.lastSwingAt = performance.now()
+                // Supervivencia: solo rompe la rotura completada por minería
+                // (`mined`). Creativo (o sin facade instalada, compat con
+                // stubs/arneses antiguos): instantáneo.
+                const def = this.#modeDef()
+                const instant = opts?.mined === true || opts?.instantBreak === true ||
+                    def === null || def.instantBreak === true
+                if (!instant)
+                    return false
+                // Cofre: exige que TODO el contenido (más el propio cofre)
+                // quepa en la bolsa; si no, el bloque queda intacto.
+                const chest = !opts?.creativeFreeDrop
+                    ? globalThis.__game?.shell?.chest : null
+                if (id === 'cofre' && chest && typeof chest.canBreak === 'function') {
+                    if (!chest.canBreak(cursor.x, cursor.y, this.inventory))
+                        return false
+                    chest.takeAll?.(cursor.x, cursor.y)
+                }
+                const drop = dropFor(current)
+                if (drop) {
+                    if (!this.inventory.canFit(drop.type, drop.amount))
+                        return false
+                    // Entregado = añadido de verdad; la precomprobación
+                    // canFit garantiza la entrega completa o nada.
+                    this.inventory.add_item(drop.type, drop.amount)
+                }
                 this.map.set_map(cursor, BLOCKS.air)
-                break
+                return true
             }
-            case Player.Action.INTERACT:
+            case Player.Action.INTERACT: {
                 // El resultado de crafting es una vista derivada: no se puede
                 // colocar directamente (duplicaba bloques gratis).
-                if (this.inventory.crafting?.includes(this.hand))
-                    break
-                if (this.hand.type != BLOCKS.air && this.map.get(cursor) == BLOCKS.air) {
-                    this.map.set_map(cursor, this.hand.type)
-                    this.hand.amount--
-                    if (this.hand.amount == 0) {
-                        this.hand.type = BLOCKS.air
-                    }
-                }
-                break
+                if (!cursor || this.inventory.crafting?.includes(this.hand))
+                    return false
+                if (!this.hand || this.hand.type == BLOCKS.air || idOf(this.hand.type) === 'air')
+                    return false
+                if (isBedrock())
+                    return false
+                const target = blockAt()
+                if (idOf(target) !== 'air')
+                    return false
+                const tx = Math.floor(cursor.x), ty = Math.floor(cursor.y)
+                const px = this.position.x, py = this.position.y
+                const sx = this.size.x, sy = this.size.y
+                if (tx < px + sx && tx + 1 > px && ty < py + sy && ty + 1 > py)
+                    return false
+                this.lastSwingAt = performance.now()
+                this.map.set_map(tileOf(), this.hand.type)
+                this.hand.amount--
+                if (this.hand.amount == 0)
+                    this.hand.type = BLOCKS.air
+                return true
+            }
         }
+        return false
     }
 }

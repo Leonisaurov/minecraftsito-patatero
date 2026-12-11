@@ -8,6 +8,39 @@
 import { canvas } from '../canvas.js'
 import { idOf } from './blocks.js'
 import { readVersioned, writeVersioned, registerSchema } from '../shell/storage.js'
+import { getRegistries } from '../mods/api.js'
+
+const RULE_DEFS = [
+    { name: 'keepInventory', type: 'boolean', value: true },
+    { name: 'fallDamage', type: 'boolean', value: true },
+    { name: 'hungerDrain', type: 'number', value: 1 },
+]
+
+function sanitizeRules(raw) {
+    const rules = {}
+    for (const def of RULE_DEFS) {
+        const value = raw?.[def.name]
+        if (def.type === 'boolean')
+            rules[def.name] = typeof value === 'boolean' ? value : def.value
+        else
+            rules[def.name] = Number.isFinite(Number(value)) && Number(value) >= 0
+                ? Number(value) : def.value
+    }
+    return rules
+}
+
+function registeredGamemode(id) {
+    try {
+        const gamemodes = getRegistries()?.gamemodes ?? null
+        if (!gamemodes)
+            return null
+        if (typeof gamemodes.get === 'function')
+            return gamemodes.get(id) ?? null
+        return gamemodes[id] ?? null
+    } catch {
+        return null
+    }
+}
 
 const notifyHooks = (name, payload = {}) => {
     try { globalThis.__mods?.api?.notify?.(name, payload) } catch {}
@@ -50,9 +83,10 @@ export class Survival {
             version: 1,
             migrations: {
                 0: data => ({
-                    mode: data?.mode === 'creative' ? 'creative' : 'survival',
+                    mode: typeof data?.mode === 'string' && data.mode ? data.mode : 'survival',
                     health: Number.isFinite(data?.health) ? data.health : MAX_HEALTH,
                     hunger: Number.isFinite(data?.hunger) ? data.hunger : MAX_HUNGER,
+                    rules: sanitizeRules(data?.rules),
                 }),
             },
             validate: value => value && typeof value === 'object' ? null
@@ -61,7 +95,10 @@ export class Survival {
 
         const loaded = readVersioned(this.key)
         const data = loaded.value && typeof loaded.value === 'object' ? loaded.value : {}
-        this.mode = data.mode === 'creative' ? 'creative' : 'survival'
+        this.mode = typeof data.mode === 'string' && data.mode &&
+            (data.mode === 'creative' || data.mode === 'survival' || registeredGamemode(data.mode))
+            ? data.mode : 'survival'
+        this.rules = sanitizeRules(data.rules)
         this.health = clamp(data.health, MAX_HEALTH)
         this.hunger = clamp(data.hunger, MAX_HUNGER)
         this.saturation = 0
@@ -86,6 +123,77 @@ export class Survival {
     }
 
     get isCreative() { return this.mode === 'creative' }
+
+    /**
+     * Flags del modo vigente. Un modo registrado por un mod sin flags usa
+     * los defaults de supervivencia (documentado en COORDINATION §3).
+     */
+    modeDef() {
+        const id = this.mode
+        const reg = registeredGamemode(id)
+        if (id === 'creative' && !reg)
+            return { id, instantBreak: true, damage: false, hunger: false }
+        if (id === 'survival' && !reg)
+            return { id, instantBreak: false, damage: true, hunger: true }
+        const flags = reg && typeof reg === 'object' ? reg : {}
+        return {
+            id,
+            instantBreak: flags.instantBreak === true,
+            damage: flags.damage !== false,
+            hunger: flags.hunger !== false,
+        }
+    }
+
+    /** IDs aceptados: creative/survival o cualquier gamemode registrado. */
+    validMode(id) {
+        return id === 'creative' || id === 'survival' || registeredGamemode(id) != null
+    }
+
+    setMode(id) {
+        if (typeof id !== 'string' || !this.validMode(id))
+            return false
+        if (id === this.mode)
+            return true
+        this.mode = id
+        if (!this.modeDef().damage || id === 'survival') {
+            this.wasOnGround = true
+            this.fallPeakY = null
+        }
+        this.save()
+        notifyHooks('survival:mode', { mode: id })
+        this.refreshHud()
+        return true
+    }
+
+    listRules() {
+        return RULE_DEFS.map(def => ({
+            name: def.name, type: def.type, value: this.rules?.[def.name] ?? def.value,
+        }))
+    }
+
+    getRule(name) {
+        return RULE_DEFS.some(def => def.name === name) ? this.rules?.[name] : undefined
+    }
+
+    setRule(name, value) {
+        const def = RULE_DEFS.find(d => d.name === name)
+        if (!def || !this.rules)
+            return false
+        if (def.type === 'boolean') {
+            if (typeof value !== 'boolean')
+                return false
+            this.rules[name] = value
+        } else {
+            const n = Number(value)
+            if (!Number.isFinite(n) || n < 0)
+                return false
+            this.rules[name] = n
+        }
+        this.save()
+        notifyHooks('survival:rule', { name, value: this.rules[name] })
+        this.refreshHud()
+        return true
+    }
 
     registerFood(id, hunger) {
         if (typeof id === 'string' && id && Number.isFinite(hunger) && hunger > 0)
@@ -115,25 +223,21 @@ export class Survival {
         return out
     }
 
+    /** Sin argumento alterna creative↔survival (compat con la tecla `g`). */
     applyMode(mode) {
-        const next = mode === 'survival' ? 'survival'
-            : mode === 'creative' ? 'creative'
-                : (this.mode === 'survival' ? 'creative' : 'survival')
-        if (next === this.mode)
+        if (mode == null) {
+            this.setMode(this.mode === 'creative' ? 'survival' : 'creative')
             return this.mode
-        this.mode = next
-        if (next === 'survival') {
-            this.wasOnGround = true
-            this.fallPeakY = null
         }
-        this.save()
-        notifyHooks('survival:mode', { mode: next })
-        this.refreshHud()
+        if (this.validMode(mode))
+            this.setMode(mode)
         return this.mode
     }
 
     damage(amount, cause = 'generic') {
-        if (this.isCreative || this.disposed)
+        if (this.isCreative || !this.modeDef().damage || this.disposed)
+            return 0
+        if (cause === 'fall' && this.rules?.fallDamage === false)
             return 0
         if (globalThis.__commands?.isOpen || globalThis.__game?.isUiBlocking?.())
             return 0
@@ -161,13 +265,23 @@ export class Survival {
         this.oxygen = DROWN_SECONDS
         this.fallPeakY = null
         this.wasOnGround = true
-        // El inventario se conserva: no hay sistema de drops/recuperación.
+        // keepInventory=true (default) conserva la bolsa; false la vacía.
+        if (this.rules?.keepInventory === false) {
+            const inv = this.player?.inventory
+            if (typeof inv?.clearAll === 'function')
+                inv.clearAll()
+            else if (inv) {
+                for (const row of inv.data ?? [])
+                    for (const entry of row) { entry.type = inv.data.flat().find(e => e)?.type; entry.amount = 0 }
+            }
+        }
         notifyHooks('survival:death', { cause, worldId: this.worldId })
         this.save()
+        this.refreshHud()
     }
 
     tryEat(player = this.player) {
-        if (this.isCreative || this.hunger >= MAX_HUNGER)
+        if (this.isCreative || !this.modeDef().hunger || this.hunger >= MAX_HUNGER)
             return false
         const hand = player?.hand
         const id = idOf(hand?.type)
@@ -199,7 +313,8 @@ export class Survival {
     }
 
     update(dt) {
-        if (this.isCreative || this.disposed || !this.player)
+        const def = this.modeDef()
+        if (this.disposed || !this.player || (!def.damage && !def.hunger))
             return
 
         const p = this.player
@@ -212,13 +327,16 @@ export class Survival {
                 this.fallPeakY = p.position.y
         } else if (p.on_ground === true && !this.wasOnGround && this.fallPeakY != null) {
             const drop = this.fallPeakY - p.position.y
-            if (drop > FALL_SAFE_TILES)
+            if (drop > FALL_SAFE_TILES && def.damage && this.rules?.fallDamage !== false)
                 this.damage(Math.floor(drop - FALL_SAFE_TILES), 'fall')
             this.fallPeakY = null
         }
         this.wasOnGround = p.on_ground === true
 
-        this.hunger = Math.max(0, this.hunger - HUNGER_DRAIN * Math.max(0, dt))
+        if (def.hunger) {
+            const drain = HUNGER_DRAIN * (this.rules?.hungerDrain ?? 1) * Math.max(0, dt)
+            this.hunger = Math.max(0, this.hunger - drain)
+        }
         const stamp = now()
         if (this.hunger <= 0 && stamp - this.lastStarveAt >= STARVE_INTERVAL * 1000) {
             this.lastStarveAt = stamp
@@ -288,6 +406,7 @@ export class Survival {
             mode: this.mode,
             health: this.health,
             hunger: this.hunger,
+            rules: { ...(this.rules ?? sanitizeRules(null)) },
             savedAt: Date.now(),
         })
         if (!ok)

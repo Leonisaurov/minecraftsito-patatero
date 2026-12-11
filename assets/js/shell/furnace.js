@@ -13,7 +13,7 @@ import { addHook, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
 import { BLOCKS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
-import { COOK_TIME, Furnaces, isFuel, isRipe } from "../game/furnace.js"
+import { COOK_TIME, Furnaces, isFuel, canSmelt, resolveGraphic } from "../game/furnace.js"
 import { FurnaceView } from "../ui/FurnaceView.js"
 import { Cord } from "../ui/measures/cord.js"
 import { blockForId } from "./edits.js"
@@ -62,23 +62,34 @@ export function installFurnace(world, {
                 if (idOf(map.get(new Cord(x, y))) !== "horno")
                     continue
                 const furnace = furnaces.at(x, y)
-                const inputType = blockForId(record.input?.id)
+                const inputType = resolveGraphic(record.input?.id) ?? blockForId(record.input?.id)
                 const inputAmount = clampAmount(record.input?.amount)
-                if (isRipe(inputType) && inputAmount > 0) {
+                if (canSmelt(inputType) && inputAmount > 0) {
                     furnace.inputType = inputType
                     furnace.inputAmount = inputAmount
                 }
-                const fuelType = blockForId(record.fuel?.id)
+                const fuelType = resolveGraphic(record.fuel?.id) ?? blockForId(record.fuel?.id)
                 const fuelAmount = clampAmount(record.fuel?.amount)
                 if (isFuel(fuelType) && fuelAmount > 0) {
                     furnace.fuelType = fuelType
                     furnace.fuelAmount = fuelAmount
                 }
-                furnace.outputAmount = clampAmount(record.output)
+                // Formato nuevo: {id, amount}; legacy: número (empanadillas).
+                if (record.output && typeof record.output === "object") {
+                    furnace.outputAmount = clampAmount(record.output.amount)
+                    furnace.outputType = resolveGraphic(record.output.id)
+                        ?? BLOCKS.empanadillas
+                } else {
+                    furnace.outputAmount = clampAmount(record.output)
+                    if (furnace.outputAmount > 0)
+                        furnace.outputType = BLOCKS.empanadillas
+                }
                 furnace.burnTime = Math.max(0, Math.min(600, Number(record.burnTime) || 0))
                 furnace.burnTotal = Math.max(0, Math.min(600, Number(record.burnTotal) || 0))
-                furnace.cookTime = Math.max(0, Math.min(COOK_TIME,
+                furnace.cookTime = Math.max(0, Math.min(COOK_TIME * 10,
                     Number(record.cookTime) || 0))
+                if (Number(record.cookTotal) > 0)
+                    furnace.cookTotal = Number(record.cookTotal)
                 furnace.bump()
             }
         }
@@ -100,10 +111,13 @@ export function installFurnace(world, {
                 fuel: furnace.fuelAmount
                     ? { id: idOf(furnace.fuelType), amount: furnace.fuelAmount }
                     : null,
-                output: furnace.outputAmount,
+                output: furnace.outputAmount
+                    ? { id: idOf(furnace.outputType) ?? "empanadillas", amount: furnace.outputAmount }
+                    : 0,
                 burnTime: furnace.burnTime,
                 burnTotal: furnace.burnTotal,
                 cookTime: furnace.cookTime,
+                cookTotal: furnace.cookTotal,
             }
         }
         return writeVersioned(key, 1, { furnaces: snapshots, savedAt: Date.now() })
@@ -131,17 +145,25 @@ export function installFurnace(world, {
             scheduleSave()
     }
 
+    /** Entrega lo que quepa y devuelve cuántas unidades entraron. */
     const give = (type, amount) => {
         if (!type || idOf(type) === "air" || amount <= 0)
-            return
+            return 0
         const inv = player.inventory
+        let delivered = 0
         for (let i = 0; i < amount; i++) {
             if (!inv?.add_item?.(type))
                 break
+            delivered++
         }
+        return delivered
     }
 
-    /** Si el bloque ya no es un horno, devuelve el contenido y borra el estado. */
+    /**
+     * Si el bloque ya no es un horno, devuelve el contenido y borra el estado.
+     * Lo que NO quepa en la bolsa se queda en la ranura del horno huérfano y
+     * se reintenta cada frame: nunca se purga contenido no entregado.
+     */
     const purgeBroken = () => {
         const broken = []
         for (const furnace of furnaces.byKey.values()) {
@@ -150,12 +172,29 @@ export function installFurnace(world, {
             broken.push(furnace)
         }
         for (const furnace of broken) {
-            give(furnace.inputType, furnace.inputAmount)
-            give(furnace.fuelType, furnace.fuelAmount)
-            give(BLOCKS.empanadillas, furnace.outputAmount)
+            const inDelivered = give(furnace.inputType, furnace.inputAmount)
+            furnace.inputAmount -= inDelivered
+            if (furnace.inputAmount <= 0) {
+                furnace.inputAmount = 0
+                furnace.inputType = null
+            }
+            const fuelDelivered = give(furnace.fuelType, furnace.fuelAmount)
+            furnace.fuelAmount -= fuelDelivered
+            if (furnace.fuelAmount <= 0) {
+                furnace.fuelAmount = 0
+                furnace.fuelType = null
+            }
+            const outType = furnace.outputType ?? BLOCKS.empanadillas
+            const outDelivered = give(outType, furnace.outputAmount)
+            furnace.outputAmount -= outDelivered
+            if (furnace.outputAmount <= 0) {
+                furnace.outputAmount = 0
+                furnace.outputType = null
+            }
             if (view.furnace === furnace)
                 view.hide()
-            furnaces.remove(furnace.x, furnace.y)
+            if (!furnace.inputAmount && !furnace.fuelAmount && !furnace.outputAmount)
+                furnaces.remove(furnace.x, furnace.y)
         }
         if (broken.length) {
             overlay.invalidate?.()

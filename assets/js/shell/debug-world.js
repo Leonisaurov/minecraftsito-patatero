@@ -24,7 +24,7 @@ export function installDebugWorld({ map, player, seed } = {}) {
     // Muestra de bloques para probar texturas, colisión y creativo.
     const samples = ['trigo', 'trigo-2', 'trigo-3', 'trigo-4', 'tronco',
         'empanadillas', 'flor', 'tnt', 'cobblestone', 'pasto', 'hojas',
-        'ladder', 'tienda']
+        'ladder', 'tienda', 'trabajo', 'cofre']
     samples.forEach((id, i) => {
         const b = block(id)
         if (b)
@@ -35,7 +35,8 @@ export function installDebugWorld({ map, player, seed } = {}) {
     // acepta la espiga madura (fase 4): dar `trigo` a secas no servía para
     // probar la cocción. Las fases inferiores quedan como muestras en el suelo.
     const inv = player.inventory
-    for (const [id, n] of [['trigo-4', 16], ['tronco', 16], ['empanadillas', 8]]) {
+    for (const [id, n] of [['trigo-4', 16], ['tronco', 16], ['empanadillas', 8],
+        ['wood', 16], ['cobblestone', 8], ['trabajo', 1], ['cofre', 1]]) {
         const b = block(id)
         if (!b)
             continue
