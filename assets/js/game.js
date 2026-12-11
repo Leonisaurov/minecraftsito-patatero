@@ -109,7 +109,8 @@ const anyActionHeld = () =>
     !!keys.mouseLeft || !!keys.mouseRight ||
     is_pressed(ATTACK_KEY) ||
     is_pressed(ACTIONS.LEFT) || is_pressed(ACTIONS.RIGHT) ||
-    is_pressed(ACTIONS.INTERACT)
+    is_pressed(ACTIONS.INTERACT) ||
+    axisX() !== 0
 
 /**
  * Unica regla de "hay un menu encima". Cualquier vista del overlay marcada con

@@ -217,8 +217,12 @@ if (canvas) {
     const aimFromPointer = ev => {
         if (ev.pointerType === 'mouse' || blocked(ev))
             return
-        if (aimPointerId === null)
+        if (aimPointerId === null) {
             aimPointerId = ev.pointerId
+            // Sin captura, un pointerup fuera del canvas dejaba el dueño
+            // pegado y la mira congelada hasta el blur.
+            try { canvas.setPointerCapture(ev.pointerId) } catch {}
+        }
         else if (ev.pointerId !== aimPointerId)
             return
         const { x, y, inside } = toCanvas(ev)
