@@ -261,8 +261,8 @@ export async function installConsole(world, ctx = {}) {
         return facade
     }
 
-    async function execute(line) {
-        const result = await commands.execute(line)
+    async function execute(line, extra = {}) {
+        const result = await commands.execute(line, extra)
         historyIndex = commands.history.length
         return result
     }

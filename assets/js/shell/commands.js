@@ -15,7 +15,24 @@ const COORD_LIMIT = 1_000_000
 const RESERVED_COMMANDS = new Set([
     'help', 'confirm', 'mod', 'reset', 'save', 'give', 'set', 'tp',
     'seed', 'world', 'inventory', 'clear', 'cancel', 'gamemode',
+    'setblock', 'fill', 'say', 'kill', 'gamerule', 'time', 'execute',
 ])
+export const MAX_FILL_VOLUME = 4096
+export const WORLD_TIME_DAY = 0
+export const WORLD_TIME_NIGHT = 13000
+export const WORLD_TIME_MAX = 24000
+
+// Reloj del mundo (/time). Estado de módulo: hay una sola consola por página;
+// game-shell publica shell.time sobre estos accesores para el orquestador.
+let worldTime = WORLD_TIME_DAY
+export function getWorldTime() { return worldTime }
+export function setWorldTime(value) {
+    const n = Number(value)
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > WORLD_TIME_MAX)
+        return null
+    worldTime = n
+    return worldTime
+}
 // El core posee estos aliases; un mod no puede secuestrarlos (H-02).
 const RESERVED_ALIAS_OWNERS = { '?': 'help', 'i': 'inventory' }
 
@@ -89,11 +106,17 @@ function coordsFor(args, offset, ctx) {
     const pos = ctx.player?.position
     const sel = ctx.camera?.selected_tile
     // `~N` es relativo al JUGADOR, como dice la ayuda. El tile seleccionado
-    // sólo se usa como reserva si no hay posición de jugador.
-    const baseX = Number.isFinite(pos?.x) ? Math.floor(pos.x)
-        : (Number.isFinite(sel?.x) ? sel.x : 0)
-    const baseY = Number.isFinite(pos?.y) ? Math.floor(pos.y)
-        : (Number.isFinite(sel?.y) ? sel.y : 0)
+    // sólo se usa como reserva si no hay posición de jugador. Si el comando
+    // viene de un bloque de comandos o de `/execute at`, ctx.source manda:
+    // el ~N se resuelve desde esa coordenada (contrato Agente A §2).
+    const src = ctx.source ?? ctx.fromBlock ?? null
+    const hasSrc = Number.isFinite(src?.x) && Number.isFinite(src?.y)
+    const baseX = hasSrc ? Math.floor(src.x)
+        : (Number.isFinite(pos?.x) ? Math.floor(pos.x)
+            : (Number.isFinite(sel?.x) ? sel.x : 0))
+    const baseY = hasSrc ? Math.floor(src.y)
+        : (Number.isFinite(pos?.y) ? Math.floor(pos.y)
+            : (Number.isFinite(sel?.y) ? sel.y : 0))
     const x = parseCoord(args[offset], baseX)
     const y = parseCoord(args[offset + 1], baseY)
     return x == null || y == null ? null : { x, y }
@@ -329,13 +352,58 @@ export function createCommands(options = {}) {
         return entry
     }
 
-    /** Candidatos para el argumento que se está escribiendo. */
-    function argumentCandidates(command, prefix) {
+    function ruleNames() {
+        const fallback = ['keepInventory', 'fallDamage', 'hungerDrain']
+        try {
+            const raw = survival?.listRules?.()
+            if (Array.isArray(raw)) {
+                const names = raw.map(r => typeof r === 'string' ? r : (r?.name ?? r?.id ?? r?.key))
+                    .filter(Boolean).map(String)
+                return names.length ? names : fallback
+            }
+            if (raw && typeof raw === 'object') {
+                const names = Object.keys(raw).filter(Boolean)
+                return names.length ? names : fallback
+            }
+        } catch {}
+        return fallback
+    }
+
+    /** Candidatos para el argumento que se está escribiendo (argIndex 0-based). */
+    function argumentCandidates(command, prefix, argIndex = 0) {
         const ids = Object.keys(api?.getRegistries?.()?.blocks ?? {})
             .filter(id => id !== 'air' && id)
             .sort()
-        if (command === 'set' || command === 'give')
-            return ids.map(id => ({ value: id, label: 'bloque' }))
+        const blockCandidates = () => ids.map(id => ({ value: id, label: 'bloque' }))
+        if (command === 'set' || command === 'give' || command === 'setblock')
+            return argIndex === 0 ? blockCandidates() : []
+        if (command === 'fill')
+            return argIndex === 4 ? blockCandidates() : []
+        if (command === 'gamemode' && argIndex === 0) {
+            let registered = []
+            try { registered = Object.keys(api?.getRegistries?.()?.gamemodes ?? {}) } catch {}
+            return [...new Set(['creative', 'survival', ...registered])]
+                .map(value => ({ value, label: 'modo' }))
+        }
+        if (command === 'gamerule') {
+            if (argIndex === 0)
+                return ruleNames().map(value => ({ value, label: 'regla' }))
+            if (argIndex === 1)
+                return ['true', 'false', '0', '1'].map(value => ({ value, label: 'valor' }))
+            return []
+        }
+        if (command === 'time') {
+            if (argIndex === 0)
+                return ['day', 'night', 'set', 'query'].map(value => ({ value, label: 'hora' }))
+            if (argIndex === 1)
+                return ['0', '1000', '6000', '13000'].map(value => ({ value, label: 'ticks' }))
+            return []
+        }
+        if (command === 'execute') {
+            if (argIndex === 0)
+                return ['run', 'at'].map(value => ({ value, label: 'execute' }))
+            return []
+        }
         if (command === 'mod') {
             const extras = ['enable', 'disable', 'list']
             const modIds = (mods?.list?.() ?? []).map(id => String(id))
@@ -357,9 +425,10 @@ export function createCommands(options = {}) {
         const parts = text.slice(1).split(/\s+/)
         const last = parts[parts.length - 1] ?? ''
         if (parts.length >= 2) {
-            const candidates = argumentCandidates(parts[0], last)
+            const argIndex = Math.max(0, parts.length - 2)
+            const candidates = argumentCandidates(parts[0], last, argIndex)
                 .filter(c => c.value.startsWith(last.toLowerCase()))
-            if (last === '' && (!candidates.length || parts.length > 2))
+            if (last === '' && !candidates.length)
                 return [] // argumento ya escrito: no volver a sugerir el comando ni duplicarlo
             if (candidates.length) {
                 const head = parts.slice(0, -1).join(' ')
@@ -418,30 +487,52 @@ export function createCommands(options = {}) {
         }
     }
 
-    function makeCtx(name) {
+    function makeCtx(name, extra = {}) {
+        const source = extra.source && Number.isFinite(extra.source.x) && Number.isFinite(extra.source.y)
+            ? { x: Math.floor(extra.source.x), y: Math.floor(extra.source.y) } : (extra.source ?? null)
+        const fromBlock = extra.fromBlock ?? source
+        const depth = Number.isFinite(extra.__depth) ? extra.__depth : 0
         return {
             world, player, camera, map, inventory, ui, api, mods, survival,
             seed: effectiveSeed, worldId,
             command: name,
+            source, fromBlock, depth,
+            getWorldTime, setWorldTime,
             log: pushLog, error, confirm, cancel, clear, complete, completeInfo, requireConfirm,
+            // Ejecución anidada (/execute, bloque de comandos) sin ensuciar el
+            // historial; propaga source/fromBlock salvo que se sobrescriban.
+            runCommand: (text, next = {}) => executeInternal(
+                text, { source, fromBlock, ...next, __depth: depth + 1 }, false),
+            execute: (text, next = {}) => executeInternal(
+                text, { source, fromBlock, ...next, __depth: depth + 1 }, false),
         }
     }
 
-    async function execute(input) {
+    async function executeInternal(input, extra = {}, recordHistory = true) {
         const text = String(input ?? '').trim()
         if (!text)
             return ''
         const tokens = parseArgs(text)
         if (!tokens.length)
             return ''
-        remember(text)
+        const depth = Number.isFinite(extra.__depth) ? extra.__depth : 0
+        if (depth > 8)
+            return error('Profundidad máxima de ejecución (8) superada.')
+        if (recordHistory)
+            remember(text)
         const key = normalizeName(tokens[0])
         const entry = registry.get(key) ?? registry.get(aliases.get(key) ?? '')
-        if (!entry)
+        if (!entry) {
+            // Sin entidades ni efectos en 2D: /summon y /effect no se fingen
+            // ni ensucian /help; responden un error honesto.
+            if (key === 'summon' || key === 'effect')
+                return error(`/${key} no soportado en 2D: este juego no tiene entidades ni efectos.`)
             return error(`Comando desconocido: /${key}. Usa /help.`)
+        }
+        const previousCommand = currentCommand
         currentCommand = key
         try {
-            const result = await entry.run(tokens.slice(1), makeCtx(key))
+            const result = await entry.run(tokens.slice(1), makeCtx(key, extra))
             const out = result == null ? '' : String(result)
             if (out && log[log.length - 1] !== out)
                 pushLog(out)
@@ -449,8 +540,12 @@ export function createCommands(options = {}) {
         } catch (err) {
             return error(`Error en /${key}: ${err?.message ?? err}`)
         } finally {
-            currentCommand = ''
+            currentCommand = previousCommand
         }
+    }
+
+    async function execute(input, extra = {}) {
+        return executeInternal(input, extra, true)
     }
 
     function registerBaseline() {
@@ -484,39 +579,204 @@ export function createCommands(options = {}) {
             },
         })
 
+        const setRun = requireConfirm(
+            (args, ctx) => {
+                const found = resolveBlock(args[0], ctx.api)
+                const pos = coordsFor(args, 1, ctx)
+                return found && pos
+                    ? `colocar ${found.key} en (${pos.x}, ${pos.y})` : 'colocar el bloque'
+            },
+            (args, ctx) => {
+                const found = resolveBlock(args[0], ctx.api)
+                if (!found)
+                    return ctx.error(`Bloque desconocido: ${args[0] ?? '(vacío)'}.`)
+                const pos = coordsFor(args, 1, ctx)
+                if (!pos)
+                    return ctx.error('Coordenadas inválidas; usa enteros o ~N.')
+                if (!ctx.map || typeof ctx.map.set_map !== 'function')
+                    return ctx.error('Mapa no disponible.')
+                // set_map devuelve un bloque command aunque rechace la celda:
+                // sin este precheck el comando mentía sobre bedrock (y<=0).
+                if (ctx.map.isBedrock?.(new Cord(pos.x, pos.y)))
+                    return ctx.error('Bedrock y<=0: no se puede colocar.')
+                ctx.map.set_map(new Cord(pos.x, pos.y), found.block)
+                return `Colocado ${found.key} en (${pos.x}, ${pos.y}).`
+            },
+            (args, ctx) => {
+                if (!resolveBlock(args[0], ctx.api))
+                    return `Bloque desconocido: ${args[0] ?? '(vacío)'}.`
+                if (!coordsFor(args, 1, ctx))
+                    return 'Coordenadas inválidas; usa enteros o ~N.'
+                return null
+            })
+
         registerCommand('set', {
             usage: '/set <bloque> [x] [y]',
             description: 'Coloca un bloque; ~N es relativo al jugador. Requiere /confirm.',
-            run: requireConfirm(
-                (args, ctx) => {
-                    const found = resolveBlock(args[0], ctx.api)
-                    const pos = coordsFor(args, 1, ctx)
-                    return found && pos
-                        ? `colocar ${found.key} en (${pos.x}, ${pos.y})` : 'colocar el bloque'
-                },
-                (args, ctx) => {
-                    const found = resolveBlock(args[0], ctx.api)
-                    if (!found)
-                        return ctx.error(`Bloque desconocido: ${args[0] ?? '(vacío)'}.`)
+            run: setRun,
+        })
+
+        registerCommand('setblock', {
+            usage: '/setblock <bloque> [x] [y]',
+            description: 'Coloca un bloque en una coordenada (alias semántico de /set); ~N relativo. Requiere /confirm.',
+            run: setRun,
+        })
+
+        registerCommand('fill', {
+            usage: '/fill <x1> <y1> <x2> <y2> <bloque>',
+            description: `Rellena un volumen (máx ${MAX_FILL_VOLUME} celdas); tocar bedrock pide /confirm y no lo sobrescribe.`,
+            run: (args, ctx) => {
+                if (args.length < 5)
+                    return ctx.error('Uso: /fill <x1> <y1> <x2> <y2> <bloque>.')
+                const found = resolveBlock(args[4], ctx.api)
+                if (!found)
+                    return ctx.error(`Bloque desconocido: ${args[4]}.`)
+                const a = coordsFor(args, 0, ctx)
+                const b = coordsFor(args, 2, ctx)
+                if (!a || !b)
+                    return ctx.error('Coordenadas inválidas; usa enteros o ~N.')
+                if (!ctx.map || typeof ctx.map.set_map !== 'function')
+                    return ctx.error('Mapa no disponible.')
+                const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x)
+                const y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y)
+                const volume = (x2 - x1 + 1) * (y2 - y1 + 1)
+                if (volume > MAX_FILL_VOLUME)
+                    return ctx.error(`Volumen demasiado grande: ${volume} celdas > ${MAX_FILL_VOLUME}.`)
+                const doFill = () => {
+                    let placed = 0
+                    let skippedBedrock = 0
+                    for (let y = y1; y <= y2; y++) {
+                        for (let x = x1; x <= x2; x++) {
+                            if (ctx.map.isBedrock?.(new Cord(x, y))) {
+                                skippedBedrock++
+                                continue
+                            }
+                            ctx.map.set_map(new Cord(x, y), found.block)
+                            placed++
+                        }
+                    }
+                    return `Relleno ${placed} bloques con ${found.key} en (${x1}, ${y1})-(${x2}, ${y2})` +
+                        `${skippedBedrock ? ` (${skippedBedrock} de bedrock intactos)` : ''}.`
+                }
+                if (typeof ctx.map.isBedrock === 'function' && ctx.map.isBedrock(new Cord(x1, y1 > 0 ? y1 : 0))
+                    && y1 <= 0)
+                    return ctx.confirm(`rellenar ${volume} celdas tocando bedrock (y<=0); el bedrock no se sobrescribe`, doFill)
+                return doFill()
+            },
+        })
+
+        registerCommand('say', {
+            usage: '/say <texto…>',
+            description: 'Escribe una línea en el registro de la consola.',
+            run: (args, ctx) => {
+                if (!args.length)
+                    return ctx.error('Uso: /say <texto…>.')
+                const text = args.join(' ')
+                ctx.log(text)
+                return text
+            },
+        })
+
+        registerCommand('kill', {
+            usage: '/kill',
+            description: 'Mata al jugador y lo hace reaparecer.',
+            run: (_args, ctx) => {
+                const s = ctx.survival ?? globalThis.__game?.shell?.survival ?? null
+                if (!s)
+                    return ctx.error('Supervivencia no disponible: no se puede matar/reaparecer sin la fachada de supervivencia.')
+                if (typeof s.die === 'function') {
+                    try { s.die('kill') } catch (e) { return ctx.error(`No se pudo matar al jugador: ${e?.message ?? e}`) }
+                    return 'Muerto: reapareces en el punto de aparición.'
+                }
+                if (typeof s.damage === 'function') {
+                    s.damage(9999, 'kill')
+                    return 'Muerto: reapareces en el punto de aparición.'
+                }
+                return ctx.error('La fachada de supervivencia no expone die()/damage(): /kill no disponible.')
+            },
+        })
+
+        registerCommand('gamerule', {
+            usage: '/gamerule <regla> [valor]',
+            description: 'Consulta o cambia una gamerule vía la fachada de supervivencia.',
+            run: (args, ctx) => {
+                const s = ctx.survival ?? globalThis.__game?.shell?.survival ?? null
+                if (!s || typeof s.listRules !== 'function'
+                    || typeof s.getRule !== 'function' || typeof s.setRule !== 'function')
+                    return ctx.error('Gamerules no disponibles: la fachada de supervivencia (listRules/getRule/setRule) no está instalada.')
+                if (!args[0]) {
+                    let names = ruleNames()
+                    return `Reglas: ${names.join(', ')}.`
+                }
+                const rule = args[0]
+                if (args.length < 2) {
+                    let value
+                    try { value = s.getRule(rule) } catch (e) { return ctx.error(String(e?.message ?? e)) }
+                    if (value === undefined)
+                        return ctx.error(`Regla desconocida: ${rule}. Reglas: ${ruleNames().join(', ')}.`)
+                    return `${rule}: ${value}`
+                }
+                const raw = args[1]
+                const value = raw === 'true' ? true : raw === 'false' ? false
+                    : (Number.isFinite(Number(raw)) && String(raw).trim() !== '' ? Number(raw) : raw)
+                let ok
+                try { ok = s.setRule(rule, value) } catch (e) { return ctx.error(String(e?.message ?? e)) }
+                if (ok === false)
+                    return ctx.error(`No se pudo fijar ${rule} (¿regla desconocida o valor inválido?).`)
+                let current = value
+                try { current = s.getRule(rule) ?? value } catch {}
+                return `${rule} = ${current}`
+            },
+        })
+
+        registerCommand('time', {
+            usage: '/time [day|night|set <n>|query]',
+            description: 'Consulta o fija la hora del mundo (0=día, 13000=noche, 0-24000).',
+            run: (args, ctx) => {
+                const sub = String(args[0] ?? '').toLowerCase()
+                if (!sub || sub === 'query')
+                    return `Hora del mundo: ${getWorldTime()} (día=${WORLD_TIME_DAY}, noche=${WORLD_TIME_NIGHT}, rango 0-${WORLD_TIME_MAX}).`
+                if (sub === 'day')
+                    return `Hora fijada a ${setWorldTime(WORLD_TIME_DAY)} (día).`
+                if (sub === 'night')
+                    return `Hora fijada a ${setWorldTime(WORLD_TIME_NIGHT)} (noche).`
+                if (sub === 'set') {
+                    const value = setWorldTime(args[1])
+                    if (value == null)
+                        return ctx.error(`Hora inválida: ${args[1] ?? '(vacía)'}; usa un entero 0-${WORLD_TIME_MAX}.`)
+                    return `Hora fijada a ${value}.`
+                }
+                return ctx.error('Uso: /time [day|night|set <n>|query].')
+            },
+        })
+
+        registerCommand('execute', {
+            usage: '/execute run <comando…> | /execute at <x> <y> run <comando…>',
+            description: 'Ejecuta otro comando, opcionalmente desde una coordenada origen (propaga ~N).',
+            run: async (args, ctx) => {
+                if (!args.length)
+                    return ctx.error('Uso: /execute run <comando…> o /execute at <x> <y> run <comando…>.')
+                let inner
+                let source = ctx.source
+                let fromBlock = ctx.fromBlock
+                if (String(args[0]).toLowerCase() === 'at') {
+                    if (args.length < 5 || String(args[3]).toLowerCase() !== 'run')
+                        return ctx.error('Uso: /execute at <x> <y> run <comando…>.')
                     const pos = coordsFor(args, 1, ctx)
                     if (!pos)
-                        return ctx.error('Coordenadas inválidas; usa enteros o ~N.')
-                    if (!ctx.map || typeof ctx.map.set_map !== 'function')
-                        return ctx.error('Mapa no disponible.')
-                    // set_map devuelve un bloque command aunque rechace la celda:
-                    // sin este precheck el comando mentía sobre bedrock (y<=0).
-                    if (ctx.map.isBedrock?.(new Cord(pos.x, pos.y)))
-                        return ctx.error('Bedrock y<=0: no se puede colocar.')
-                    ctx.map.set_map(new Cord(pos.x, pos.y), found.block)
-                    return `Colocado ${found.key} en (${pos.x}, ${pos.y}).`
-                },
-                (args, ctx) => {
-                    if (!resolveBlock(args[0], ctx.api))
-                        return `Bloque desconocido: ${args[0] ?? '(vacío)'}.`
-                    if (!coordsFor(args, 1, ctx))
-                        return 'Coordenadas inválidas; usa enteros o ~N.'
-                    return null
-                }),
+                        return ctx.error('Coordenadas inválidas en /execute at; usa enteros o ~N.')
+                    source = pos
+                    fromBlock = pos
+                    inner = args.slice(4).join(' ')
+                } else if (String(args[0]).toLowerCase() === 'run') {
+                    inner = args.slice(1).join(' ')
+                } else {
+                    return ctx.error('Uso: /execute run <comando…> o /execute at <x> <y> run <comando…>.')
+                }
+                if (!inner.trim())
+                    return ctx.error('/execute: falta el comando a ejecutar.')
+                return ctx.runCommand(inner, { source, fromBlock })
+            },
         })
 
         registerCommand('tp', {
@@ -580,8 +840,19 @@ export function createCommands(options = {}) {
                 if (!ctx.survival)
                     return ctx.error('Supervivencia no disponible.')
                 const wanted = String(args[0] ?? '').toLowerCase()
-                if (wanted && wanted !== 'survival' && wanted !== 'creative')
-                    return ctx.error('Modo desconocido: usa survival o creative.')
+                if (wanted && wanted !== 'survival' && wanted !== 'creative') {
+                    let registered = []
+                    try { registered = Object.keys(ctx.api?.getRegistries?.()?.gamemodes ?? {}) } catch {}
+                    if (registered.includes(wanted)) {
+                        if (typeof ctx.survival.applyGamemode === 'function') {
+                            try { return `Modo: ${ctx.survival.applyGamemode(wanted)}.` } catch (e) {
+                                return ctx.error(`No se pudo aplicar el modo registrado ${wanted}: ${e?.message ?? e}`)
+                            }
+                        }
+                        return ctx.error(`Modo «${wanted}» registrado, pero Survival no expone applyGamemode() todavía: registro aceptado, modo no aplicado.`)
+                    }
+                    return ctx.error(`Modo desconocido: usa survival, creative${registered.length ? ` o ${registered.join(', ')}` : ''}.`)
+                }
                 const mode = wanted
                     ? ctx.survival.applyMode(wanted)
                     : ctx.survival.applyMode()
@@ -728,6 +999,9 @@ export function createCommands(options = {}) {
         pushLog,
         error,
         get pending() { return pending },
+        getWorldTime,
+        setWorldTime,
+        get worldTime() { return getWorldTime() },
         ctx: makeCtx(''),
     }
     bridgeApi(commandsFacade, api)
