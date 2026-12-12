@@ -10,7 +10,7 @@
  */
 import { addHook, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
-import { BLOCKS } from "../graphics/game_assets.js"
+import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
 import { Chests, chestFitsInInventory } from "../game/chest.js"
 import { ChestView } from "../ui/ChestView.js"
@@ -18,7 +18,11 @@ import { Cord } from "../ui/measures/cord.js"
 import { blockForId } from "./edits.js"
 import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
 
-const typeForId = id => BLOCKS[id] ?? blockForId(id)
+// ITEMS primero junto a BLOCKS: sin esto, un ítem puro (stick, carbon) se
+// restauraba como fantasma con textura de hierba aunque su gráfico real
+// existiera. Id de mod desactivado → fantasma de blockForId con su id:
+// el dato se conserva y purgeBroken/takeAll lo entregan por id.
+const typeForId = id => BLOCKS[id] ?? ITEMS[id] ?? blockForId(id)
 
 export function installChest(world, {
     overlay, player, map, camera, worldId = null,
@@ -135,7 +139,12 @@ export function installChest(world, {
     const purgeBroken = () => {
         let touched = false
         for (const chest of [...chests.byKey.values()]) {
-            if (idOf(map.get(new Cord(chest.x, chest.y))) === "cofre")
+            // Sin `new Cord` por frame (getXY por coordenada; objeto plano
+            // solo en stubs sin getXY), espejo del fix del horno.
+            const block = typeof map.getXY === "function"
+                ? map.getXY(chest.x, chest.y)
+                : map.get({ x: chest.x, y: chest.y })
+            if (idOf(block) === "cofre")
                 continue
             touched = true
             // Por índice sobre las ranuras reales: contents() devuelve

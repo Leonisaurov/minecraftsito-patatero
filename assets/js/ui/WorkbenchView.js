@@ -1,8 +1,10 @@
 "use strict"
 
 /**
- * Mesa de trabajo vanilla: rejilla propia 3×3 (no persistente) + resultado
- * derivado de `process_recipe` + la bolsa con `InventoryGrid`.
+ * Mesa de trabajo vanilla: rejilla propia 3×3 + resultado derivado de
+ * `process_recipe` + la bolsa con `InventoryGrid`. La persistencia del
+ * resto no devuelto es del shell (`shell/workbench.js`, stash por mundo y
+ * coordenada); esta vista solo maneja celdas en memoria.
  *
  * Clic en la bolsa mete 1 unidad en la primera celda libre; clic en una
  * celda devuelve 1 unidad a la bolsa (clic derecho: todo el stack de la
@@ -41,7 +43,7 @@ export class WorkbenchView extends RelativeLayout {
         this.visibility = VISIBILITY.GONE
         this.inventory = inventory
         this.player = player
-        /** @type {Array<{type:any, amount:number}|null>} 9 celdas, no persistentes */
+        /** @type {Array<{type:any, amount:number}|null>} 9 celdas en memoria; el stash persistente vive en shell/workbench.js */
         this.cells = new Array(9).fill(null)
         this.message = null
         this.messageAt = 0

@@ -3,34 +3,58 @@
 /**
  * Mesa de trabajo vanilla: instala `WorkbenchView` en el overlay y la abre
  * con clic derecho sobre el bloque `trabajo` (patrón `shell/furnace.js`).
- * La rejilla 3×3 NO persiste: al cerrar devuelve todo lo que haya a la
- * bolsa; si no cabe, el panel se queda abierto con aviso.
+ *
+ * STASH PERSISTENTE POR MUNDO (semántica elegida, cons2-B): lo que quede en
+ * la rejilla 3×3 al cerrar con la bolsa llena, al hacer dispose, al romper/
+ * retirar la mesa con el panel abierto o al ocultar/cerrar la pestaña se
+ * guarda POR COORDENADA en `mcp.world.workbench.<worldId>` (v1 vía
+ * storage.js, debounce 700 ms + flush en pagehide/visibilitychange, como
+ * el horno). Al abrir una mesa en ESA coordenada se restaura sin pisar
+ * celdas ocupadas y el stash queda limpio.
+ *
+ * Huérfano: si el bloque deja de ser `trabajo`, el stash se CONSERVA
+ * persistido (no se entrega solo a la bolsa ni se purga) y se restaura si
+ * vuelve a haber una mesa en la misma coordenada — espejo de la
+ * conservación de horno/cofre, sin su entrega automática. La clave lleva
+ * worldId: jamás se mezcla entre mundos. Ítems de un mod desactivado
+ * quedan como datos por id: al restaurar se resuelven con
+ * BLOCKS/ITEMS/blockForId (fantasma con su id si el mod está off), nunca
+ * se descartan.
+ *
+ * Mundo `debug` (y sin worldId): efímero — solo el stash de sesión de
+ * cons1 (memoria del módulo, restaurado al reinstalar), sin persistir.
  */
 import { addHook, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
+import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
 import { WorkbenchView } from "../ui/WorkbenchView.js"
 import { Cord } from "../ui/measures/cord.js"
+import { blockForId } from "./edits.js"
+import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
+
+const typeForId = id => BLOCKS[id] ?? ITEMS[id] ?? blockForId(id)
+const coordKeyOf = (x, y) => `${Math.floor(x)},${Math.floor(y)}`
 
 /**
- * Stash de sesión de la rejilla: solo vive en memoria del módulo (sin
- * persistencia, igual que la propia rejilla). Si `dispose()` desmonta la
- * vista con la bolsa llena y quedan celdas sin devolver, se guardan aquí
- * y la siguiente instalación/apertura las restaura sin pisar celdas
- * ocupadas. Si se devuelve todo, el stash queda vacío. Un segundo
- * dispose de la misma facade re-guarda el mismo resto (reemplaza, no
- * duplica).
+ * Stash de sesión (solo debug/sin mundo): vive en memoria del módulo. Si
+ * `dispose()` desmonta la vista con la bolsa llena y quedan celdas sin
+ * devolver, se guardan aquí. Un segundo dispose re-guarda el mismo resto
+ * (reemplaza, no duplica) — comportamiento cons1 que verifican b2/b3.
  */
 let sessionStash = null
 
-function stashCells(cells) {
-    sessionStash = (cells ?? []).map(cell => cell && cell.amount > 0
+function snapshotCells(cells) {
+    return (cells ?? []).slice(0, 9).map(cell => cell && cell.amount > 0
         ? { type: cell.type, amount: cell.amount } : null)
-    if (!sessionStash.some(Boolean))
-        sessionStash = null
 }
 
-function restoreStash(view) {
+function stashCellsSession(cells) {
+    const snap = snapshotCells(cells)
+    sessionStash = snap.some(Boolean) ? snap : null
+}
+
+function restoreStashSession(view) {
     if (!sessionStash || !view?.cells)
         return
     let remaining = false
@@ -58,19 +82,169 @@ export function installWorkbench(world, {
 
     const view = new WorkbenchView({ inventory: player.inventory, player })
     overlay.add(view)
-    restoreStash(view)
+
+    const persist = typeof worldId === "string" && worldId !== "" && worldId !== "debug"
+    const key = persist ? `mcp.world.workbench.${worldId}` : null
+    /** @type {Map<string, {x:number, y:number, cells:Array<{type:any,amount:number}|null>}>} */
+    const stashes = new Map()
+    let saveTimer = null
     let at = null
     let rightWasDown = false
+    let lastSig = null
+    let disposed = false
+
+    const cellsSig = cells => (cells ?? []).map(cell => cell && cell.amount > 0
+        ? `${idOf(cell.type)}:${cell.amount}` : '').join('|')
+
+    if (persist) {
+        registerSchema(key, {
+            version: 1,
+            migrations: {
+                0: data => data && typeof data === "object" && !Array.isArray(data)
+                    ? data : { stashes: {} },
+            },
+            validate: value => value && typeof value === "object" && !Array.isArray(value)
+                ? null : new Error("stash de mesa inválido"),
+        })
+        const saved = readVersioned(key).value
+        const rawStashes = saved?.stashes
+        const records = Array.isArray(rawStashes)
+            ? rawStashes.map(rec => [null, rec])
+            : rawStashes && typeof rawStashes === "object"
+                ? Object.entries(rawStashes).map(([k, rec]) => [k, rec]) : []
+        for (const [rawKey, rec] of records) {
+            if (!rec || typeof rec !== "object" || !Array.isArray(rec.cells))
+                continue
+            const x = Math.floor(Number(rec.x ?? String(rawKey).split(",")[0]) || 0)
+            const y = Math.floor(Number(rec.y ?? String(rawKey).split(",")[1]) || 0)
+            if (!Number.isFinite(x) || !Number.isFinite(y))
+                continue
+            // Resolución por id al restaurar: un ítem de mod desactivado se
+            // conserva como dato (fantasma de blockForId con su id), jamás
+            // se descarta ni se transmuta a otro tipo.
+            const cells = rec.cells.slice(0, 9).map(cell => {
+                if (!cell || typeof cell !== "object")
+                    return null
+                const amount = Math.floor(Number(cell.amount) || 0)
+                if (amount <= 0)
+                    return null
+                const type = typeForId(cell.id ?? cell.type)
+                return type && idOf(type) !== "air" ? { type, amount } : null
+            })
+            while (cells.length < 9)
+                cells.push(null)
+            if (cells.some(Boolean))
+                stashes.set(coordKeyOf(x, y), { x, y, cells })
+        }
+    } else {
+        // Debug/sin mundo: stash de sesión legacy (cons1), al reinstalar.
+        restoreStashSession(view)
+    }
+
+    const serializeCells = cells => snapshotCells(cells).map(cell => cell
+        ? { id: idOf(cell.type), amount: cell.amount } : null)
+
+    const save = () => {
+        if (!persist)
+            return false
+        saveTimer = null
+        const snapshots = {}
+        for (const [coord, rec] of stashes) {
+            if (rec.cells.some(Boolean))
+                snapshots[coord] = { x: rec.x, y: rec.y, cells: serializeCells(rec.cells) }
+        }
+        // La rejilla viva manda sobre su coordenada: mientras el panel está
+        // abierto (o recién cerrado/dispuesto) lo no devuelto es lo que hay
+        // en view.cells; si se devolvió todo, la entrada desaparece. Las
+        // celdas del stash que quedaron bloqueadas tras una celda ocupada
+        // se conservan en sus índices (merge por índice, viva primero).
+        if (at) {
+            const coord = coordKeyOf(at.x, at.y)
+            const live = serializeCells(view.cells)
+            const prev = snapshots[coord]?.cells
+            const merged = live.map((cell, i) => cell ?? prev?.[i] ?? null)
+            if (merged.some(Boolean))
+                snapshots[coord] = { x: at.x, y: at.y, cells: merged }
+            else
+                delete snapshots[coord]
+        }
+        return writeVersioned(key, 1, { stashes: snapshots, savedAt: Date.now() })
+    }
+    const scheduleSave = () => {
+        if (!persist || saveTimer != null)
+            return
+        saveTimer = setTimeout(save, 700)
+    }
+
+    const captureLive = () => {
+        if (!persist || !at)
+            return
+        const coord = coordKeyOf(at.x, at.y)
+        const prev = stashes.get(coord)?.cells
+        // Merge por índice: lo vivo primero; lo bloqueado del stash que
+        // nunca llegó a la rejilla sigue guardado en su índice.
+        const cells = snapshotCells(view.cells).map((cell, i) => cell ?? prev?.[i] ?? null)
+        if (cells.some(Boolean))
+            stashes.set(coord, { x: at.x, y: at.y, cells })
+        else
+            stashes.delete(coord)
+    }
+
+    /** Restaura el stash de UNA coordenada sin pisar celdas ocupadas. */
+    const restoreAt = (x, y) => {
+        const coord = coordKeyOf(x, y)
+        const rec = stashes.get(coord)
+        if (!rec)
+            return false
+        let restored = false
+        for (let i = 0; i < 9; i++) {
+            const cell = rec.cells[i]
+            if (!cell)
+                continue
+            if (view.cells[i] && view.cells[i].amount > 0)
+                continue // ocupada: el stash no pisa; queda guardado
+            view.cells[i] = { type: cell.type, amount: cell.amount }
+            rec.cells[i] = null
+            restored = true
+        }
+        if (!rec.cells.some(Boolean))
+            stashes.delete(coord)
+        if (restored) {
+            try { view.refresh?.() } catch {}
+            scheduleSave()
+        }
+        return restored
+    }
+
+    const blockIdAt = (x, y) => {
+        const block = typeof map.getXY === "function"
+            ? map.getXY(x, y)
+            : map.get({ x, y })
+        return idOf(block)
+    }
 
     const open = (x, y) => {
         at = { x: Math.floor(x), y: Math.floor(y) }
-        restoreStash(view)
+        if (persist)
+            restoreAt(at.x, at.y)
+        else
+            restoreStashSession(view)
         view.open()
+        lastSig = cellsSig(view.cells)
         overlay.invalidate?.()
         return true
     }
     const close = () => {
         const closed = view.requestClose()
+        if (persist) {
+            // Cierre limpio: rejilla vacía → entrada borrada. Cierre con la
+            // bolsa llena: el panel sigue abierto y el stash refleja lo vivo
+            // (save() captura view.cells); se persiste igual por si la
+            // pestaña muere con el panel abierto.
+            captureLive()
+            scheduleSave()
+        }
+        lastSig = cellsSig(view.cells)
         overlay.invalidate?.()
         return closed
     }
@@ -78,37 +252,79 @@ export function installWorkbench(world, {
     const hook = ctx => {
         if (ctx.phase !== "after")
             return
-        // Si la mesa desaparece bajo el panel abierto, se cierra sin tocar
-        // la rejilla: devolver lo que haya (best effort lo hace requestClose,
-        // pero con el bloque roto no forzamos: queda en la vista sesión).
+        // Mesa rota/retirada con el panel abierto: se cierra SIN tocar la
+        // rejilla (no se fuerza la devolución a una bolsa quizá llena): lo
+        // vivo pasa al stash de su coordenada (o al de sesión en debug).
+        if (view.isOpen && at && blockIdAt(at.x, at.y) !== "trabajo") {
+            if (persist) {
+                captureLive()
+                scheduleSave()
+            } else {
+                stashCellsSession(view.cells)
+            }
+            view.hide()
+            overlay.invalidate?.()
+        }
+        // Detección de cambios de la rejilla viva para el debounce: lo que
+        // el jugador mete/saca/fabrica se persiste sin esperar al cierre.
+        if (persist && at) {
+            const sig = cellsSig(view.cells)
+            if (sig !== lastSig) {
+                lastSig = sig
+                scheduleSave()
+            }
+        }
         const down = !!keys.mouseRight
         if (down && !rightWasDown &&
             !globalThis.__commands?.isOpen &&
             !ctx.player?.is_inventory_open &&
             !globalThis.__game?.isUiBlocking?.()) {
             const selected = ctx.camera?.selected_tile
-            const block = selected && ctx.map?.get(new Cord(selected.x, selected.y))
-            if (idOf(block) === "trabajo")
+            if (selected && blockIdAt(Math.floor(selected.x), Math.floor(selected.y)) === "trabajo")
                 open(selected.x, selected.y)
         }
         rightWasDown = down
     }
     addHook("frame", hook)
 
+    const onVisibility = () => { if (document.hidden) { captureLive(); save() } }
+    const onPageHide = () => { captureLive(); save() }
+    document.addEventListener("visibilitychange", onVisibility)
+    globalThis.addEventListener?.("pagehide", onPageHide)
+
     const facade = {
         view,
         open,
         close,
+        save,
         state: () => (view.isOpen ? { at, cells: view.cells } : null),
         at: () => at,
+        /** Copia del stash persistido de una coordenada (o null). */
+        stashAt: (x, y) => {
+            const rec = stashes.get(coordKeyOf(x, y))
+            return rec ? { x: rec.x, y: rec.y, cells: snapshotCells(rec.cells) } : null
+        },
+        stashes,
         get isOpen() { return view.isOpen },
         dispose() {
+            if (disposed)
+                return
+            disposed = true
             removeHook("frame", hook)
-            // Best effort: entrega a la bolsa lo que quepa antes de
-            // desmontar; el resto va al stash de sesión para la siguiente
-            // mesa (la vista se descarta en el teardown de game-shell).
-            try { view.tryReturnAll?.() } catch {}
-            stashCells(view.cells)
+            document.removeEventListener("visibilitychange", onVisibility)
+            globalThis.removeEventListener?.("pagehide", onPageHide)
+            if (saveTimer != null)
+                clearTimeout(saveTimer)
+            if (persist) {
+                // Best effort a la bolsa; el resto queda en el stash de su
+                // coordenada (nunca se pierde ni se mezcla con otro mundo).
+                try { view.tryReturnAll?.() } catch {}
+                captureLive()
+                save()
+            } else {
+                try { view.tryReturnAll?.() } catch {}
+                stashCellsSession(view.cells)
+            }
             view.hide()
             overlay.views = (overlay.views ?? []).filter(v => v !== view)
             overlay.invalidate?.()

@@ -244,11 +244,26 @@ export class Survival {
         const value = Math.floor(Number(amount) || 0)
         if (value <= 0)
             return 0
+        // Seam de efectos (cons2-A): multiplicador único de daño recibido en
+        // este punto. Lectura defensiva (try/catch): sin fachada es no-op;
+        // multiplicador no finito o <0 se ignora (=1); 0 = inmunidad (no
+        // consume ni el sello de invulnerabilidad).
+        let damageMult = 1
+        try {
+            const effects = globalThis.__game?.shell?.effects
+            const mult = typeof effects?.damageTakenOf === "function"
+                ? Number(effects.damageTakenOf('player')) : NaN
+            if (Number.isFinite(mult) && mult >= 0)
+                damageMult = mult
+        } catch {}
+        const scaled = Math.floor(value * damageMult)
+        if (scaled <= 0)
+            return 0
         const stamp = now()
         if (stamp - this.lastDamageAt < INVULN_MS)
             return 0
         this.lastDamageAt = stamp
-        const applied = Math.min(value, this.health)
+        const applied = Math.min(scaled, this.health)
         this.health -= applied
         notifyHooks('survival:damage', { amount: applied, cause, health: this.health })
         if (this.health <= 0)

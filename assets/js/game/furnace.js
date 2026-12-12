@@ -225,6 +225,13 @@ export class Furnace {
         const delta = Number(dt) || 0
         if (delta <= 0)
             return
+        // Receta retirada en caliente (mod desactivado que aportaba el
+        // smelt, o restore con su mod off): la cocción en curso se CONGELA
+        // —no se quema combustible ni se pierde progreso ya fijado— hasta
+        // que la receta vuelva. Input/fuel/output quedan intactos como
+        // datos; si el horno se rompe, purgeBroken los entrega por id.
+        if (this.inputAmount > 0 && !smeltFor(this.inputType))
+            return
         let contentChanged = false
 
         if (this.burnTime > 0) {

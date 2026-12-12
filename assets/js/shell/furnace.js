@@ -13,7 +13,7 @@ import { addHook, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
 import { BLOCKS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
-import { COOK_TIME, Furnaces, isFuel, canSmelt, resolveGraphic } from "../game/furnace.js"
+import { COOK_TIME, Furnaces, resolveGraphic } from "../game/furnace.js"
 import { FurnaceView } from "../ui/FurnaceView.js"
 import { Cord } from "../ui/measures/cord.js"
 import { blockForId } from "./edits.js"
@@ -63,15 +63,22 @@ export function installFurnace(world, {
                 // lo conservará. Descartarlo aquí perdía el contenido al
                 // recargar aunque save() lo hubiera serializado.
                 const furnace = furnaces.at(x, y)
+                // Restore SIN pérdida (cons2-B): entrada/combustible/salida se
+                // conservan como datos por id aunque su receta/combustible ya
+                // no exista (mod desactivado al recargar). Antes, un input no
+                // fundible o un fuel no reconocido se descartaban aquí y el
+                // ítem desaparecía; la salida de mod off se transmutaba a
+                // empanadillas. Con el mod de vuelta, todo vuelve a ser usable;
+                // roto el horno, purgeBroken entrega por id el fantasma.
                 const inputType = resolveGraphic(record.input?.id) ?? blockForId(record.input?.id)
                 const inputAmount = clampAmount(record.input?.amount)
-                if (canSmelt(inputType) && inputAmount > 0) {
+                if (inputType && idOf(inputType) !== "air" && inputAmount > 0) {
                     furnace.inputType = inputType
                     furnace.inputAmount = inputAmount
                 }
                 const fuelType = resolveGraphic(record.fuel?.id) ?? blockForId(record.fuel?.id)
                 const fuelAmount = clampAmount(record.fuel?.amount)
-                if (isFuel(fuelType) && fuelAmount > 0) {
+                if (fuelType && idOf(fuelType) !== "air" && fuelAmount > 0) {
                     furnace.fuelType = fuelType
                     furnace.fuelAmount = fuelAmount
                 }
@@ -79,7 +86,7 @@ export function installFurnace(world, {
                 if (record.output && typeof record.output === "object") {
                     furnace.outputAmount = clampAmount(record.output.amount)
                     furnace.outputType = resolveGraphic(record.output.id)
-                        ?? BLOCKS.empanadillas
+                        ?? blockForId(record.output.id) ?? BLOCKS.empanadillas
                 } else {
                     furnace.outputAmount = clampAmount(record.output)
                     if (furnace.outputAmount > 0)
@@ -168,7 +175,13 @@ export function installFurnace(world, {
     const purgeBroken = () => {
         const broken = []
         for (const furnace of furnaces.byKey.values()) {
-            if (idOf(map.get(new Cord(furnace.x, furnace.y))) === "horno")
+            // Sin `new Cord` por frame: getXY por coordenada, como el bucle
+            // de update de este mismo hook (fallback a objeto plano solo en
+            // stubs de arnés sin getXY).
+            const block = typeof map.getXY === "function"
+                ? map.getXY(furnace.x, furnace.y)
+                : map.get({ x: furnace.x, y: furnace.y })
+            if (idOf(block) === "horno")
                 continue
             broken.push(furnace)
         }

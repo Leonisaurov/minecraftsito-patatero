@@ -86,7 +86,19 @@ export function updateMining(state, deps = {}, dt = 0) {
     }
     const heldId = deps.heldId ?? idOf(deps.player?.hand?.type)
     const speed = toolSpeedFor(heldId ?? null, blockId)
-    const needed = hardnessFor(blockId) / (speed > 0 && Number.isFinite(speed) ? speed : 1)
+    // Seam de efectos (cons2-A cablea la fachada): `needed /= miningOf('player')`
+    // si existe. Lectura defensiva por frame de minería (try/catch, coste cero
+    // sin efectos instalados); un multiplicador no finito o ≤0 se ignora (=1).
+    let miningMult = 1
+    try {
+        const effects = deps.effects ?? globalThis.__game?.shell?.effects
+        const mult = typeof effects?.miningOf === "function"
+            ? Number(effects.miningOf('player')) : NaN
+        if (Number.isFinite(mult) && mult > 0)
+            miningMult = mult
+    } catch {}
+    const needed = hardnessFor(blockId) /
+        ((speed > 0 && Number.isFinite(speed) ? speed : 1) * miningMult)
     state.needed = needed
     const delta = Math.max(0, Number(dt) || 0)
     state.progress = Math.min(1, (state.progress || 0) + (needed > 0 ? delta / needed : 1))
