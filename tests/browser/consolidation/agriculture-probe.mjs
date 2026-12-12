@@ -343,7 +343,7 @@ await page(`(async () => {
   }, { replace: true })
   const shell = globalThis.__game.shell
   const { installFarms } = await import('/assets/js/shell/farms.js')
-  shell.farms = installFarms({ map: shell.map, player: shell.player, camera: shell.camera, world: shell.world, worldId: shell.worldId })
+  shell.farms ??= installFarms({ map: shell.map, player: shell.player, camera: shell.camera, world: shell.world, worldId: shell.worldId })
   // Grant del arnés (API directa, no /give): sin salvaje de papa/trigo en esta etapa.
   const G = await import('/assets/js/graphics/game_assets.js')
   shell.player.inventory.add_item(G.ITEMS['semilla-trigo'], 2)
@@ -1113,7 +1113,7 @@ const reloaded = await page(`(async () => {
   const shell = globalThis.__game.shell
   if (!shell.farms) {
     const { installFarms } = await import('/assets/js/shell/farms.js')
-    shell.farms = installFarms({ map: shell.map, player: shell.player, camera: shell.camera, world: shell.world, worldId: shell.worldId })
+    shell.farms ??= installFarms({ map: shell.map, player: shell.player, camera: shell.camera, world: shell.world, worldId: shell.worldId })
   }
   const invRaw = JSON.parse(localStorage.getItem('mcp.world.inventory.${''}' + shell.worldId) ?? 'null')
   let picoCell = null
