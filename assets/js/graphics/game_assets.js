@@ -91,7 +91,7 @@ export const ITEMS = {
     'huevo-cocido': dry('huevo-cocido'),
     leche: dry('leche'),
     cubo: dry('cubo'),
-<    lana: dry('lana'),
+    lana: dry('lana'),
 }
 
 /**
