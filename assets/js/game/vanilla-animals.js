@@ -38,11 +38,11 @@ const BREED_COOLDOWN_SEC = 60
 export const VANILLA_ANIMAL_IDS = ['gallina', 'cerdo', 'vaca', 'oveja', 'papaseta', 'acechador']
 export const VANILLA_BEHAVIOR_IDS = ['wander', 'graze', 'flee', 'follow', 'idle']
 
-// Cooldown global de cría por especie. La fuente persistida es data de cada
-// instancia (breedReadyAt + lastBredAt, serializados por el host): tras una
-// recarga el Map de memoria está vacío pero los padres conservan su marca, y
-// tryBreedPair exige cooldown cumplido en AMBOS socios. El Map solo añade la
-// marca de especie en la sesión viva (defensa extra, nunca la única).
+// Cooldown global de cría por especie, por capas: (1) meta persistida en el
+// host (speciesBredAt, readyAt por especie — vale tras recargar para
+// CUALQUIER pareja, condición 2b), (2) data de cada instancia
+// (breedReadyAt + lastBredAt serializados; tryBreedPair exige cooldown
+// cumplido en AMBOS socios), (3) Map de sesión como caché extra.
 const lastBredAt = new Map()
 
 function heldIdOf(ctx) {
@@ -112,7 +112,14 @@ function tryBreedPair(ctx) {
     if (!def)
         return false
     const speciesCooldownUntil = lastBredAt.get(e.typeId) ?? 0
-    if (nowSec() < speciesCooldownUntil)
+    // Marca de especie persistida en el host (sobrevive a la recarga y vale
+    // para cualquier pareja de la especie, no solo para los padres).
+    let hostCooldownUntil = 0
+    try {
+        hostCooldownUntil = typeof host.speciesBredAt === 'function'
+            ? Number(host.speciesBredAt(e.typeId)) || 0 : 0
+    } catch {}
+    if (nowSec() < Math.max(speciesCooldownUntil, hostCooldownUntil))
         return false
     const me = centerOf(e)
     const partner = host.list().find(other =>
@@ -138,6 +145,7 @@ function tryBreedPair(ctx) {
     data.lastBredAt = now
     partner.data.lastBredAt = now
     lastBredAt.set(e.typeId, readyAt)
+    try { host.setSpeciesBredAt?.(e.typeId, readyAt) } catch {}
     return true
 }
 

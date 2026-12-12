@@ -56,6 +56,8 @@ export function installEntities({ map, world, camera = null, worldId = null, eff
         })
         const saved = readVersioned(key)
         if (saved.status === 'ok' || saved.status === 'migrated') {
+            // Meta opcional (claves viejas sin ella ⇒ host queda como hoy).
+            try { host.restoreMeta?.(saved.value?.meta) } catch {}
             const { restored, skipped } = host.restore(saved.value?.entities ?? [])
             if (skipped)
                 console.warn(`[entities] carga: ${skipped} instancia(s) ignoradas (tipo no registrado)`)
@@ -68,7 +70,7 @@ export function installEntities({ map, world, camera = null, worldId = null, eff
         if (!persist)
             return false
         saveTimer = null
-        return writeVersioned(key, 1, { entities: host.serialize() })
+        return writeVersioned(key, 1, { entities: host.serialize(), meta: host.serializeMeta() })
     }
     const scheduleSave = () => {
         if (!persist)
@@ -82,6 +84,9 @@ export function installEntities({ map, world, camera = null, worldId = null, eff
         if (frameCtx?.phase !== 'after')
             return
         host.update(frameCtx.dt ?? 0)
+        // La cría escribe la meta (speciesBredAt) desde onUpdate/behavior:
+        // sin evento de facade que programe el guardado, se programa aquí.
+        try { if (host.consumeMetaDirty?.()) scheduleSave() } catch {}
     }
     addHook('frame', onFrame)
 
@@ -132,6 +137,7 @@ export function installEntities({ map, world, camera = null, worldId = null, eff
         },
         list: () => host.list(),
         get: uid => host.get(uid),
+        speciesBredAt: typeId => host.speciesBredAt(typeId),
         save,
         dispose() {
             if (saveTimer != null)

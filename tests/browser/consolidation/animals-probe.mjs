@@ -488,6 +488,78 @@ async function main() {
             bagFull.goneAfter === true && bagFull.papaAfter === 1 && bagFull.cleared === true,
             JSON.stringify(bagFull))
 
+        // --- Condición 4 acumulativa (crítico): 2×40 con 1 hueco no cabe;
+        // dos ítems distintos tampoco comparten el único hueco vacío.
+        const bagCum = await evaluate(`(async () => {
+          const apiMod = await import('/assets/js/mods/api.js')
+          const assetsMod = await import('/assets/js/graphics/game_assets.js')
+          let blockedEvents = 0
+          window.__mods.api.addHook('entity:drop-blocked', () => { blockedEvents++ })
+          apiMod.setCurrentMod('probe-bag2-mod')
+          const reg2 = window.__mods.api.registerEntity({
+            id: 'probe-bolsa2', texture: 'flor', width: 0.8, height: 0.8, health: 5, speed: 1,
+            drops: [{ item: 'papa', amount: 40, chance: 1 }, { item: 'papa', amount: 40, chance: 1 }],
+            persistent: false,
+          })
+          const reg3 = window.__mods.api.registerEntity({
+            id: 'probe-bolsa3', texture: 'flor', width: 0.8, height: 0.8, health: 5, speed: 1,
+            drops: [{ item: 'papa', amount: 64, chance: 1 }, { item: 'huevo', amount: 1, chance: 1 }],
+            persistent: false,
+          })
+          apiMod.setCurrentMod('core')
+          const inv = __game.frame.player.inventory
+          const flat = []
+          const savedEntries = []
+          for (const row of inv.data) for (const entry of row) {
+            flat.push(entry)
+            savedEntries.push({ entry, type: entry.type, amount: entry.amount })
+          }
+          const fillOneEmpty = () => {
+            for (const entry of flat) { entry.type = assetsMod.BLOCKS.cobblestone; entry.amount = 64 }
+            flat[0].type = assetsMod.BLOCKS.air; flat[0].amount = 0
+          }
+          const freeSecond = () => { flat[1].type = assetsMod.BLOCKS.air; flat[1].amount = 0 }
+          const p = __game.snapshot().player
+          // Caso exacto del crítico: papa×40 + papa×40, 1 solo hueco de 64.
+          fillOneEmpty()
+          const e2 = __game.shell.entities.spawn('probe-bolsa2', p.x + 2, p.y)
+          __game.shell.entities.damage(e2.uid, 999, 'probe')
+          const blocked2 = __game.shell.entities.get(e2.uid)
+          const hp2 = blocked2?.health ?? null
+          const papaBlocked = window.__probeCount('papa')
+          const eventsAfterBlock = blockedEvents
+          freeSecond()
+          __game.shell.entities.damage(e2.uid, 999, 'probe')
+          const gone2 = __game.shell.entities.get(e2.uid) === null
+          const papaDelivered = window.__probeCount('papa')
+          // Ítems distintos compitiendo por el mismo hueco: papa×64 + huevo×1.
+          fillOneEmpty()
+          const e3 = __game.shell.entities.spawn('probe-bolsa3', p.x + 2, p.y)
+          __game.shell.entities.damage(e3.uid, 999, 'probe')
+          const blocked3 = __game.shell.entities.get(e3.uid)
+          const hp3 = blocked3?.health ?? null
+          const papaBlocked3 = window.__probeCount('papa')
+          const huevoBlocked3 = window.__probeCount('huevo')
+          freeSecond()
+          __game.shell.entities.damage(e3.uid, 999, 'probe')
+          const gone3 = __game.shell.entities.get(e3.uid) === null
+          const papa3 = window.__probeCount('papa')
+          const huevo3 = window.__probeCount('huevo')
+          for (const s of savedEntries) { s.entry.type = s.type; s.entry.amount = s.amount }
+          try { inv.bump?.() } catch {}
+          const cleared = window.__mods.api.clearMod('probe-bag2-mod')
+          return {
+            registered: Boolean(reg2) && Boolean(reg3), hp2, papaBlocked, eventsAfterBlock,
+            gone2, papaDelivered, hp3, papaBlocked3, huevoBlocked3, gone3, papa3, huevo3, cleared,
+          }
+        })()`)
+        check('cond4 acumulativa: 2×40 con 1 hueco queda a 1 HP sin entregar nada; al liberar muere con 80 exactos (tirada cacheada); papa×64+huevo×1 tampoco comparten hueco',
+            bagCum.registered && bagCum.hp2 === 1 && bagCum.papaBlocked === 0 && bagCum.eventsAfterBlock >= 1 &&
+            bagCum.gone2 === true && bagCum.papaDelivered === 80 &&
+            bagCum.hp3 === 1 && bagCum.papaBlocked3 === 0 && bagCum.huevoBlocked3 === 0 &&
+            bagCum.gone3 === true && bagCum.papa3 === 64 && bagCum.huevo3 === 1 && bagCum.cleared === true,
+            JSON.stringify(bagCum))
+
         // --- Condición 2 (recarga real): mundo persistente + navegación
         await navigate(BASE + 'game.html')
         await waitFor('Boolean(window.__game && window.__game.snapshot && window.__game.shell)', 25000)
@@ -499,12 +571,15 @@ async function main() {
           const p = __game.snapshot().player
           const a = __game.shell.entities.spawn('cerdo', p.x + 1.4, p.y)
           const b = __game.shell.entities.spawn('cerdo', p.x + 2.2, p.y)
+          // Pareja distinta C+D de la misma especie: NO cría antes de guardar.
+          const c = __game.shell.entities.spawn('cerdo', p.x + 3.4, p.y)
+          const d = __game.shell.entities.spawn('cerdo', p.x + 4.2, p.y)
           const fedA = __game.shell.entities.interact(a.uid, { player: __game.frame.player, heldId: 'papa' })
           const fedB = __game.shell.entities.interact(b.uid, { player: __game.frame.player, heldId: 'papa' })
           await new Promise(r => setTimeout(r, 700))
           const babies = __game.shell.entities.list().filter(e => e.typeId === 'cerdo' && e.data?.baby).length
           __game.shell.entities.save()
-          return { wid, fedA, fedB, babies, uidA: a.uid, uidB: b.uid }
+          return { wid, fedA, fedB, babies, uidA: a.uid, uidB: b.uid, uidC: c.uid, uidD: d.uid }
         })()`)
         check('cond2 recarga (pre): en mundo real la pareja cría 1 bebé y se guarda',
             Boolean(breedReal1.wid) && breedReal1.wid !== 'debug' && breedReal1.fedA && breedReal1.fedB && breedReal1.babies === 1,
@@ -518,22 +593,36 @@ async function main() {
           const host = __game.shell.entities.host
           const a = host.get(${breedReal1.uidA})
           const b = host.get(${breedReal1.uidB})
-          if (!a || !b) return { ok: false, stage: 'padres-no-restaurados' }
+          const c = host.get(${breedReal1.uidC})
+          const d = host.get(${breedReal1.uidD})
+          if (!a || !b || !c || !d) return { ok: false, stage: 'padres-no-restaurados' }
           const p = __game.snapshot().player
+          const babiesNow = () => __game.shell.entities.list().filter(e => e.typeId === 'cerdo' && e.data?.baby).length
+          // Reloj de la sonda: tiempo real (Date.now) transcurrido entre la
+          // cría y este post (~3-5 s), muy dentro de la ventana de 60 s; no
+          // se esperan los 60 s. La meta de especie debe seguir bloqueando.
+          c.x = p.x + 1.4; c.y = p.y
+          d.x = p.x + 2.2; d.y = p.y
+          __probeGive('papa', 4)
+          const fedC = __game.shell.entities.interact(c.uid, { player: __game.frame.player, heldId: 'papa' })
+          const fedD = __game.shell.entities.interact(d.uid, { player: __game.frame.player, heldId: 'papa' })
+          await new Promise(r => setTimeout(r, 800))
+          const babiesDistinct = babiesNow()
           a.x = p.x + 1.4; a.y = p.y
           b.x = p.x + 2.2; b.y = p.y
-          __probeGive('papa', 2)
           const fedA2 = __game.shell.entities.interact(a.uid, { player: __game.frame.player, heldId: 'papa' })
           const fedB2 = __game.shell.entities.interact(b.uid, { player: __game.frame.player, heldId: 'papa' })
           await new Promise(r => setTimeout(r, 800))
-          const babies = __game.shell.entities.list().filter(e => e.typeId === 'cerdo' && e.data?.baby).length
+          const babies = babiesNow()
           return {
-            ok: true, fedA2, fedB2, babies,
+            ok: true, fedC, fedD, babiesDistinct, fedA2, fedB2, babies,
             readyA: a.data?.breedReadyAt ?? null, lastA: a.data?.lastBredAt ?? null,
+            speciesMark: host.speciesBredAt('cerdo'),
           }
         })()`)
-        check('cond2 recarga (post): tras recargar (Map vacío) alimentar a los padres NO da segunda camada (<60 s)',
-            breedReal2.ok && breedReal2.babies === 1 && breedReal2.readyA > 0 && breedReal2.lastA > 0,
+        check('cond2b recarga: pareja DISTINTA tampoco cría tras recargar (meta de especie del host) ni los padres originales (<60 s de reloj real)',
+            breedReal2.ok && breedReal2.babiesDistinct === 1 && breedReal2.babies === 1 &&
+            breedReal2.readyA > 0 && breedReal2.lastA > 0 && breedReal2.speciesMark > 0,
             JSON.stringify(breedReal2))
         // Volver al mundo debug para el resto de secciones (suelo plano).
         await navigate(BASE + 'game.html?world=debug')

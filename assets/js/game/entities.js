@@ -23,7 +23,7 @@
 import { Cord } from '../ui/measures/cord.js'
 import { BLOCKS, ITEMS, ENTITY_GRAPHICS } from '../graphics/game_assets.js'
 import { ctx, draw_image } from '../canvas.js'
-import { isSolidAt } from './blocks.js'
+import { isSolidAt, idOf } from './blocks.js'
 import { getRegistries } from '../mods/api.js'
 
 const EPS = 1e-4
@@ -217,6 +217,12 @@ export class EntityHost {
         this.byUid = new Map()
         this.counter = 0
         this.warnedTypes = new Set()
+        // Meta persistible del host (shell/entities la guarda junto a las
+        // instancias): cooldown de cría por especie como readyAt (epoch s).
+        // Sobrevive a la recarga para cualquier pareja de la especie, no
+        // solo para los padres que criaron (condición 2b del crítico).
+        this._speciesBredAt = {}
+        this._metaDirty = false
     }
 
     typeOf(typeId) {
@@ -489,11 +495,53 @@ export class EntityHost {
         const inv = player?.inventory
         if (!inv || typeof inv.add_item !== 'function' || typeof inv.canFit !== 'function')
             return true
+        if (!Array.isArray(inv.data)) {
+            // Inventario sin ranuras legibles (stubs): agregado por ítem.
+            const sums = new Map()
+            for (const drop of rolled)
+                sums.set(drop.item, (sums.get(drop.item) ?? 0) + drop.amount)
+            for (const [item, amount] of sums) {
+                let fits = true
+                try { fits = inv.canFit(materialForId(item), amount) } catch {}
+                if (!fits)
+                    return false
+            }
+            return true
+        }
+        // Simulación SECUENCIAL espejo de capacityFor/add_item (MAX_STACK=64
+        // en game/inventory.js): cada drop consume primero el hueco libre de
+        // stacks parciales de su ítem y luego huecos vacíos COMPARTIDOS,
+        // acreditando el resto del último hueco como stack parcial. Así,
+        // papa×40+papa×40 con 1 hueco no cabe (80>64) y papa×64+huevo×1
+        // tampoco (dos ítems distintos no comparten el mismo hueco vacío).
+        const MAX_STACK = 64
+        const simStacks = new Map()
+        let emptySlots = 0
+        for (const row of inv.data) {
+            for (const entry of row ?? []) {
+                const eid = entry ? idOf(entry.type) : null
+                if (!eid || eid === 'air') {
+                    emptySlots++
+                } else {
+                    const rem = Math.max(0, MAX_STACK - (Number(entry.amount) || 0))
+                    if (rem > 0)
+                        simStacks.set(eid, (simStacks.get(eid) ?? 0) + rem)
+                }
+            }
+        }
         for (const drop of rolled) {
-            let fits = true
-            try { fits = inv.canFit(materialForId(drop.item), drop.amount) } catch {}
-            if (!fits)
-                return false
+            let need = drop.amount
+            const inStacks = simStacks.get(drop.item) ?? 0
+            const used = Math.min(inStacks, need)
+            simStacks.set(drop.item, inStacks - used)
+            need -= used
+            if (need > 0) {
+                const slotsNeeded = Math.ceil(need / MAX_STACK)
+                if (slotsNeeded > emptySlots)
+                    return false
+                emptySlots -= slotsNeeded
+                simStacks.set(drop.item, (simStacks.get(drop.item) ?? 0) + slotsNeeded * MAX_STACK - need)
+            }
         }
         return true
     }
@@ -713,6 +761,47 @@ export class EntityHost {
             if (inst.health <= 0)
                 this.kill(inst)
         }
+    }
+
+    /** readyAt (epoch s) del último parto de la especie; 0 si nunca. */
+    speciesBredAt(typeId) {
+        const v = Number(this._speciesBredAt?.[typeId])
+        return Number.isFinite(v) && v > 0 ? v : 0
+    }
+
+    setSpeciesBredAt(typeId, readyAt) {
+        const v = Number(readyAt)
+        if (typeof typeId !== 'string' || !typeId || !Number.isFinite(v) || v <= 0)
+            return false
+        this._speciesBredAt[typeId] = v
+        this._metaDirty = true
+        return true
+    }
+
+    serializeMeta() {
+        return { speciesBredAt: { ...this._speciesBredAt } }
+    }
+
+    /** Claves viejas sin meta ⇒ no-op (compatibilidad de formato). */
+    restoreMeta(meta) {
+        const src = meta?.speciesBredAt
+        if (!src || typeof src !== 'object' || Array.isArray(src))
+            return 0
+        let restored = 0
+        for (const [typeId, value] of Object.entries(src)) {
+            const v = Number(value)
+            if (Number.isFinite(v) && v > 0) {
+                this._speciesBredAt[typeId] = Math.max(this.speciesBredAt(typeId), v)
+                restored++
+            }
+        }
+        return restored
+    }
+
+    consumeMetaDirty() {
+        const dirty = this._metaDirty === true
+        this._metaDirty = false
+        return dirty
     }
 
     serialize() {
