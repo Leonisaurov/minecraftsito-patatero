@@ -26,20 +26,28 @@ const SUITES = [
   ['probes', ['tests/browser/consolidation/mesa-probe.mjs', BASE + '/']],
   ['probes', ['tests/browser/consolidation/c1-probe.mjs', BASE + '/']],
   ['probes', ['tests/browser/consolidation/hooks-probe.mjs', BASE + '/']],
+  ['entities', ['tests/browser/consolidation/entities-probe.mjs', BASE + '/']],
+  ['progression', ['tests/browser/consolidation/progression.mjs', BASE]],
 ]
 
-function run(cmd, args) {
+function run(cmd, args, logName) {
   return new Promise(resolve => {
     const t0 = Date.now()
     const child = spawn(cmd, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
-    const cap = d => { out += d; if (out.length > 200_000) out = out.slice(-200_000) }
+    const cap = d => { out += d; if (out.length > 400_000) out = out.slice(-400_000) }
     child.stdout.on('data', cap)
     child.stderr.on('data', cap)
     const timer = setTimeout(() => { child.kill('SIGKILL') }, 600_000)
-    child.on('close', code => {
+    child.on('close', async code => {
       clearTimeout(timer)
-      resolve({ code: code ?? 1, ms: Date.now() - t0, tail: out.trim().split('\n').slice(-3).join(' | ') })
+      try {
+        const { mkdir, writeFile } = await import('node:fs/promises')
+        const dir = path.join(ROOT, 'tests/results/logs')
+        await mkdir(dir, { recursive: true })
+        await writeFile(path.join(dir, `${logName}.log`), out)
+      } catch {}
+      resolve({ code: code ?? 1, ms: Date.now() - t0, tail: out.trim().split('\n').slice(-3).join(' | '), lines: out.trim().split('\n') })
     })
   })
 }
@@ -60,12 +68,18 @@ try {
   if (!await waitServer(BASE + '/index.html'))
     throw new Error(`servidor no respondió en ${BASE}`)
   console.log(`servidor de pruebas en ${BASE} (raíz: ${ROOT})`)
+  let logIndex = 0
   for (const [name, args] of SUITES) {
     process.stdout.write(`… ${name}: `)
-    const r = await run(process.execPath, args)
+    const r = await run(process.execPath, args, `${logIndex++}-${name}`)
     const pass = r.code === 0
-    if (!pass) failures++
-    console.log(`${pass ? 'PASS' : 'FAIL'} (${(r.ms / 1000).toFixed(1)}s) ${r.tail.slice(0, 220)}`)
+    if (!pass) {
+      failures++
+      console.log(`FAIL (${(r.ms / 1000).toFixed(1)}s) — últimas líneas:`)
+      for (const line of r.lines.slice(-30)) console.log(`    ${line}`)
+    } else {
+      console.log(`PASS (${(r.ms / 1000).toFixed(1)}s) ${r.tail.slice(0, 220)}`)
+    }
   }
 } finally {
   if (!KEEP) server.kill('SIGTERM')
