@@ -641,6 +641,17 @@ async function findSoilTiles(n) {
   })()`)
 }
 
+// Con el spawner cableado (integrado), un animal junto al suelo intercepta
+// el clic derecho y come la semilla: es el comportamiento correcto del
+// juego (alimentar manda sobre plantar). Esta sonda es de agricultura:
+// retira la fauna y apaga el spawner para aislar el cultivo.
+await page(`(() => {
+  const sh = window.__game.shell
+  try { sh.spawner?.dispose?.() } catch {}
+  try { for (const e of sh.entities?.list?.() ?? []) sh.entities.despawn(e.uid) } catch {}
+  return true
+})()`)
+
 const soils = await findSoilTiles(2)
 check('superficie con suelo labrable (pasto/tierra con aire encima)', soils.length >= 2, JSON.stringify(soils))
 const soilA = soils[0]
