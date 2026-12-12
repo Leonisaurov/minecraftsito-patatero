@@ -43,6 +43,19 @@ export function installAudio(options = {}) {
     let noiseBuffer = null
     let disposed = false
     const lastPlayedAt = new Map()
+    // Condición 5 del crítico: throttle global mínimo por nombre (30 ms,
+    // además de los específicos de chirp/mineHit) y tope de voces vivas
+    // contadas vía onended de cada nodo (tone/noise).
+    const MIN_THROTTLE_MS = 30
+    const MAX_VOICES = 24
+    let activeVoices = 0
+    const voiceStart = node => {
+        if (activeVoices >= MAX_VOICES)
+            return false
+        activeVoices++
+        node.onended = () => { activeVoices = Math.max(0, activeVoices - 1) }
+        return true
+    }
 
     const readSettingsVolume = () => {
         if (volumeOverride != null)
@@ -111,6 +124,8 @@ export function installAudio(options = {}) {
         gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur)
         osc.connect(gain)
         gain.connect(master)
+        if (!voiceStart(osc))
+            return
         osc.start(t0)
         osc.stop(t0 + dur + 0.02)
     }
@@ -139,6 +154,8 @@ export function installAudio(options = {}) {
         src.connect(filter)
         filter.connect(gain)
         gain.connect(master)
+        if (!voiceStart(src))
+            return
         src.start(t0)
         src.stop(t0 + dur + 0.02)
     }
@@ -171,8 +188,9 @@ export function installAudio(options = {}) {
             if (disposed || typeof name !== 'string' || !RECIPES[name])
                 return false
             const now = performance.now()
-            const throttleMs = Number(opts.throttleMs) || (name === 'chirp' ? 3000 : name === 'mineHit' ? 120 : 0)
-            if (throttleMs > 0 && now - (lastPlayedAt.get(name) ?? -Infinity) < throttleMs)
+            const specificMs = name === 'chirp' ? 3000 : name === 'mineHit' ? 120 : 0
+            const throttleMs = Math.max(MIN_THROTTLE_MS, Number(opts.throttleMs) || 0, specificMs)
+            if (now - (lastPlayedAt.get(name) ?? -Infinity) < throttleMs)
                 return false
             if (!ensureCtx())
                 return false
@@ -192,6 +210,8 @@ export function installAudio(options = {}) {
             return volumeOverride
         },
         getSfxVolume: () => readSettingsVolume(),
+        voices: () => activeVoices,
+        maxVoices: MAX_VOICES,
         ctx: () => actx,
         dispose() {
             if (disposed)

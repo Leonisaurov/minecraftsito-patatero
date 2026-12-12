@@ -154,9 +154,11 @@ export function installSpawner({ map, world, camera = null, worldId = null, enti
                     break
                 }
             }
-            const angle = Math.random() * Math.PI * 2
+            // Distancia HORIZONTAL 9..24 (contrato): lado al azar × módulo.
+            // (Un ángulo radial dejaría el offset horizontal en ~0.)
             const dist = MIN_DIST + Math.random() * (MAX_DIST - MIN_DIST)
-            const tx = Math.round(pcx + Math.cos(angle) * dist)
+            const side = Math.random() < 0.5 ? -1 : 1
+            const tx = Math.round(pcx + side * dist)
             // Superficie REAL de la columna (no solo heightAt: el mundo
             // debug allana el terreno por edits y heightAt no lo refleja):
             // primer sólido bajando desde sobre la altura teórica, con aire

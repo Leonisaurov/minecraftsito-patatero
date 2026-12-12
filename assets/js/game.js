@@ -4,7 +4,7 @@ import { setUpdate, ctx, canvas, notify_resize, notify_click, rawDt, lastDt } fr
 import { keys, mouse, keyUp, keyDown } from './inputs.js'
 import { ACTIONS, ATTACK_KEY, is_pressed, axisX } from './shell/controls.js'
 import { BLOCKS } from './graphics/game_assets.js'
-import { isSolidBlock, idOf } from './game/blocks.js'
+import { isSolidBlock, isSolidAt, idOf } from './game/blocks.js'
 import * as blocksModule from './game/blocks.js'
 import { api as modsApi } from './mods/api.js'
 import { Camera, tryAttack, tryInteract } from './game/camera.js'
@@ -216,6 +216,24 @@ const facingDirNow = () => {
     return player.look_left ? -1 : 1
 }
 
+// Línea de visión muestreada (condición 1 del crítico): segmento centro del
+// jugador → centro de la entidad, muestras cada ≤0.25 teselas (alcance ≤2.5
+// ⇒ ≤10). Si un bloque sólido cruza el segmento no hay ataque NI reset de la
+// minería en curso: el objetivo tras el muro simplemente no existe para el
+// combate y el golpe de minería sigue su curso ese frame.
+const losClear = (a, b) => {
+    const dist = Math.hypot(b.x - a.x, b.y - a.y)
+    const steps = Math.max(1, Math.ceil(dist / 0.25))
+    for (let i = 1; i < steps; i++) {
+        const t = i / steps
+        const x = a.x + (b.x - a.x) * t
+        const y = a.y + (b.y - a.y) * t
+        if (isSolidAt(map, Math.floor(x), Math.floor(y)))
+            return false
+    }
+    return true
+}
+
 const entityInReach = () => {
     const facade = entitiesFacadeOf()
     if (!facade)
@@ -235,6 +253,8 @@ const entityInReach = () => {
             continue
         const side = Math.sign(cx - pc.x)
         if (side !== 0 && side !== facing && Math.abs(cx - pc.x) > 0.6)
+            continue
+        if (!losClear(pc, { x: cx, y: cy }))
             continue
         if (!best || dist < best.dist)
             best = { inst, cx, cy, dist, facing }
@@ -258,6 +278,9 @@ const tryCombat = () => {
     const facade = entitiesFacadeOf()
     const damageAmount = toolDamageForHeld()
     const applied = facade.damage(target.inst.uid, damageAmount, 'player')
+    // El golpe a la entidad sustituye a la minería en curso (también al
+    // ejercer el seam directamente, no solo desde update()).
+    resetMining(miningState)
     try { player.consumeHeldUse?.() } catch {}
     audioPlay(applied > 0 ? 'hitEntity' : 'swing')
     if (applied > 0) {
@@ -422,6 +445,8 @@ const hook = {
         interact: tryInteractEntity,
         target: entityInReach,
         damageFor: toolDamageForHeld,
+        losClear,
+        miningState: () => miningState,
     },
     isUiBlocking,
     // Mismo objeto que reciben los hooks: observable sin asignar por frame.

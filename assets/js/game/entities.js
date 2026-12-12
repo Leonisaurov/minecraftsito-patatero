@@ -16,7 +16,9 @@
  * El ctx de onSpawn/onUpdate/onDamage/onDeath es
  * {entity, host, data, dt?, map, damage(n, src), despawn(reason?)}; el mod
  * puede escribir entity.vx/vy (o velocity) y guardar estado persistible en
- * entity.data (JSON; ver serialize()).
+ * entity.data (JSON; ver serialize()). Etapa III: frames por distancia,
+ * IA a 4 Hz vía ctx.ia, y muerte bloqueada a 1 HP si los drops no caben
+ * en la bolsa (ver kill()).
  */
 import { Cord } from '../ui/measures/cord.js'
 import { BLOCKS, ITEMS, ENTITY_GRAPHICS } from '../graphics/game_assets.js'
@@ -451,11 +453,50 @@ export class EntityHost {
     }
 
     /**
-     * Muerte por daño: entrega def.drops al jugador SOLO si cada drop cabe
-     * entero (canFit); si no cabe, ese drop se pierde (decisión Etapa III:
-     * el daño/muerte ya se aplicó). Una sola vez por instancia. Después,
-     * despawn('death') dispara onDeath como hasta ahora.
+     * Drops de muerte (condición 4 del crítico, patrón cofre/minería):
+     * la tirada de chance se hace UNA vez (cacheada en la instancia) y la
+     * muerte solo ocurre si TODOS los drops caben enteros en la bolsa del
+     * jugador. Si no caben, la entidad NO muere: queda con 1 HP (el daño
+     * letal se aplicó hasta dejarla ahí), se emite `entity:drop-blocked`
+     * (una vez) y el siguiente golpe letal, ya con sitio, mata y entrega
+     * exactamente lo tirado. Sin jugador/inventario (hosts stub) se
+     * considera que cabe, como antes.
      */
+    rolledDrops(inst, def) {
+        if (inst._rolledDrops)
+            return inst._rolledDrops
+        const out = []
+        for (const drop of Array.isArray(def?.drops) ? def.drops : []) {
+            const item = drop.item ?? drop.id
+            if (typeof item !== 'string' || !item)
+                continue
+            const amount = Math.max(1, Math.floor(Number(drop.amount) || 1))
+            const chance = Number.isFinite(Number(drop.chance)) ? Number(drop.chance) : 1
+            if (Math.random() > chance)
+                continue
+            out.push({ item, amount })
+        }
+        inst._rolledDrops = out
+        return out
+    }
+
+    dropsFit(inst, def) {
+        const rolled = this.rolledDrops(inst, def)
+        if (!rolled.length)
+            return true
+        let player = null
+        try { player = this.playerOf() } catch {}
+        const inv = player?.inventory
+        if (!inv || typeof inv.add_item !== 'function' || typeof inv.canFit !== 'function')
+            return true
+        for (const drop of rolled) {
+            let fits = true
+            try { fits = inv.canFit(materialForId(drop.item), drop.amount) } catch {}
+            if (!fits)
+                return false
+        }
+        return true
+    }
     /**
      * Interact sobre la instancia: def.interact(ctx) manda; si falta, se
      * prueba fn.interact del comportamiento registrado. Devuelve el valor
@@ -487,28 +528,32 @@ export class EntityHost {
     kill(inst, _source = null) {
         if (!inst || inst._dropsGiven)
             return false
-        inst._dropsGiven = true
         const def = this.typeOf(inst.typeId)
-        const drops = Array.isArray(def?.drops) ? def.drops : []
-        if (drops.length) {
+        if (!this.dropsFit(inst, def)) {
+            // Bolsa llena: no se pierde el drop en silencio ni muere la
+            // entidad; queda viva con 1 HP hasta que el jugador haga sitio.
+            if (!(inst.health > 0))
+                inst.health = 1
+            if (!inst._dropBlockedWarned) {
+                inst._dropBlockedWarned = true
+                console.warn(`[entities] muerte de ${inst.typeId}#${inst.uid} bloqueada: sus drops no caben en la bolsa (queda a 1 HP)`)
+                try {
+                    globalThis.__mods?.api?.notify?.('entity:drop-blocked', {
+                        uid: inst.uid, typeId: inst.typeId, reason: 'bag-full',
+                    })
+                } catch {}
+            }
+            return false
+        }
+        inst._dropsGiven = true
+        const rolled = this.rolledDrops(inst, def)
+        if (rolled.length) {
             let player = null
             try { player = this.playerOf() } catch {}
             const inv = player?.inventory
             if (inv && typeof inv.add_item === 'function') {
-                for (const drop of drops) {
-                    const item = drop.item ?? drop.id
-                    if (typeof item !== 'string' || !item)
-                        continue
-                    const amount = Math.max(1, Math.floor(Number(drop.amount) || 1))
-                    const chance = Number.isFinite(Number(drop.chance)) ? Number(drop.chance) : 1
-                    if (Math.random() > chance)
-                        continue
-                    const type = materialForId(item)
-                    let fits = true
-                    try { fits = typeof inv.canFit === 'function' ? inv.canFit(type, amount) : true } catch {}
-                    if (!fits)
-                        continue
-                    try { inv.add_item(type, amount) } catch {}
+                for (const drop of rolled) {
+                    try { inv.add_item(materialForId(drop.item), drop.amount) } catch {}
                 }
             }
         }
@@ -568,6 +613,13 @@ export class EntityHost {
                 if (this.byUid.get(inst.uid) !== inst)
                     continue
             }
+            // Sin comportamiento registrado nadie escribe vx: se anula antes
+            // de integrar (condición 3 del crítico; con collide:false la
+            // entidad deslizaba para siempre con el último vx). Un onUpdate
+            // de mod puede seguir conduciendo justo debajo (se ejecuta tras
+            // este corte), pero un behavior retirado no deja inercia zombie.
+            if (!behaviorFn)
+                inst.velocity.x = 0
             this.callHandler(def, 'onUpdate', inst, { dt: h })
             if (this.byUid.get(inst.uid) !== inst)
                 continue

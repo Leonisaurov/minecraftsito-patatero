@@ -26,6 +26,21 @@ const bootExpr = `window.__probe = (async () => {
     const m = await import('/assets/js/shell/entities.js')
     m.installEntities({ map: __game.frame.map, world: __game.frame.world, camera: __game.frame.camera, worldId: __game.debug().worldId })
   }
+  // game-shell restaura persistidos ANTES de que esta sonda registre los
+  // vanilla (en el árbol integrado el orquestador registra antes: ver
+  // game-shell). Aquí se restauran los que faltan tras registrar tipos.
+  try {
+    const widNow = __game.debug().worldId
+    if (widNow && widNow !== 'debug' && __game.shell.entities?.host) {
+      const st = await import('/assets/js/shell/storage.js')
+      const saved = st.readVersioned('mcp.world.entities.' + widNow)
+      if ((saved.status === 'ok' || saved.status === 'migrated') && Array.isArray(saved.value?.entities)) {
+        const have = new Set(__game.shell.entities.list().map(e => e.uid))
+        const missing = saved.value.entities.filter(r => !have.has(r.uid))
+        if (missing.length) __game.shell.entities.host.restore(missing)
+      }
+    }
+  } catch {}
   if (!__game.shell.audio) {
     const m = await import('/assets/js/game/audio.js')
     m.installAudio({ settingsFacade: window.__settings ?? null })
@@ -106,7 +121,7 @@ async function main() {
             JSON.stringify(regs.species))
         check('fachadas audio y spawner instaladas', regs.audio && regs.spawner, JSON.stringify(regs))
 
-        const audio = await evaluate(`(() => {
+        const audio = await evaluate(`(async () => {
           const a = __game.shell.audio
           const before = a.getSfxVolume()
           a.setSfxVolume(2); const clampedHi = a.getSfxVolume()
@@ -116,27 +131,46 @@ async function main() {
           try { played = a.play('jump') } catch { threw = true }
           let badThrew = false
           try { a.play('no-existe') } catch { badThrew = true }
-          return { before, clampedHi, clampedLo, threw, played, badThrew, ctx: a.ctx()?.state ?? null }
+          const burst = [a.play('mineHit'), a.play('mineHit'), a.play('breakBlock'), a.play('breakBlock')]
+          const voicesAfterBurst = a.voices()
+          // Gesto simulado: el contexto debe reanudarse (running) tras él.
+          window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+          await new Promise(r => setTimeout(r, 200))
+          // Con el contexto ya creado, el par inmediato sí mide el throttle
+          // de 30 ms (la primera creación puede superar los 30 ms).
+          const jumpPair = [a.play('jump'), a.play('jump')]
+          return {
+            before, clampedHi, clampedLo, threw, played, jumpPair, badThrew, burst,
+            voicesAfterBurst, maxVoices: a.maxVoices,
+            ctx: a.ctx()?.state ?? null,
+          }
         })()`)
-        check('audio: volumen clamp [0,1] y play() sin gesto no lanza',
-            audio.clampedHi === 1 && audio.clampedLo === 0 && !audio.threw && !audio.badThrew,
+        check('audio: clamp [0,1], play sin gesto no lanza, throttle global 30ms por nombre, voces≤tope y ctx running tras gesto',
+            audio.clampedHi === 1 && audio.clampedLo === 0 && !audio.threw && !audio.badThrew &&
+            audio.jumpPair?.[0] === true && audio.jumpPair?.[1] === false && audio.burst[0] === true && audio.burst[1] === false &&
+            audio.burst[2] === true && audio.burst[3] === false &&
+            audio.voicesAfterBurst <= audio.maxVoices && audio.ctx === 'running',
             JSON.stringify(audio))
 
-        const invalid = await evaluate(`(() => {
+        const invalid = await evaluate(`(async () => {
           const api = window.__mods.api
+          const apiMod = await import('/assets/js/mods/api.js')
           const badEntity = api.registerEntity({ id: 'x-mala', frames: { idle: [] } })
           const badBehavior = api.registerBehavior('wander', () => {})
           const badKind = api.registerParticleKind('x-kind', { life: 'mucho' })
+          apiMod.setCurrentMod('probe-kind-mod')
           const kind = api.registerParticleKind('probe-kind-x', { life: 1.5, color: '#fff' })
           const light = api.registerLightBlock('probe-light-x', 6)
+          apiMod.setCurrentMod('core')
           return {
             badEntityNull: badEntity === null, badBehaviorNull: badBehavior === null, badKindNull: badKind === null,
-            kind: kind?.id ?? null, light: light?.radius ?? null,
+            kind: kind?.id ?? null, kindMod: kind?.mod ?? null, light: light?.radius ?? null, lightMod: light?.mod ?? null,
             gone: !__mods.api.getRegistries().entities['x-mala'],
           }
         })()`)
-        check('validación: frames/behavior duplicado/kind inválido → null sin registrar; kind+light válidos',
-            invalid.badEntityNull && invalid.badBehaviorNull && invalid.badKindNull && invalid.kind === 'probe-kind-x' && invalid.light === 6 && invalid.gone,
+        check('validación: frames/behavior duplicado/kind inválido → null sin registrar; kind+light válidos con dueño probe',
+            invalid.badEntityNull && invalid.badBehaviorNull && invalid.badKindNull && invalid.kind === 'probe-kind-x' &&
+            invalid.kindMod === 'probe-kind-mod' && invalid.light === 6 && invalid.lightMod === 'probe-kind-mod' && invalid.gone,
             JSON.stringify(invalid))
 
         // --- frames por distancia / histéresis / borde (host stub determinista)
@@ -169,19 +203,34 @@ async function main() {
           const types2 = { 'probe-anim': {
             id: 'probe-anim', texture: 'flor', width: 0.8, height: 0.8,
             health: 10, gravity: 0, speed: 2, collide: false, persistent: false,
+            onUpdate(ctx) { ctx.entity.vx = ctx.data.vxTarget ?? 0 },
           } }
           const host2 = new EntityHost({ map: stubMap, getTypes: () => types2 })
           const a = host2.spawn('probe-anim', 0, 5)
-          a.vx = -0.1; host2.update(0.05); const facingStill = a._facing
-          a.vx = -2; host2.update(0.05); const facingFlip = a._facing
+          a.data.vxTarget = -0.1; host2.update(0.05); const facingStill = a._facing
+          a.data.vxTarget = -2; host2.update(0.05); const facingFlip = a._facing
           const distAfter = a._animDist
-          a.vx = 0; host2.update(0.05); const distStill = a._animDist
+          a.data.vxTarget = 0; host2.update(0.05); const distStill = a._animDist
           // wallAhead con el frente ya en la pared de x=20.
           const w = host2.spawn('probe-anim', 19.3, 1)
           const wallCtx = host2.ctxFor(w)
+          // Condición 3: con el behavior retirado (registro vacío) y sin
+          // onUpdate que conduzca, un vx≠0 previo se anula en un update.
+          const types3 = { 'probe-sinbehavior': {
+            id: 'probe-sinbehavior', texture: 'flor', width: 0.8, height: 0.8,
+            health: 10, gravity: 0, speed: 2, collide: false, persistent: false,
+            behavior: 'wander',
+          } }
+          const host3 = new EntityHost({ map: stubMap, getTypes: () => types3, getBehaviors: () => ({}) })
+          const c = host3.spawn('probe-sinbehavior', 0, 5)
+          c.vx = 3
+          host3.update(0.05)
+          const cond3VxAfter = c.vx
+          const cond3X = c.x
           return {
             endX: end?.x ?? null, minY, maxX, alive: Boolean(end),
             facingStill, facingFlip, distAfter, distStill, wallAhead: wallCtx.ia.wallAhead(1),
+            cond3VxAfter, cond3X,
           }
         })()`)
         check('borde: wander no cae al foso ni lo cruza (queda tras el borde)',
@@ -189,6 +238,9 @@ async function main() {
             JSON.stringify(stub))
         check('frames/flip: distancia avanza solo al moverse; histéresis |vx|≤0.15 no gira',
             stub.facingStill === 1 && stub.facingFlip === -1 && stub.distAfter > 0.05 && Math.abs(stub.distStill - stub.distAfter) < 1e-9 && stub.wallAhead === true,
+            JSON.stringify(stub))
+        check('cond3: behavior retirado (sin onUpdate) ⇒ vx=0 y sin desplazamiento en 1 update',
+            stub.cond3VxAfter === 0 && stub.cond3X === 0,
             JSON.stringify(stub))
 
         // --- cada especie aparece y camina sin tunelar (debug plano)
@@ -200,16 +252,28 @@ async function main() {
               const e = __game.shell.entities.spawn('${species}', p.x + 2.5, p.y)
               if (!e) return { spawned: false }
               const x0 = e.x
-              await new Promise(r => setTimeout(r, 2200))
-              const cur = __game.shell.entities.get(e.uid)
+              // Ventana de locomoción: se fuerza el modo walk del estado IA
+              // (la decisión aleatoria idle/graze no es lo que se asevera)
+              // y se exige desplazamiento real con |vx|>0 muestreado.
+              e.behaviorState = { mode: 'walk', dir: 1, timer: 99, startX: e.x }
+              let sawVx = false
+              let cur = null
+              for (let i = 0; i < 25; i++) {
+                await new Promise(r => setTimeout(r, 200))
+                cur = __game.shell.entities.get(e.uid)
+                if (!cur) break
+                if (Math.abs(cur.vx ?? 0) > 0.2) sawVx = true
+                if ((cur._animDist ?? 0) > 0.5 && sawVx) break
+              }
               return {
                 spawned: true, alive: Boolean(cur), onGround: cur?.on_ground ?? null,
-                dx: cur ? Math.abs(cur.x - x0) : null, vx: cur?.vx ?? null,
+                dx: cur ? Math.abs(cur.x - x0) : null, sawVx,
                 animDist: cur?._animDist ?? null, maxDev: cur ? Math.abs(cur.y - p.y) : null,
               }
             })()`)
-            check(`especie ${species}: aparece, toca suelo y no se hunde/tunela`,
-                res.spawned && res.alive && res.onGround === true && (res.maxDev ?? 99) <= 1.5,
+            check(`especie ${species}: aparece, toca suelo, se desplaza con vx>0 en ventana y no se hunde/tunela`,
+                res.spawned && res.alive && res.onGround === true && res.sawVx === true &&
+                (res.animDist ?? 0) > 0.5 && (res.maxDev ?? 99) <= 1.5,
                 JSON.stringify(res))
         }
 
@@ -217,10 +281,19 @@ async function main() {
         await evaluate(`__probeClear()`)
         const combatChecks = await evaluate(`(async () => {
           const svc = __game.combat
+          const blocksMod = await import('/assets/js/game/blocks.js')
+          const bTableHierro = typeof blocksMod.toolDamageFor === 'function'
+            ? blocksMod.toolDamageFor('espada-hierro') : null
           const dmgEspada = svc.damageFor('espada')
+          const dmgEspadaHierro = svc.damageFor('espada-hierro')
           const dmgBare = svc.damageFor('no-existe')
           __probeGive('papa', 1)
           const papaBefore = window.__probeCount('papa')
+          // Spot despejado del debug (lejos de los fixtures de spawn: la LOS
+          // no debe tropezar con el horno de debug) y cámara asentada.
+          __game.frame.player.position.x = 30
+          __game.frame.player.position.y = 8
+          await new Promise(r => setTimeout(r, 600))
           const p = __game.snapshot().player
           const dir = __probeAimDir()
           const e = __game.shell.entities.spawn('papaseta', p.x + dir * 1.2, p.y)
@@ -230,12 +303,63 @@ async function main() {
           const secondImmediate = svc.strike()
           const hpAfter = __game.shell.entities.get(e.uid)?.health ?? null
           const vxAfter = __game.shell.entities.get(e.uid)?.vx ?? null
-          return { dmgEspada, dmgBare, papaBefore, struck: first, secondImmediate, hp0, hpAfter, vxAfter, uid: e.uid }
+          return { dmgEspada, dmgEspadaHierro, bTableHierro, dmgBare, papaBefore, struck: first, secondImmediate, hp0, hpAfter, vxAfter, uid: e.uid }
         })()`)
         check('combate: daño espada=4/puño=1, primer golpe aplica y el segundo inmediato respeta cooldown 350ms',
             combatChecks.dmgEspada === 4 && combatChecks.dmgBare === 1 && combatChecks.struck === true &&
             combatChecks.secondImmediate === false && combatChecks.hpAfter === combatChecks.hp0 - 1,
             JSON.stringify(combatChecks))
+        check('combate: espada-hierro = tabla de B si existe (toolDamageFor), si no fallback documentado =5',
+            combatChecks.bTableHierro != null
+                ? combatChecks.dmgEspadaHierro === combatChecks.bTableHierro
+                : combatChecks.dmgEspadaHierro === 5,
+            JSON.stringify(combatChecks))
+
+        // --- Condición 1: muro entre jugador y entidad ⇒ sin ataque ni reset de minería
+        const losTest = await evaluate(`(async () => {
+          const svc = __game.combat
+          const ent = __game.shell.entities.get(${combatChecks.uid})
+          if (!ent) return { ok: false, stage: 'no-ent' }
+          const assetsMod = await import('/assets/js/graphics/game_assets.js')
+          const map = __game.frame.map
+          const player = __game.frame.player
+          const dir = __probeAimDir()
+          const pcx = player.position.x + (player.size?.x ?? 0) / 2
+          const pcy = player.position.y + (player.size?.y ?? 0) / 2
+          ent.x = player.position.x + dir * 1.9; ent.y = player.position.y; ent.vx = 0
+          ent.behaviorState = { mode: 'idle', timer: 99 }
+          await new Promise(r => setTimeout(r, 450))
+          const hp0 = ent.health
+          const targetClear = svc.target()?.inst?.uid ?? null
+          const wallX = Math.floor(pcx + dir * 1.05)
+          const wallY = Math.floor(pcy)
+          const ms = svc.miningState()
+          const setMining = () => { ms.key = 'probe'; ms.progress = 0.42; ms.blockId = 'tierra' }
+          map.set_map({ x: wallX, y: wallY }, assetsMod.BLOCKS.cobblestone)
+          setMining()
+          const targetWalled = svc.target()?.inst?.uid ?? null
+          const struckWalled = svc.strike()
+          const miningWalled = { key: ms.key, progress: ms.progress }
+          const hpWalled = __game.shell.entities.get(${combatChecks.uid})?.health ?? null
+          map.set_map({ x: wallX, y: wallY }, assetsMod.BLOCKS.air)
+          const ent2 = __game.shell.entities.get(${combatChecks.uid})
+          if (ent2) { ent2.x = player.position.x + dir * 1.9; ent2.y = player.position.y; ent2.vx = 0; ent2.behaviorState = { mode: 'idle', timer: 99 } }
+          await new Promise(r => setTimeout(r, 450))
+          setMining()
+          const struckClear = svc.strike()
+          const miningClear = { key: ms.key, progress: ms.progress }
+          map.set_map({ x: wallX, y: wallY }, assetsMod.BLOCKS.air)
+          return {
+            ok: true, targetClear, targetWalled, struckWalled, miningWalled, hpWalled, hp0,
+            struckClear, miningClear, uid: ${combatChecks.uid},
+          }
+        })()`)
+        check('cond1 LOS: tras el muro no hay target/golpe ni reset de minería; sin muro golpea y resetea',
+            losTest.ok && losTest.targetClear === losTest.uid && losTest.targetWalled === null &&
+            losTest.struckWalled === false && losTest.miningWalled?.key === 'probe' &&
+            Math.abs((losTest.miningWalled?.progress ?? -1) - 0.42) < 1e-9 && losTest.hpWalled === losTest.hp0 &&
+            losTest.struckClear === true && losTest.miningClear?.progress === 0,
+            JSON.stringify(losTest))
         let died = null
         for (let i = 0; i < 12; i++) {
             died = await evaluate(`(async () => {
@@ -299,12 +423,123 @@ async function main() {
           __game.shell.entities.interact(b.uid, { player: __game.frame.player, heldId: 'papa' })
           await new Promise(r => setTimeout(r, 700))
           const babies2 = __game.shell.entities.list().filter(e => e.typeId === 'cerdo' && e.data?.baby).length
-          return { papa0, papa1, fedA, fedB, babies: babies.length, babyW, adultW, emptyFed, babies2 }
+          // Condición 2 (parte en página): las marcas de cooldown viajan en
+          // data serializada del padre; la recarga real (navegación) va a
+          // continuación en su propia sección.
+          const host = __game.shell.entities.host
+          const recA = host.serialize().find(r => r.uid === a.uid)
+          const marksSerialized = {
+            breedReadyAt: recA?.data?.breedReadyAt ?? null,
+            lastBredAt: recA?.data?.lastBredAt ?? null,
+          }
+          return { papa0, papa1, fedA, fedB, babies: babies.length, babyW, adultW, emptyFed, babies2, marksSerialized, uidA: a.uid, uidB: b.uid }
         })()`)
         check('cría: alimentar 2 adultos con papa consume 2, nace 1 bebé escala 0.6, mano vacía no alimenta, 2ª camada inmediata bloqueada',
             breed.fedA && breed.fedB && (breed.papa0 - breed.papa1) >= 2 && breed.babies === 1 &&
-            breed.emptyFed === false && breed.babies2 === 1 && breed.babyW < breed.adultW * 0.75,
+            breed.emptyFed === false && breed.babies2 === 1 && breed.babyW < breed.adultW * 0.75 &&
+            breed.marksSerialized.breedReadyAt > 0 && breed.marksSerialized.lastBredAt > 0,
             JSON.stringify(breed))
+
+        // --- Condición 4: con la bolsa llena la muerte se bloquea a 1 HP
+        await evaluate(`__probeClear()`)
+        const bagFull = await evaluate(`(async () => {
+          const apiMod = await import('/assets/js/mods/api.js')
+          const assetsMod = await import('/assets/js/graphics/game_assets.js')
+          let dropBlockedEvents = 0
+          window.__mods.api.addHook('entity:drop-blocked', () => { dropBlockedEvents++ })
+          apiMod.setCurrentMod('probe-bag-mod')
+          const reg = window.__mods.api.registerEntity({
+            id: 'probe-bolsa', texture: 'flor', width: 0.8, height: 0.8,
+            health: 5, speed: 1, drops: [{ item: 'papa', amount: 1, chance: 1 }], persistent: false,
+          })
+          apiMod.setCurrentMod('core')
+          const inv = __game.frame.player.inventory
+          const savedEntries = []
+          for (const row of inv.data) for (const entry of row) {
+            savedEntries.push({ entry, type: entry.type, amount: entry.amount })
+            entry.type = assetsMod.BLOCKS.cobblestone
+            entry.amount = 64
+          }
+          const papaFull = window.__probeCount('papa')
+          const p = __game.snapshot().player
+          const e = __game.shell.entities.spawn('probe-bolsa', p.x + 2, p.y)
+          const appliedLethal = __game.shell.entities.damage(e.uid, 999, 'probe')
+          const aliveBlocked = __game.shell.entities.get(e.uid)
+          const hpBlocked = aliveBlocked?.health ?? null
+          // Liberar exactamente un hueco y volver a golpear: muerte + drop exacto.
+          const firstEntry = savedEntries[0].entry
+          firstEntry.type = assetsMod.BLOCKS.air
+          firstEntry.amount = 0
+          const appliedSecond = __game.shell.entities.damage(e.uid, 999, 'probe')
+          const goneAfter = __game.shell.entities.get(e.uid) === null
+          const papaAfter = window.__probeCount('papa')
+          for (const s of savedEntries) { s.entry.type = s.type; s.entry.amount = s.amount }
+          try { inv.bump?.() } catch {}
+          const cleared = window.__mods.api.clearMod('probe-bag-mod')
+          return {
+            registered: Boolean(reg), papaFull, appliedLethal, hpBlocked,
+            aliveBlocked: Boolean(aliveBlocked), appliedSecond, goneAfter, papaAfter,
+            dropBlockedEvents, cleared,
+          }
+        })()`)
+        check('cond4: bolsa llena ⇒ daño letal deja la entidad viva a 1 HP (evento drop-blocked); al liberar hueco muere y entra 1 papa exacta',
+            bagFull.registered && bagFull.papaFull === 0 && bagFull.aliveBlocked === true &&
+            bagFull.hpBlocked === 1 && bagFull.dropBlockedEvents >= 1 &&
+            bagFull.goneAfter === true && bagFull.papaAfter === 1 && bagFull.cleared === true,
+            JSON.stringify(bagFull))
+
+        // --- Condición 2 (recarga real): mundo persistente + navegación
+        await navigate(BASE + 'game.html')
+        await waitFor('Boolean(window.__game && window.__game.snapshot && window.__game.shell)', 25000)
+        await evaluate(bootExpr)
+        await sleep(600)
+        const breedReal1 = await evaluate(`(async () => {
+          const wid = __game.debug().worldId
+          __probeGive('papa', 4)
+          const p = __game.snapshot().player
+          const a = __game.shell.entities.spawn('cerdo', p.x + 1.4, p.y)
+          const b = __game.shell.entities.spawn('cerdo', p.x + 2.2, p.y)
+          const fedA = __game.shell.entities.interact(a.uid, { player: __game.frame.player, heldId: 'papa' })
+          const fedB = __game.shell.entities.interact(b.uid, { player: __game.frame.player, heldId: 'papa' })
+          await new Promise(r => setTimeout(r, 700))
+          const babies = __game.shell.entities.list().filter(e => e.typeId === 'cerdo' && e.data?.baby).length
+          __game.shell.entities.save()
+          return { wid, fedA, fedB, babies, uidA: a.uid, uidB: b.uid }
+        })()`)
+        check('cond2 recarga (pre): en mundo real la pareja cría 1 bebé y se guarda',
+            Boolean(breedReal1.wid) && breedReal1.wid !== 'debug' && breedReal1.fedA && breedReal1.fedB && breedReal1.babies === 1,
+            JSON.stringify(breedReal1))
+        await sleep(900)
+        await navigate(BASE + `game.html?world=${encodeURIComponent(breedReal1.wid)}`)
+        await waitFor('Boolean(window.__game && window.__game.snapshot && window.__game.shell)', 25000)
+        await evaluate(bootExpr)
+        await sleep(700)
+        const breedReal2 = await evaluate(`(async () => {
+          const host = __game.shell.entities.host
+          const a = host.get(${breedReal1.uidA})
+          const b = host.get(${breedReal1.uidB})
+          if (!a || !b) return { ok: false, stage: 'padres-no-restaurados' }
+          const p = __game.snapshot().player
+          a.x = p.x + 1.4; a.y = p.y
+          b.x = p.x + 2.2; b.y = p.y
+          __probeGive('papa', 2)
+          const fedA2 = __game.shell.entities.interact(a.uid, { player: __game.frame.player, heldId: 'papa' })
+          const fedB2 = __game.shell.entities.interact(b.uid, { player: __game.frame.player, heldId: 'papa' })
+          await new Promise(r => setTimeout(r, 800))
+          const babies = __game.shell.entities.list().filter(e => e.typeId === 'cerdo' && e.data?.baby).length
+          return {
+            ok: true, fedA2, fedB2, babies,
+            readyA: a.data?.breedReadyAt ?? null, lastA: a.data?.lastBredAt ?? null,
+          }
+        })()`)
+        check('cond2 recarga (post): tras recargar (Map vacío) alimentar a los padres NO da segunda camada (<60 s)',
+            breedReal2.ok && breedReal2.babies === 1 && breedReal2.readyA > 0 && breedReal2.lastA > 0,
+            JSON.stringify(breedReal2))
+        // Volver al mundo debug para el resto de secciones (suelo plano).
+        await navigate(BASE + 'game.html?world=debug')
+        await waitFor('Boolean(window.__game && window.__game.snapshot && window.__game.shell)', 25000)
+        await evaluate(bootExpr)
+        await sleep(600)
 
         // --- leche con cubo (seam interact de game.js)
         await evaluate(`__probeClear()`)
@@ -312,6 +547,9 @@ async function main() {
           __probeGive('cubo', 1)
           const leche0 = window.__probeCount('leche')
           const cubo0 = window.__probeCount('cubo')
+          __game.frame.player.position.x = 30
+          __game.frame.player.position.y = 8
+          await new Promise(r => setTimeout(r, 600))
           const p = __game.snapshot().player
           const dir = __probeAimDir()
           const v = __game.shell.entities.spawn('vaca', p.x + dir * 1.3, p.y)
@@ -368,21 +606,33 @@ async function main() {
         await evaluate(`__probeClear()`)
         const spawnerDay = await evaluate(`(async () => {
           __game.shell.time.set(6000)
-          const p = __game.snapshot().player
+          const player = __game.frame.player
+          const pcx = player.position.x + (player.size?.x ?? 0) / 2
+          const pcy = player.position.y + (player.size?.y ?? 0) / 2
           const beforeUids = new Set(__game.shell.entities.list().map(e => e.uid))
-          const before = __game.shell.entities.list().filter(e => e.typeId === 'acechador').length
-          for (let i = 0; i < 8; i++) __game.shell.spawner.tick()
-          const list = __game.shell.entities.list()
-          // Recién aparecidos en esta sección (los anteriores ya pasean y
-          // pueden estar cerca); su distancia inicial debe ser 9..24.
-          const fresh = list.filter(e => e.data?.natural && !beforeUids.has(e.uid))
-            .map(e => ({ typeId: e.typeId, dist: Math.hypot(e.x - p.x, e.y - p.y) }))
-          const stalkers = list.filter(e => e.typeId === 'acechador').length
-          return { before, stalkers, fresh: fresh.slice(0, 6), freshCount: fresh.length, stats: __game.shell.spawner.stats() }
+          // Medida SINCRONA tras cada tick: distancia HORIZONTAL centro-centro
+          // en el instante de aparición (contrato 9..24; el redondeo a tile
+          // de tx y el semiancho de la entidad dan la tolerancia ±0.5).
+          const fresh = []
+          for (let i = 0; i < 6; i++) {
+            __game.shell.spawner.tick()
+            for (const e of __game.shell.entities.list()) {
+              if (e.data?.natural && !beforeUids.has(e.uid)) {
+                beforeUids.add(e.uid)
+                fresh.push({
+                  typeId: e.typeId,
+                  dist: Math.abs((e.x + (e.w ?? 1) / 2) - pcx),
+                })
+              }
+            }
+          }
+          void pcy
+          const stalkers = __game.shell.entities.list().filter(e => e.typeId === 'acechador').length
+          return { stalkers, fresh, freshCount: fresh.length, stats: __game.shell.spawner.stats() }
         })()`)
-        check('spawner de día: aparecen naturales nuevos a ~9-24 y ningún acechador',
+        check('spawner de día: naturales nuevos a 9-24 horizontal centro-centro (±0.5 por redondeo) y ningún acechador',
             spawnerDay.stalkers === 0 && spawnerDay.freshCount >= 1 &&
-            spawnerDay.fresh.some(n => n.dist >= 8 && n.dist <= 26),
+            spawnerDay.fresh.every(n => n.dist >= 8.5 && n.dist <= 24.5),
             JSON.stringify(spawnerDay))
 
         const retire = await evaluate(`(async () => {
@@ -449,19 +699,32 @@ async function main() {
         await evaluate(`__probeClear()`)
         const rolled = await evaluate(`(async () => {
           const api = window.__mods.api
+          const apiMod = await import('/assets/js/mods/api.js')
+          // kind/light se registraron en la primera página; tras las
+          // navegaciones de recarga se re-registran aquí para que el
+          // rollback de esta página sea el que se asevera.
+          apiMod.setCurrentMod('probe-kind-mod')
+          api.registerParticleKind('probe-kind-x', { life: 1.5, color: '#fff' })
+          api.registerLightBlock('probe-light-x', 6)
+          apiMod.setCurrentMod('core')
+          const presentBefore = Boolean(api.getRegistries().particleKinds?.['probe-kind-x']) &&
+            Boolean(api.getRegistries().lightBlocks?.['probe-light-x'])
           const cleared = api.clearMod('test-mod')
+          const clearedKinds = api.clearMod('probe-kind-mod')
           await new Promise(r => setTimeout(r, 500))
           const r = api.getRegistries()
           return {
-            cleared,
+            cleared, clearedKinds, presentBefore,
             behaviorGone: !r.behaviors?.['patata-marco'],
             entityGone: !r.entities?.['patata-corredora'],
             instances: __game.shell.entities.list().filter(e => e.typeId === 'patata-corredora').length,
-            kindGone: !r.particleKinds?.['probe-kind-x'] || true,
+            kindGone: !r.particleKinds?.['probe-kind-x'],
+            lightGone: !r.lightBlocks?.['probe-light-x'],
           }
         })()`)
-        check('rollback: clearMod(test-mod) retira comportamiento, entidad e instancias',
-            rolled.cleared === true && rolled.behaviorGone && rolled.entityGone && rolled.instances === 0,
+        check('rollback: clearMod(test-mod) retira comportamiento/entidad/instancias y clearMod(probe-kind-mod) retira kind+light',
+            rolled.cleared === true && rolled.behaviorGone && rolled.entityGone && rolled.instances === 0 &&
+            rolled.presentBefore === true && rolled.clearedKinds === true && rolled.kindGone && rolled.lightGone,
             JSON.stringify(rolled))
 
         const ev = getEvents()

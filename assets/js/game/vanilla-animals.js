@@ -38,8 +38,11 @@ const BREED_COOLDOWN_SEC = 60
 export const VANILLA_ANIMAL_IDS = ['gallina', 'cerdo', 'vaca', 'oveja', 'papaseta', 'acechador']
 export const VANILLA_BEHAVIOR_IDS = ['wander', 'graze', 'flee', 'follow', 'idle']
 
-// Cooldown global de cría por especie (runtime; los datos por animal también
-// guardan su propio breedReadyAt persistido en data).
+// Cooldown global de cría por especie. La fuente persistida es data de cada
+// instancia (breedReadyAt + lastBredAt, serializados por el host): tras una
+// recarga el Map de memoria está vacío pero los padres conservan su marca, y
+// tryBreedPair exige cooldown cumplido en AMBOS socios. El Map solo añade la
+// marca de especie en la sesión viva (defensa extra, nunca la única).
 const lastBredAt = new Map()
 
 function heldIdOf(ctx) {
@@ -86,12 +89,21 @@ function centerOf(e) {
     return { x: e.x + (e.w ?? 1) / 2, y: e.y + (e.h ?? 1) / 2 }
 }
 
+const breedReady = data => {
+    const now = nowSec()
+    if (data?.breedReadyAt > now)
+        return false
+    if (data?.lastBredAt > 0 && data.lastBredAt + BREED_COOLDOWN_SEC > now)
+        return false
+    return true
+}
+
 function tryBreedPair(ctx) {
     const e = ctx.entity
     const data = e.data
     if (data.baby || !(data.loveUntil > nowSec()))
         return false
-    if (data.breedReadyAt > nowSec())
+    if (!breedReady(data))
         return false
     const host = ctx.host
     if (!host || typeof host.list !== 'function' || typeof host.spawn !== 'function')
@@ -105,7 +117,7 @@ function tryBreedPair(ctx) {
     const me = centerOf(e)
     const partner = host.list().find(other =>
         other !== e && other.typeId === e.typeId && !other.data?.baby &&
-        other.data?.loveUntil > nowSec() &&
+        other.data?.loveUntil > nowSec() && breedReady(other.data) &&
         Math.hypot(centerOf(other).x - me.x, centerOf(other).y - me.y) < 6)
     if (!partner)
         return false
@@ -113,15 +125,18 @@ function tryBreedPair(ctx) {
         w: Math.max(0.1, def.width * 0.6),
         h: Math.max(0.1, def.height * 0.6),
         health: def.health,
-        data: { baby: true, bornAt: nowSec(), loveUntil: 0 },
+        data: { baby: true, bornAt: nowSec(), loveUntil: 0, breedReadyAt: 0, lastBredAt: 0 },
     })
     if (!baby)
         return false
-    const readyAt = nowSec() + BREED_COOLDOWN_SEC
+    const now = nowSec()
+    const readyAt = now + BREED_COOLDOWN_SEC
     data.loveUntil = 0
     partner.data.loveUntil = 0
     data.breedReadyAt = readyAt
     partner.data.breedReadyAt = readyAt
+    data.lastBredAt = now
+    partner.data.lastBredAt = now
     lastBredAt.set(e.typeId, readyAt)
     return true
 }
@@ -149,9 +164,8 @@ function makeInteract({ feeds = [], milkCow = false, onFed = null } = {}) {
             return false
         const now = nowSec()
         data.loveUntil = now + LOVE_SECONDS
-        // Alimentar baja cooldowns (sin saltarse el global de especie vivo).
-        if (data.breedReadyAt > now + 5)
-            data.breedReadyAt = now + 5
+        // Alimentar NO baja el cooldown de cría (condición 2 del crítico):
+        // breedReadyAt/lastBredAt persistidos mandan también tras recargar.
         if (typeof onFed === 'function')
             onFed(ctx)
         tryBreedPair(ctx)
@@ -165,6 +179,9 @@ function ensureSpeciesData(ctx) {
         data.dir = ctx.ia.random() < 0.5 ? -1 : 1
     data.loveUntil ??= 0
     data.breedReadyAt ??= 0
+    // Saves previos sin lastBredAt: se deriva del breedReadyAt persistido.
+    data.lastBredAt ??= data.breedReadyAt > 0
+        ? Math.max(0, data.breedReadyAt - BREED_COOLDOWN_SEC) : 0
 }
 
 // Paso compartido de locomoción. opts se fusiona sobre behaviorParams de la
