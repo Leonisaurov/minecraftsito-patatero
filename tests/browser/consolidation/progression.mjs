@@ -69,9 +69,14 @@ const snap = async f => {
 async function mouseTile(tile) {
   await waitUntil(() => page(`(() => { const c = window.__P.camera, p = window.__P.player.position
     return Math.abs(c.position.x - p.x) < 0.08 && Math.abs(c.position.y - p.y) < 0.08 })()`),
-    4000, 'cámara asentada').catch(() => {})
+    15000, 'cámara asentada').catch(() => {})
   let lastPos = null
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    // La cámara puede ir rezagada tras caminar (dt clamp en CI lento):
+    // reesperar asentamiento antes de recalcular la posición en pantalla.
+    await waitUntil(() => page(`(() => { const c = window.__P.camera, p = window.__P.player.position
+      return Math.abs(c.position.x - p.x) < 0.08 && Math.abs(c.position.y - p.y) < 0.08 })()`),
+      6000, 'cámara asentada (reintento)').catch(() => {})
     const pos = await page(`(() => {
       const cam = window.__P.camera
       const sx = Math.floor(${tile.x}) + 0.5, sy = Math.floor(${tile.y}) + 0.5

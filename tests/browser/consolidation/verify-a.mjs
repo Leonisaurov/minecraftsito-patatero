@@ -43,7 +43,9 @@ async function main() {
       survival: typeof __game.shell.survival,
       listRules: typeof __game.shell.survival?.listRules,
     })`)
-    check('boot: shell.commandBlock + shell.time', boot.hasCmdBlock && boot.hasTime && boot.timeVal === 0, JSON.stringify(boot))
+    // Con el ciclo día/noche activo (etapa III) la hora ya no arranca siempre
+    // a 0: se asevera que es un entero en rango, no un valor exacto.
+    check('boot: shell.commandBlock + shell.time', boot.hasCmdBlock && boot.hasTime && Number.isInteger(boot.timeVal) && boot.timeVal >= 0 && boot.timeVal < 24000, JSON.stringify(boot))
 
     // --- Consola + /help ---------------------------------------------------
     await exec(`(window.__commands.open(), true)`)
