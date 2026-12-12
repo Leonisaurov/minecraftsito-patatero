@@ -195,15 +195,33 @@ export function installParticles(options = {}) {
     // Aterrizaje: seguir la Y del jugador mientras cae (vy<0 en este mundo
     // es caída; el salto es vy>0). Al pasar a vy≈0 tras caer >1.5 teselas:
     // dust en los pies.
+    //
+    // Teleporte/respawn (CONFIRMADO por crítico, etapa III): un salto de
+    // posición entre frames mayor que lo físicamente plausible para la
+    // velocidad registrada (|Δy| > max(|vy|,|vyPrev|)·dt + 1 tesela de
+    // margen, o |Δx| > 12·dt + 1) NO es un aterrizaje: se resetea la
+    // detección y se reinicia desde la nueva posición, sin dust. Un
+    // aterrizaje real es continuo (Δy ≈ vy·dt en el frame del contacto).
     let fallPeakY = null
     let wasFalling = false
+    let prevPos = null
+    let prevVy = 0
     const onFrame = frameCtx => {
         const dt = frameCtx?.dt ?? 0
         host.update(dt)
         const player = playerOf(frameCtx)
-        if (!player?.position) return
+        if (!player?.position) { prevPos = null; return }
         const vy = player.velocity?.y ?? 0
+        const x = player.position.x
         const y = player.position.y
+        if (prevPos) {
+            const maxDy = Math.max(Math.abs(prevVy), Math.abs(vy)) * dt + 1
+            const maxDx = 12 * dt + 1
+            if (Math.abs(y - prevPos.y) > maxDy || Math.abs(x - prevPos.x) > maxDx) {
+                wasFalling = false
+                fallPeakY = null
+            }
+        }
         if (vy < -0.5) {
             wasFalling = true
             if (fallPeakY == null || y > fallPeakY) fallPeakY = y
@@ -216,6 +234,8 @@ export function installParticles(options = {}) {
             fallPeakY = null
         }
         if (Math.abs(vy) < 0.5 && !wasFalling) fallPeakY = null
+        prevPos = { x, y }
+        prevVy = vy
     }
 
     const onBreak = ctxObj => {

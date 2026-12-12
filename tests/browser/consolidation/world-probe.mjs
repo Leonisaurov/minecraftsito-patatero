@@ -154,6 +154,25 @@ const core = await evaluate(`(async () => {
   out.burstHearts = particles.burst(px, surfY + 2, 'heart', 5)
   out.kinds = particles.kinds()
 
+  // ---- 4b) Aterrizaje vs teleporte (hallazgo del crítico, etapa III) ----
+  // Caída simulada (vy=-6) + teleporte de -11 en Y con vy=0 vía hook frame
+  // NO debe emitir dust; un aterrizaje real continuo tras caer >1.5 sí.
+  const notifyFrame = fake => globalThis.__mods?.api?.notify?.('frame', { dt: 0.016, player: fake })
+  const dustCount = () => particles.list().filter(p => p.kind === 'dust').length
+  const fake = { position: { x: 50, y: 30 }, velocity: { y: -6 }, size: { x: 1, y: 2 } }
+  particles.clear()
+  for (let i = 0; i < 5; i++) { fake.position.y -= 6 * 0.016; notifyFrame(fake) }
+  fake.position.y -= 11; fake.velocity.y = 0
+  notifyFrame(fake)
+  out.teleportDust = dustCount()
+  fake.position.y = 30; fake.velocity.y = -6; particles.clear()
+  notifyFrame(fake)
+  for (let i = 0; i < 24; i++) { fake.position.y -= 6 * 0.016; notifyFrame(fake) }
+  fake.position.y -= 0.05; fake.velocity.y = 0
+  notifyFrame(fake)
+  out.realLandingDust = dustCount()
+  particles.clear()
+
   // ---- 5) Táctil: UN dedo en MINAR (sin apuntar) fija el ataque ----
   const atkBtn = document.querySelector('button[data-action="attack"]')
   out.touchButtonFound = Boolean(atkBtn)
@@ -190,6 +209,7 @@ const lightOk = core.levelSurface >= 0.99 && core.levelUnder < core.levelSurface
   core.lightMsNoTorch < 4 && core.lightMsTorch < 4
 const particlesOk = core.brokeBlock === true && core.particlesAfterBreak > 0 &&
   core.particlesAfterDrain === 0 && core.burstHearts === 5 &&
+  core.teleportDust === 0 && core.realLandingDust > 0 &&
   ['chip', 'sparkle', 'dust', 'heart', 'hit', 'puff'].every(k => core.kinds?.includes(k))
 const touchOk = core.touchButtonFound && core.touchAttackHeldKeys?.length > 0 &&
   !(core.touchAttackReleasedKeys?.length > 0)
