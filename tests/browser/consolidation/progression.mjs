@@ -766,6 +766,13 @@ const stashSetup = await page(`(() => {
 check('stash: 1 cobble queda en la rejilla antes de recargar',
   (stashSetup.cells[0] ?? '').includes('cobblestonex1'), JSON.stringify(stashSetup))
 await sleep(1200) // > debounce 700ms del stash
+const bagBeforeReload = await page(`(() => {
+  let total = 0
+  for (const r of window.__P.inv.data) for (const e of r) total += e.amount || 0
+  return { counts: window.__P.counts(), total, slot: window.__P.player.selected_slot,
+    hand: window.__P.handId() }
+})()`)
+console.log(`DIAG bolsa antes de recargar: ${JSON.stringify(bagBeforeReload)}`)
 await snap(`${OUT}/08-antes-de-recargar.png`)
 
 // ---------- recarga: persistencia de mundo + cofre + stash ----------
@@ -778,9 +785,18 @@ const afterReload = await page(`(() => {
   const chestRaw = JSON.parse(localStorage.getItem('mcp.world.chests.${''}' + shell.worldId) ?? 'null')
   const wbRaw = JSON.parse(localStorage.getItem('mcp.world.workbench.${''}' + shell.worldId) ?? 'null')
   const chest = shell.chest.chests.get(${cofreTile.x}, ${cofreTile.y})
+  const inv = shell.player.inventory
+  const idOf = t => (t?.name ?? t?.id ?? null)
+  const count = id => { let n = 0; for (const r of inv.data) for (const e of r) if (idOf(e.type)?.toLowerCase() === id) n += e.amount || 0; return n }
   let invTotal = 0
-  for (const r of shell.player.inventory.data) for (const e of r) invTotal += e.amount || 0
+  for (const r of inv.data) for (const e of r) invTotal += e.amount || 0
   return {
+    bagCounts: Object.fromEntries(['tronco','wood','stick','pico','cobblestone','carbon'].map(id => [id, count(id)])),
+    bagTotal: invTotal,
+    slot: shell.player.selected_slot,
+    hand: idOf(shell.player.hand?.type),
+    craftingTotal: (inv.crafting ?? []).reduce((n, e) => n + (e.amount || 0), 0),
+    invKey: localStorage.getItem('mcp.world.inventory.${''}' + shell.worldId) != null,
     worldId: shell.worldId,
     tiles: { mesa: idAt(${mesaTile.x}, ${mesaTile.y}), horno: idAt(${hornoTile.x}, ${hornoTile.y}),
       cofre: idAt(${cofreTile.x}, ${cofreTile.y}) },
@@ -803,7 +819,13 @@ check('recarga: stash de mesa persistido por mundo (sin mezclar mundos)',
   afterReload.wbRaw && (afterReload.wbRaw.cells ?? []).some(c => c && c.id === 'cobblestone' && c.amount === 1) &&
   afterReload.wbKeys.every(k => k === `mcp.world.workbench.${WORLD_ID}`),
   `wbKeys=${JSON.stringify(afterReload.wbKeys)}`)
-console.log(`DIAG bolsa tras recarga: total=${afterReload.invTotal} (la bolsa no persiste: limitación conocida, fuera de alcance)`)
+check('recarga: bolsa persistida por mundo (cantidades exactas, slot y crafting volátil limpio)',
+  afterReload.invKey && afterReload.bagTotal === bagBeforeReload.total &&
+  afterReload.bagTotal > 0 &&
+  ['tronco', 'wood', 'stick', 'pico', 'cobblestone', 'carbon'].every(id =>
+    afterReload.bagCounts[id] === bagBeforeReload.counts[id]) &&
+  afterReload.slot === bagBeforeReload.slot && afterReload.craftingTotal === 0,
+  `antes=${JSON.stringify(bagBeforeReload)} despuesTotal=${afterReload.bagTotal} slot=${afterReload.slot} hand=${afterReload.hand}`)
 // restaurar el stash abriendo la mesa en su coordenada
 await page(`window.__game.shell.workbench.open(${mesaTile.x}, ${mesaTile.y})`)
 await sleep(600)
@@ -1006,6 +1028,112 @@ const purgeSrc = await page(`(async () => {
   return text.slice(start, end) })()`)
 check('L6 purgeBroken (horno) sin new Cord y con getXY',
   purgeSrc.includes('getXY') && !purgeSrc.includes('new Cord('), purgeSrc.slice(0, 120).replace(/\s+/g, ' '))
+
+// ---------- L7: mod real desactivado — rotura de cofre/horno por id ----------
+// Camino real completo: test-mod activado aporta bloque-patata; se mete en
+// un cofre y como salida de un horno; se desactiva el mod (clearMod real del
+// loader) y se rompen los bloques con el camino de player.do/purgeBroken.
+const modReal = await page(`(async () => {
+  const L = window.__L
+  const idOf = t => t?.id ?? t?.name ?? null
+  L.countId = id => { let n = 0; for (const r of L.inv.data) for (const e of r) if (idOf(e.type) === id) n += e.amount || 0; return n }
+  const reg = () => { try { return globalThis.__mods?.api?.getRegistries?.() ?? null } catch { return null } }
+  let wasEnabled = Boolean(reg()?.blocks?.['bloque-patata'])
+  if (!wasEnabled && globalThis.__mods?.loader?.enable)
+    await globalThis.__mods.loader.enable('test-mod')
+  const type = L.G.BLOCKS['bloque-patata'] ?? reg()?.blocks?.['bloque-patata'] ?? null
+  L._patataType = type
+  return { wasEnabled, hasType: Boolean(type), id: type ? idOf(type) : null }
+})()`)
+check('L7 mod real: test-mod aporta bloque-patata (id propio)', modReal.hasType && modReal.id === 'bloque-patata',
+  JSON.stringify(modReal))
+
+await page(`(async () => {
+  const L = window.__L
+  const { Player } = await import('/assets/js/game/player.js')
+  L._Player = Player
+  L.shell.survival.setMode('survival')
+  L.inv.clearAll()
+  const type = L._patataType
+  L.map.set_map({ x: 95, y: 40 }, L.G.BLOCKS.cofre)
+  const chest = L.shell.chest.at(95, 40)
+  chest.add(type, 3)
+  return { inChest: chest.contents().map(s => (s.type?.id ?? s.type?.name) + 'x' + s.amount) }
+})()`)
+const modDisabled = await page(`(() => {
+  globalThis.__mods.loader.disable('test-mod')
+  let registered = null
+  try { registered = Boolean(globalThis.__mods.api.getRegistries()?.blocks?.['bloque-patata']) } catch {}
+  return { registered }
+})()`)
+console.log(`DIAG L7 tras disable: bloque-patata en registro=${modDisabled.registered}`)
+const chestFull = await page(`(() => {
+  const L = window.__L
+  L.fillAll(L.G.BLOCKS.cobblestone)
+  const canBreak = L.shell.chest.canBreak(95, 40, L.inv)
+  const doRes = L.player.do(L._Player.Action.ATTACK, { x: 95, y: 40 }, { mined: true })
+  const chest = L.shell.chest.chests.get(95, 40)
+  return { canBreak, doRes, tile: L.map.getXY(95, 40)?.name ?? L.map.getXY(95, 40)?.id,
+    contents: chest ? chest.contents().map(s => (s.type?.id ?? s.type?.name) + 'x' + s.amount) : null,
+    patataBag: L.countId('bloque-patata') }
+})()`)
+check('L7 cofre mod-off con bolsa llena: no rompe y el contenido queda intacto',
+  chestFull.canBreak === false && chestFull.doRes === false && chestFull.tile === 'cofre' &&
+  chestFull.contents?.join(',') === 'bloque-patatax3' && chestFull.patataBag === 0,
+  JSON.stringify(chestFull))
+const chestFree = await page(`(() => {
+  const L = window.__L
+  L.freeSlots(2)
+  const doRes = L.player.do(L._Player.Action.ATTACK, { x: 95, y: 40 }, { mined: true })
+  return { doRes, tile: L.map.getXY(95, 40)?.name ?? L.map.getXY(95, 40)?.id,
+    patataBag: L.countId('bloque-patata'), cofreBag: L.count('cofre') }
+})()`)
+check('L7 cofre mod-off con sitio: rompe y entrega por id (sin transmutar)',
+  chestFree.doRes === true && chestFree.tile === 'air' &&
+  chestFree.patataBag === 3 && chestFree.cofreBag === 1, JSON.stringify(chestFree))
+
+// Horno con salida de mod (mod ya desactivado): rotura con la bolsa recién
+// llenada por el drop conserva la salida huérfana; con sitio se entrega.
+await page(`(() => {
+  const L = window.__L
+  L.map.set_map({ x: 96, y: 40 }, L.G.BLOCKS.horno)
+  const f = L.shell.furnace.at(96, 40)
+  f.outputType = L._patataType
+  f.outputAmount = 2
+  f.bump()
+  // Sin pila de patatas en la bolsa (se fusionaría sin necesitar hueco):
+  // sus huecos se rellenan de cobblestone y solo queda libre el del drop.
+  for (const e of L.inv.data.flat())
+    if (e.type?.id === 'bloque-patata') { e.type = L.G.BLOCKS.cobblestone; e.amount = 64 }
+  const cobbleEntry = L.inv.data.flat().find(e => (e.type?.name ?? e.type?.id) === 'cobblestone')
+  if (cobbleEntry) { cobbleEntry.type = L.G.BLOCKS.air; cobbleEntry.amount = 0; L.inv.bump() }
+  const doRes = L.player.do(L._Player.Action.ATTACK, { x: 96, y: 40 }, { mined: true })
+  return { doRes, tile: L.map.getXY(96, 40)?.name ?? L.map.getXY(96, 40)?.id }
+})()`)
+await sleep(1200)
+const furnOrphan = await page(`(() => {
+  const f = window.__L.shell.furnace.furnaces.get(96, 40)
+  return { alive: Boolean(f), output: f?.outputAmount ?? null,
+    outputId: f?.outputType?.id ?? f?.outputType?.name ?? null,
+    patataBag: window.__L.countId('bloque-patata') }
+})()`)
+check('L7 horno mod-off: sin sitio la salida se conserva huérfana (no se purga)',
+  furnOrphan.alive && furnOrphan.output === 2 && furnOrphan.outputId === 'bloque-patata' &&
+  furnOrphan.patataBag === 0, JSON.stringify(furnOrphan))
+await page(`(() => {
+  const L = window.__L
+  let n = 0
+  for (const e of L.inv.data.flat()) {
+    if (n >= 2) break
+    if ((e.type?.name ?? e.type?.id) === 'cobblestone') { e.type = L.G.BLOCKS.air; e.amount = 0; n++ }
+  }
+  L.inv.bump()
+  return n })()`)
+await waitUntil(() => page(`!window.__L.shell.furnace.furnaces.get(96, 40)`), 8000, 'purge horno mod-off')
+const furnDelivered = await page(`window.__L.countId('bloque-patata')`)
+check('L7 horno mod-off: con sitio purgeBroken entrega la salida por id',
+  furnDelivered === 2, `patataBag=${furnDelivered} (2 del horno, sin pila previa en bolsa)`)
+await page(`(async () => { await globalThis.__mods.loader.enable('test-mod'); return true })()`).catch(() => {})
 
 // ---------- resumen ----------
 console.log('\nTABLA DE TIEMPOS (ms de reloj; headless puede estirarlos, las ratios mandan):')

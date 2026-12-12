@@ -6,7 +6,10 @@
  * con shell/storage.js. En creativo todo el daño y el drenaje quedan inertes.
  */
 import { canvas } from '../canvas.js'
+import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
 import { idOf } from './blocks.js'
+import { attachInventoryPersistence } from './inventory.js'
+import { blockForId } from '../shell/edits.js'
 import { readVersioned, writeVersioned, registerSchema } from '../shell/storage.js'
 import { getRegistries } from '../mods/api.js'
 
@@ -94,7 +97,9 @@ export class Survival {
         })
 
         const loaded = readVersioned(this.key)
-        const data = loaded.value && typeof loaded.value === 'object' ? loaded.value : {}
+        // Versión futura: tratar como vacío (writeVersioned protege al escribir).
+        const data = loaded.status !== 'future' && loaded.value && typeof loaded.value === 'object'
+            ? loaded.value : {}
         this.mode = typeof data.mode === 'string' && data.mode &&
             (data.mode === 'creative' || data.mode === 'survival' || registeredGamemode(data.mode))
             ? data.mode : 'survival'
@@ -120,6 +125,16 @@ export class Survival {
             document.addEventListener('visibilitychange', this.onHide)
             globalThis.addEventListener('pagehide', this.onPageHide)
         } catch {}
+        // Bolsa persistente por mundo (clave propia mcp.world.inventory.<id>,
+        // ver game/inventory.js): se hidrata ahora, antes de installShell y
+        // de que el jugador note nada; debug queda efímero sin tocar grants.
+        this.inventoryHandle = attachInventoryPersistence({
+            inventory: this.player?.inventory ?? null,
+            player: this.player,
+            worldId: this.worldId,
+            resolveType: id => BLOCKS[id] ?? ITEMS[id] ?? blockForId(id),
+            warn: message => console.warn(`[inventory] ${message}`),
+        })
     }
 
     get isCreative() { return this.mode === 'creative' }
@@ -328,6 +343,8 @@ export class Survival {
     }
 
     update(dt) {
+        // Cambio de slot de hotbar sin bump(): la persistencia lo detecta aquí.
+        try { this.inventoryHandle?.track?.() } catch {}
         const def = this.modeDef()
         if (this.disposed || !this.player || (!def.damage && !def.hunger))
             return
@@ -444,6 +461,7 @@ export class Survival {
         // Guardar ANTES de marcar disposed: save() hace early-return cuando
         // disposed=true y perdería el drenaje de los últimos <1 s.
         this.save()
+        try { this.inventoryHandle?.dispose?.() } catch {}
         this.disposed = true
         try {
             document.removeEventListener('visibilitychange', this.onHide)

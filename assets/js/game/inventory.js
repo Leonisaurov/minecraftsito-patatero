@@ -7,7 +7,8 @@
  * @property {RelativeLayout} selected
  */
 
-import { BLOCKS } from "../graphics/game_assets.js"
+import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
+import { readVersioned, writeVersioned, registerSchema } from "../shell/storage.js"
 import ImageView from "../ui/ImageView.js"
 import LinearLayout from "../ui/LinearLayout.js"
 import { C_PERCENTAGE, C_pXRATIO, C_SUB, C_SUM, CONTAINER_REFERENCE } from "../ui/measures/AspectRation.js"
@@ -129,6 +130,7 @@ export class InventoryEntry {
 export class Inventory {
     constructor() {
         this.revision = 0
+        this._changeListeners = new Set()
         /** @type {Array<Array<InventoryEntry>>} */
         this.data = []
         for (let y = 0; y < INVENTORY_SIZE.y; y++) {
@@ -171,7 +173,22 @@ export class Inventory {
         this.main = new InventoryView({ inventory: this })
     }
 
-    bump() { this.revision++ }
+    bump() {
+        this.revision++
+        // Observadores de cambio (persistencia de la bolsa): solo existen
+        // con la persistencia cableada; sin listeners es una comprobación.
+        if (this._changeListeners?.size)
+            for (const cb of [...this._changeListeners]) {
+                try { cb() } catch {}
+            }
+    }
+
+    /** Suscribe a cambios de contenido; devuelve la baja. */
+    onChange(cb) {
+        this._changeListeners ??= new Set()
+        this._changeListeners.add(cb)
+        return () => this._changeListeners?.delete(cb)
+    }
 
     /** Consume unidades de una entrada (comer, combustible). Devuelve éxito. */
     consume(entry, n = 1) {
@@ -447,5 +464,163 @@ export class Inventory {
         second.amount = a
 
         this.afterCraftSwap(slot1, slot2)
+    }
+}
+
+/**
+ * Persistencia de la bolsa POR MUNDO (cons2-B, cierre §21): clave propia
+ * `mcp.world.inventory.<worldId>` (schema v1 vía shell/storage.js), separada
+ * del blob de supervivencia porque bolsa y salud/hambre tienen dueños y
+ * ciclos distintos. Se guarda `data` por id + selección de hotbar del
+ * jugador; la rejilla de crafteo 2×2 es volátil por diseño y NUNCA se
+ * serializa (al cargar se limpia). Mundo `debug` o sin worldId: efímero,
+ * ni carga ni guarda (los grants de debug-world quedan intactos).
+ * Entradas cuyo tipo ya no existe (mod off) se conservan como fantasma
+ * por id vía el resolveType del llamador (mismo patrón que cofre/horno);
+ * si ni así resuelven, se saltan contadas — nunca crash ni transmutación.
+ */
+export function serializeInventory(inv) {
+    const data = (inv?.data ?? []).map(row => (row ?? []).map(entry => {
+        const amount = Math.floor(Number(entry?.amount) || 0)
+        const id = entry ? idOf(entry.type) : null
+        return amount > 0 && id && id !== 'air' ? { id, amount } : null
+    }))
+    const sel = inv?.selected
+    const selected = sel && Number.isInteger(sel.x) && Number.isInteger(sel.y)
+        ? { x: sel.x, y: sel.y } : { x: null, y: null }
+    return { data, selected }
+}
+
+export function deserializeInventory(inv, raw, resolveType) {
+    let restored = 0
+    let skipped = 0
+    if (!inv)
+        return { restored, skipped }
+    const resolve = typeof resolveType === 'function' ? resolveType
+        : id => BLOCKS[id] ?? ITEMS[id] ?? null
+    const rows = Array.isArray(raw?.data) ? raw.data : []
+    for (let y = 0; y < inv.data.length; y++) {
+        for (let x = 0; x < inv.data[y].length; x++) {
+            const entry = inv.data[y][x]
+            const cell = rows[y]?.[x]
+            const amount = cell ? Math.floor(Number(cell.amount) || 0) : 0
+            let type = null
+            if (cell && amount > 0) {
+                try { type = resolve(cell.id ?? cell.type) } catch {}
+            }
+            if (type && idOf(type) !== 'air' && amount > 0) {
+                entry.type = type
+                entry.amount = amount
+                restored++
+            } else {
+                if (cell && amount > 0)
+                    skipped++
+                entry.type = BLOCKS.air
+                entry.amount = 0
+            }
+        }
+    }
+    // Rejilla de crafteo volátil por diseño: se limpia siempre al cargar.
+    for (const entry of inv.crafting ?? []) {
+        entry.type = BLOCKS.air
+        entry.amount = 0
+    }
+    const sel = raw?.selected
+    inv.selected = sel && Number.isInteger(sel.x) && Number.isInteger(sel.y) &&
+        sel.x >= 0 && sel.x <= 8 && sel.y >= 0 && sel.y <= 4
+        ? { x: sel.x, y: sel.y } : { x: null, y: null }
+    inv.bump()
+    return { restored, skipped }
+}
+
+/**
+ * Cablea carga/guardado de la bolsa de un mundo. La llama Survival (dueño
+ * del ciclo por mundo) nada más construirse: la hidrata antes de que el
+ * jugador note nada y guarda con debounce de 700 ms + flush en
+ * pagehide/visibilitychange. Devuelve {save, track, dispose}; sin mundo
+ * o en debug es un no-op sin listeners.
+ */
+export function attachInventoryPersistence({ inventory, player = null, worldId = null, resolveType = null, warn = null } = {}) {
+    const noop = { save: () => false, track: () => {}, dispose: () => {} }
+    if (!inventory || typeof worldId !== 'string' || !worldId || worldId === 'debug')
+        return noop
+    const key = `mcp.world.inventory.${worldId}`
+    registerSchema(key, {
+        version: 1,
+        migrations: {
+            0: data => data && typeof data === 'object' && !Array.isArray(data)
+                ? data : { data: [] },
+        },
+        validate: value => value && typeof value === 'object' && !Array.isArray(value)
+            ? null : new Error('bolsa inválida'),
+        warn,
+    })
+    const loaded = readVersioned(key)
+    // Versión futura: tratar como vacía (writeVersioned protege la escritura).
+    if (loaded.status === 'future')
+        warn?.(`${key}: versión futura (soporta 1); bolsa no cargada`)
+    let savedSlot = null
+    if (loaded.status !== 'future' && loaded.value && typeof loaded.value === 'object') {
+        const stats = deserializeInventory(inventory, loaded.value, resolveType)
+        if (stats.skipped)
+            warn?.(`${key}: ${stats.skipped} entrada(s) sin tipo conocido omitidas`)
+        if (Number.isInteger(loaded.value.slot))
+            savedSlot = loaded.value.slot
+    }
+    if (player && savedSlot != null && savedSlot >= 0 && savedSlot < 4 * 9) {
+        try { player.selected_slot = savedSlot } catch {}
+    }
+    let timer = null
+    let disposed = false
+    let lastRevision = inventory.revision
+    let lastSlot = player?.selected_slot ?? null
+    const save = () => {
+        if (disposed)
+            return false
+        timer = null
+        lastRevision = inventory.revision
+        lastSlot = player?.selected_slot ?? null
+        return writeVersioned(key, 1, {
+            ...serializeInventory(inventory),
+            slot: player?.selected_slot ?? null,
+            savedAt: Date.now(),
+        })
+    }
+    const schedule = () => {
+        if (disposed || timer != null)
+            return
+        timer = setTimeout(save, 700)
+    }
+    const unsub = typeof inventory.onChange === 'function'
+        ? inventory.onChange(schedule) : null
+    const onVisibility = () => { if (document.hidden) save() }
+    const onPageHide = () => save()
+    try {
+        document.addEventListener('visibilitychange', onVisibility)
+        globalThis.addEventListener?.('pagehide', onPageHide)
+    } catch {}
+    return {
+        save,
+        /** El cambio de slot de hotbar no siempre bump()ea: comparar aquí. */
+        track() {
+            if (disposed)
+                return
+            const slot = player?.selected_slot ?? null
+            if (slot !== lastSlot || inventory.revision !== lastRevision)
+                schedule()
+        },
+        dispose() {
+            if (disposed)
+                return
+            if (timer != null)
+                clearTimeout(timer)
+            try { unsub?.() } catch {}
+            save()
+            disposed = true
+            try {
+                document.removeEventListener('visibilitychange', onVisibility)
+                globalThis.removeEventListener?.('pagehide', onPageHide)
+            } catch {}
+        },
     }
 }

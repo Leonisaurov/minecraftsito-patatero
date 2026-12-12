@@ -50,7 +50,9 @@ export function installFurnace(world, {
             validate: value => value && typeof value === "object" ? null
                 : new Error("estado del horno inválido"),
         })
-        const saved = readVersioned(key).value
+        // Versión futura: tratar como vacío (writeVersioned protege al escribir).
+        const loaded = readVersioned(key)
+        const saved = loaded.status !== 'future' ? loaded.value : null
         const entries = saved?.furnaces
         if (entries && typeof entries === "object") {
             for (const [coord, record] of Object.entries(entries)) {

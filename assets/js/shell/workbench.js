@@ -106,7 +106,9 @@ export function installWorkbench(world, {
             validate: value => value && typeof value === "object" && !Array.isArray(value)
                 ? null : new Error("stash de mesa inválido"),
         })
-        const saved = readVersioned(key).value
+        // Versión futura: tratar como vacío (writeVersioned protege al escribir).
+        const loaded = readVersioned(key)
+        const saved = loaded.status !== 'future' ? loaded.value : null
         const rawStashes = saved?.stashes
         const records = Array.isArray(rawStashes)
             ? rawStashes.map(rec => [null, rec])
