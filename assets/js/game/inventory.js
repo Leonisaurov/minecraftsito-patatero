@@ -479,9 +479,15 @@ export class Inventory {
  * por id vía el resolveType del llamador (mismo patrón que cofre/horno);
  * si ni así resuelven, se saltan contadas — nunca crash ni transmutación.
  */
+/** Espejo del clampAmount del horno: entero en [0,64]; <=0 descarta, >64 capa. */
+const clampAmount = value => {
+    const n = Math.floor(Number(value) || 0)
+    return n <= 0 ? 0 : n >= 64 ? 64 : n
+}
+
 export function serializeInventory(inv) {
     const data = (inv?.data ?? []).map(row => (row ?? []).map(entry => {
-        const amount = Math.floor(Number(entry?.amount) || 0)
+        const amount = clampAmount(entry?.amount)
         const id = entry ? idOf(entry.type) : null
         return amount > 0 && id && id !== 'air' ? { id, amount } : null
     }))
@@ -503,7 +509,8 @@ export function deserializeInventory(inv, raw, resolveType) {
         for (let x = 0; x < inv.data[y].length; x++) {
             const entry = inv.data[y][x]
             const cell = rows[y]?.[x]
-            const amount = cell ? Math.floor(Number(cell.amount) || 0) : 0
+            // Hostil (amount 9999) capa a 64; <=0/no finito descarta la celda.
+            const amount = cell ? clampAmount(cell.amount) : 0
             let type = null
             if (cell && amount > 0) {
                 try { type = resolve(cell.id ?? cell.type) } catch {}

@@ -564,12 +564,33 @@ for (let step = 0; step < 40; step++) {
       console.log(`DIAG paso escalera ${st.id}@${st.tx},${st.ty}: ${JSON.stringify(r)}`)
     }
   }
-  const beforeX = (await page(`window.__P.pos()`)).x
-  const w = await walkToX(beforeX - 1, 12000)
+  // El tile a la altura del cuerpo en la columna vecina puede tapar el
+  // paso aunque el de abajo esté minado (depende del terreno): abrirlo.
+  const bodyTile = await page(`(() => {
+    const p = window.__P.player.position
+    const tx = Math.floor(p.x) - 1, ty = Math.floor(p.y)
+    const b = window.__P.map.getXY(tx, ty)
+    return { tx, ty, id: b?.name ?? b?.id } })()`)
+  if (bodyTile.id && bodyTile.id !== 'air' && bodyTile.id !== 'agua' && bodyTile.ty !== st.ty) {
+    if (cobbleHandMs != null) await page(`window.__P.selectId('pico')`)
+    const rb = await mineTile(bodyTile, 20000).catch(() => ({ ok: false }))
+    console.log(`DIAG escalera tile-cuerpo ${bodyTile.id}@${bodyTile.tx},${bodyTile.ty}: ${JSON.stringify(rb)}`)
+    if (bodyTile.id === 'cobblestone' && cobbleHandMs == null) cobbleHandMs = rb.ok ? rb.ms : cobbleHandMs
+  }
+  let beforeX = (await page(`window.__P.pos()`)).x
+  let w = await walkToX(beforeX - 1, 12000)
   // Vale cualquier avance neto a la izquierda: en la escalera el jugador
   // puede quedar cayendo en el siguiente hueco sin centrarse en el tile.
-  const nowX = (await page(`window.__P.pos()`)).x
-  if (nowX > beforeX - 0.15) { console.log(`DIAG escalera: sin avance a la izquierda ${JSON.stringify(w)} nowX=${nowX}`); break }
+  let nowX = (await page(`window.__P.pos()`)).x
+  if (nowX > beforeX - 0.15) {
+    // Reintento: excavar de frente y volver a caminar antes de rendirse.
+    console.log(`DIAG escalera: sin avance a la izquierda ${JSON.stringify(w)} nowX=${nowX}; reintentando`)
+    await clearAhead(-1)
+    beforeX = (await page(`window.__P.pos()`)).x
+    w = await walkToX(beforeX - 1, 12000)
+    nowX = (await page(`window.__P.pos()`)).x
+    if (nowX > beforeX - 0.15) { console.log(`DIAG escalera: rendido ${JSON.stringify(w)}`); break }
+  }
 }
 timings.push(['cobble mano', cobbleHandMs], ['cobble pico', cobblePicoMs])
 {
@@ -1134,6 +1155,119 @@ const furnDelivered = await page(`window.__L.countId('bloque-patata')`)
 check('L7 horno mod-off: con sitio purgeBroken entrega la salida por id',
   furnDelivered === 2, `patataBag=${furnDelivered} (2 del horno, sin pila previa en bolsa)`)
 await page(`(async () => { await globalThis.__mods.loader.enable('test-mod'); return true })()`).catch(() => {})
+
+// ---------- L8: fantasma por id tras RECARGAR con el mod desactivado ----------
+// Camino que L7 no ejercita: deserialize real (cofre/horno/bolsa) resolviendo
+// por id vía blockForId con el mod OFF tras una recarga de página.
+const ghostSetup = await page(`(async () => {
+  const L = window.__L
+  const type = L.G.BLOCKS['bloque-patata'] ?? null
+  L.map.set_map({ x: 97, y: 40 }, L.G.BLOCKS.cofre)
+  const chest = L.shell.chest.at(97, 40)
+  chest.add(type, 4)
+  L.map.set_map({ x: 98, y: 40 }, L.G.BLOCKS.horno)
+  const f = L.shell.furnace.at(98, 40)
+  f.outputType = type
+  f.outputAmount = 3
+  f.bump()
+  L.shell.chest.save()
+  L.shell.furnace.save()
+  return { chest: chest.contents().map(s => (s.type?.id ?? s.type?.name) + 'x' + s.amount),
+    bagPatata: L.countId('bloque-patata') }
+})()`)
+check('L8 setup: bloque-patata real en cofre x4 y salida de horno x3 antes de recargar',
+  ghostSetup.chest.join(',') === 'bloque-patatax4', JSON.stringify(ghostSetup))
+await page(`window.__mods.loader.disable('test-mod')`)
+await sleep(1000)
+await navigate(`${BASE}/game.html?world=${WORLD_ID}`)
+await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.chest)`, 25000)
+await sleep(900)
+const ghostAfter = await page(`(async () => {
+  const shell = globalThis.__game.shell
+  const inv = shell.player.inventory
+  const idOf = t => t?.id ?? t?.name ?? null
+  const countId = id => { let n = 0; for (const r of inv.data) for (const e of r) if (idOf(e.type) === id) n += e.amount || 0; return n }
+  const { Player } = await import('/assets/js/game/player.js')
+  const G = await import('/assets/js/graphics/game_assets.js')
+  window.__L = { shell, G, inv, map: shell.map, player: shell.player, countId, _Player: Player }
+  let registered = null
+  try { registered = Boolean(globalThis.__mods.api.getRegistries()?.blocks?.['bloque-patata']) } catch {}
+  const chest = shell.chest.chests.get(97, 40)
+  const f = shell.furnace.furnaces.get(98, 40)
+  const slot0 = chest?.slots?.[0]
+  return { registered,
+    chestContents: chest ? chest.contents().map(s => (s.type?.id ?? s.type?.name) + 'x' + s.amount) : null,
+    chestSlotId: slot0 ? idOf(slot0.type) : null,
+    chestSlotName: slot0 ? (slot0.type?.name ?? null) : null,
+    furnOutput: f ? [idOf(f.outputType), f.outputAmount] : null,
+    bagPatata: countId('bloque-patata') }
+})()`)
+check('L8 recarga con mod off: cofre/horno/bolsa restauran el fantasma por id (sin transmutar a pasto)',
+  ghostAfter.registered === false &&
+  ghostAfter.chestContents?.join(',') === 'bloque-patatax4' &&
+  ghostAfter.chestSlotId === 'bloque-patata' && ghostAfter.chestSlotName === 'bloque-patata' &&
+  ghostAfter.furnOutput?.join() === 'bloque-patata,3' && ghostAfter.bagPatata === 2,
+  JSON.stringify(ghostAfter))
+const ghostBreak = await page(`(() => {
+  const L = window.__L
+  const doChest = L.player.do(L._Player.Action.ATTACK, { x: 97, y: 40 }, { mined: true })
+  const afterChest = { tile: L.map.getXY(97, 40)?.name ?? L.map.getXY(97, 40)?.id,
+    patata: L.countId('bloque-patata') }
+  const doFurn = L.player.do(L._Player.Action.ATTACK, { x: 98, y: 40 }, { mined: true })
+  return { doChest, afterChest, doFurn }
+})()`)
+await waitUntil(() => page(`window.__L.countId('bloque-patata') === 9`), 8000, 'purge horno fantasma')
+const ghostDelivered = await page(`(() => {
+  const L = window.__L
+  const stacks = []
+  for (const r of L.inv.data) for (const e of r)
+    if ((e.type?.id ?? e.type?.name) === 'bloque-patata') stacks.push({ id: e.type?.id, amount: e.amount })
+  return { stacks, furnTile: L.map.getXY(98, 40)?.name ?? L.map.getXY(98, 40)?.id,
+    furnGone: !L.shell.furnace.furnaces.get(98, 40) }
+})()`)
+check('L8 rotura con sitio: entrega fantasma por id exacta (4 cofre + 3 horno, sin transmutar)',
+  ghostBreak.doChest === true && ghostBreak.afterChest.tile === 'air' &&
+  ghostBreak.afterChest.patata === 6 && ghostBreak.doFurn === true &&
+  ghostDelivered.furnTile === 'air' && ghostDelivered.furnGone &&
+  ghostDelivered.stacks.length === 1 && ghostDelivered.stacks[0].amount === 9 &&
+  ghostDelivered.stacks[0].id === 'bloque-patata',
+  JSON.stringify({ ghostBreak, ghostDelivered }))
+const ghostMerge = await page(`(async () => {
+  const L = window.__L
+  await globalThis.__mods.loader.enable('test-mod')
+  const real = L.G.BLOCKS['bloque-patata'] ?? null
+  const added = real ? L.inv.add_item(real, 1) : 0
+  const stacks = []
+  for (const r of L.inv.data) for (const e of r)
+    if ((e.type?.id ?? e.type?.name) === 'bloque-patata') stacks.push(e.amount)
+  return { realId: real?.id ?? null, added, stacks }
+})()`)
+check('L8 reactivar el mod: el tipo real se fusiona por id con el fantasma (sin duplicar stacks)',
+  ghostMerge.realId === 'bloque-patata' && ghostMerge.added === 1 &&
+  ghostMerge.stacks.length === 1 && ghostMerge.stacks[0] === 10, JSON.stringify(ghostMerge))
+
+// ---------- L9: payload hostil de bolsa (amount sin clamp en el restore) ----------
+await page(`(() => {
+  localStorage.setItem('mcp.world.inventory.proghostil', JSON.stringify({ v: 1,
+    data: [[{ id: 'tronco', amount: 9999 }, { id: 'wood', amount: -5 },
+      { id: 'stick', amount: 0 }, { id: 'carbon', amount: 64.9 }]],
+    selected: { x: 1, y: 2 }, slot: 27 }))
+  return true })()`)
+const hostile = await page(`(async () => {
+  const L = window.__L
+  const { attachInventoryPersistence } = await import('/assets/js/game/inventory.js')
+  const handle = attachInventoryPersistence({
+    inventory: L.inv, player: L.player, worldId: 'proghostil',
+    resolveType: id => L.G.BLOCKS[id] ?? L.G.ITEMS[id] ?? null })
+  const cells = L.inv.data[0].slice(0, 4).map(e => ({ id: e.type?.id ?? e.type?.name, amount: e.amount }))
+  handle.dispose()
+  return { cells, slot: L.player.selected_slot }
+})()`)
+check('L9 bolsa hostil: amount 9999 capa a 64, <=0 se descarta, slot restaurado',
+  hostile.cells[0].id === 'tronco' && hostile.cells[0].amount === 64 &&
+  hostile.cells[1].amount === 0 && hostile.cells[2].amount === 0 &&
+  hostile.cells[3].id === 'carbon' && hostile.cells[3].amount === 64 &&
+  hostile.slot === 27, JSON.stringify(hostile))
 
 // ---------- resumen ----------
 console.log('\nTABLA DE TIEMPOS (ms de reloj; headless puede estirarlos, las ratios mandan):')
