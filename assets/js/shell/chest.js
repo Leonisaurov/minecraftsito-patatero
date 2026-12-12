@@ -115,12 +115,15 @@ export function installChest(world, {
             const slot = chest.slots[i]
             if (!slot || slot.amount <= 0)
                 continue
-            const added = player.inventory?.add_item?.(slot.type, slot.amount) ?? 0
+            const added = player.inventory?.add_item?.(slot.type, slot.amount,
+                { durability: slot.durability }) ?? 0
             slot.amount -= added
             if (slot.amount <= 0)
                 chest.slots[i] = null
             if (added > 0)
-                delivered.push({ type: slot.type, amount: added })
+                delivered.push(slot.durability != null
+                    ? { type: slot.type, amount: added, durability: slot.durability }
+                    : { type: slot.type, amount: added })
         }
         if (chest.isEmpty) {
             chests.remove(chest.x, chest.y)
@@ -156,7 +159,8 @@ export function installChest(world, {
                 const slot = chest.slots[i]
                 if (!slot || slot.amount <= 0)
                     continue
-                const added = player.inventory?.add_item?.(slot.type, slot.amount) ?? 0
+                const added = player.inventory?.add_item?.(slot.type, slot.amount,
+                    { durability: slot.durability }) ?? 0
                 slot.amount -= added
                 if (slot.amount <= 0)
                     chest.slots[i] = null

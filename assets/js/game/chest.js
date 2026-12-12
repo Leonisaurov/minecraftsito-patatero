@@ -5,10 +5,42 @@
  * `game/furnace.js` (Furnaces). Las celdas vacías son `null` (aire lógico);
  * la persistencia es responsabilidad de `shell/chest.js`.
  */
-import { idOf } from "./blocks.js"
+import { idOf, isToolId, maxDurabilityFor, stackLimitFor } from "./blocks.js"
 
 export const CHEST_SLOTS = 27
 export const CHEST_MAX_STACK = 64
+
+/** Espejo del clamp de inventory.js: entero en [0,100000]. */
+const clampDurability = value => {
+    const n = Math.floor(Number(value) || 0)
+    return n <= 0 ? 0 : n >= 100000 ? 100000 : n
+}
+
+/**
+ * Durabilidad efectiva de una ranura (corrección crítico Etapa III): el
+ * campo si existe; herramienta sin campo = nueva (usos plenos de su tipo,
+ * espejo de `effectiveDurability` de la bolsa). `null` si no es herramienta.
+ */
+const slotDurability = slot => {
+    if (!slot)
+        return null
+    const max = maxDurabilityFor(slot.type)
+    if (max == null)
+        return null
+    return slot.durability == null ? max : clampDurability(slot.durability)
+}
+
+/** ¿Fusionan en la misma ranura? Mismo id y (en herramientas) misma durabilidad efectiva. */
+const sameStackSlot = (slot, type, durability = undefined) => {
+    if (!slot || idOf(slot.type) !== idOf(type))
+        return false
+    if (!isToolId(type))
+        return true
+    if (stackLimitFor(type) <= 1)
+        return false
+    const want = durability == null ? maxDurabilityFor(type) : clampDurability(durability)
+    return slotDurability(slot) === want
+}
 
 export class Chest {
     constructor(x = 0, y = 0) {
@@ -23,26 +55,35 @@ export class Chest {
 
     get isEmpty() { return this.slots.every(slot => !slot || slot.amount <= 0) }
 
-    /** Coloca hasta `amount` del tipo; devuelve lo que entró. */
-    add(type, amount) {
+    /**
+     * Coloca hasta `amount` del tipo; devuelve lo que entró. Con
+     * `opts.durability` la herramienta conserva su desgaste: solo fusiona
+     * con ranuras de la misma durabilidad efectiva y tope `stackLimitFor`
+     * (un pico gastado nunca se funde con uno pleno).
+     */
+    add(type, amount, opts = {}) {
         const id = idOf(type)
         const n = Math.floor(Number(amount) || 0)
         if (!type || id == null || id === 'air' || n <= 0)
             return 0
+        const limit = stackLimitFor(type)
         let remaining = n
         for (const slot of this.slots) {
             if (remaining <= 0)
                 break
-            if (slot && idOf(slot.type) === id && slot.amount < CHEST_MAX_STACK) {
-                const put = Math.min(CHEST_MAX_STACK - slot.amount, remaining)
+            if (slot && sameStackSlot(slot, type, opts.durability) && slot.amount < limit) {
+                const put = Math.min(limit - slot.amount, remaining)
                 slot.amount += put
                 remaining -= put
             }
         }
         for (let i = 0; i < this.slots.length && remaining > 0; i++) {
             if (!this.slots[i]) {
-                const put = Math.min(CHEST_MAX_STACK, remaining)
-                this.slots[i] = { type, amount: put }
+                const put = Math.min(limit, remaining)
+                const slot = { type, amount: put }
+                if (isToolId(type) && opts.durability != null)
+                    slot.durability = clampDurability(opts.durability)
+                this.slots[i] = slot
                 remaining -= put
             }
         }
@@ -73,10 +114,12 @@ export class Chest {
         return taken
     }
 
-    /** Entradas no vacías como lista {type, amount}. */
+    /** Entradas no vacías como lista {type, amount, durability?}. */
     contents() {
         return this.slots.filter(slot => slot && slot.amount > 0)
-            .map(slot => ({ type: slot.type, amount: slot.amount }))
+            .map(slot => slot.durability != null
+                ? { type: slot.type, amount: slot.amount, durability: slot.durability }
+                : { type: slot.type, amount: slot.amount })
     }
 
     clear() {
@@ -85,8 +128,16 @@ export class Chest {
     }
 
     serialize(resolveId = idOf) {
-        return this.slots.map(slot => slot && slot.amount > 0
-            ? { id: resolveId(slot.type), amount: slot.amount } : null)
+        return this.slots.map(slot => {
+            if (!slot || slot.amount <= 0)
+                return null
+            const cell = { id: resolveId(slot.type), amount: slot.amount }
+            // Durabilidad espejo de la bolsa: solo herramientas con campo
+            // (ausente = pleno de su tipo al restaurar, como en inventory).
+            if (slot.durability != null && isToolId(slot.type))
+                cell.durability = clampDurability(slot.durability)
+            return cell
+        })
     }
 
     deserialize(data, resolveType) {
@@ -99,8 +150,15 @@ export class Chest {
                 continue
             const type = typeof resolveType === 'function' ? resolveType(cell.id ?? cell.type) : cell.type
             const amount = Math.floor(Number(cell.amount) || 0)
-            if (type && amount > 0 && idOf(type) !== 'air')
-                this.slots[i] = { type, amount: Math.min(CHEST_MAX_STACK, amount) }
+            // Herramienta con durabilidad 0 ya rota: no resucita (espejo bolsa).
+            const brokenTool = type && isToolId(type) && cell.durability != null &&
+                clampDurability(cell.durability) <= 0
+            if (type && amount > 0 && idOf(type) !== 'air' && !brokenTool) {
+                const slot = { type, amount: Math.min(CHEST_MAX_STACK, amount) }
+                if (isToolId(type) && cell.durability != null)
+                    slot.durability = clampDurability(cell.durability)
+                this.slots[i] = slot
+            }
         }
         this.bump()
         return this
@@ -124,7 +182,7 @@ export function chestFitsInInventory(chest, inventory, extra = null) {
     for (const slot of chest.contents?.() ?? []) {
         const id = idOf(slot.type)
         if (id && id !== 'air' && slot.amount > 0)
-            needs.push({ id, amount: Math.floor(slot.amount) })
+            needs.push({ id, amount: Math.floor(slot.amount), durability: slot.durability })
     }
     if (extra) {
         const id = idOf(extra.type)
@@ -134,15 +192,16 @@ export function chestFitsInInventory(chest, inventory, extra = null) {
     if (!needs.length)
         return true
     if (!Array.isArray(inventory.data) || typeof inventory.canFit !== 'function') {
-        // Stub sin stacks reales: agrupar por tipo y preguntar canFit.
+        // Stub sin stacks reales: agrupar por (id, durabilidad) y canFit.
         const grouped = new Map()
         for (const need of needs) {
-            const prev = grouped.get(need.id) ?? { type: need.id, amount: 0 }
+            const gk = `${need.id}|${need.durability ?? ''}`
+            const prev = grouped.get(gk) ?? { type: need.id, amount: 0, durability: need.durability }
             prev.amount += need.amount
-            grouped.set(need.id, prev)
+            grouped.set(gk, prev)
         }
-        for (const { type, amount } of grouped.values())
-            if (!inventory.canFit?.(type, amount))
+        for (const { type, amount, durability } of grouped.values())
+            if (!inventory.canFit?.(type, amount, { durability }))
                 return false
         return true
     }
@@ -154,20 +213,29 @@ export function chestFitsInInventory(chest, inventory, extra = null) {
     const rows = inventory.data.map(row => (row ?? []).map(entry => ({
         id: idOf(entry?.type) ?? 'air',
         amount: Math.max(0, Math.floor(Number(entry?.amount) || 0)),
+        durability: entry?.durability,
     })))
     const hotbarRow = rows.length - 1
     const isEmpty = cell => !cell || cell.id === 'air'
-    // Réplica de Inventory.#addOne: hotbar (mismo tipo incompleto primero),
-    // luego stacks incompletos del resto, luego el primer hueco vacío
-    // (la hotbar se escanea antes, así que su hueco manda).
-    const simAddOne = id => {
+    const effOf = cell => !isToolId(cell.id) ? null :
+        (cell.durability == null ? maxDurabilityFor(cell.id) : clampDurability(cell.durability))
+    // Réplica de Inventory.#addOne (con durabilidad): hotbar (mismo stack
+    // fusionable primero), luego stacks incompletos del resto, luego el
+    // primer hueco vacío (la hotbar se escanea antes, así que su hueco manda).
+    // Las herramientas (tope 1) nunca fusionan: ocupan hueco entero.
+    const simAddOne = (id, durability = undefined) => {
+        const limit = stackLimitFor(id)
+        const want = !isToolId(id) ? null :
+            (durability == null ? maxDurabilityFor(id) : clampDurability(durability))
+        const merges = cell => cell.id === id && cell.amount < limit &&
+            (want == null || (limit > 1 && effOf(cell) === want))
         let firstEmpty = null
         let firstIncomplete = null
         const hotbar = rows[hotbarRow] ?? []
         for (const cell of hotbar) {
             if (isEmpty(cell)) {
                 if (!firstEmpty) firstEmpty = cell
-            } else if (cell.id === id && cell.amount < CHEST_MAX_STACK) {
+            } else if (merges(cell)) {
                 cell.amount++
                 return true
             }
@@ -176,7 +244,7 @@ export function chestFitsInInventory(chest, inventory, extra = null) {
             for (const cell of rows[y] ?? []) {
                 if (isEmpty(cell)) {
                     if (!firstEmpty) firstEmpty = cell
-                } else if (cell.id === id && cell.amount < CHEST_MAX_STACK && !firstIncomplete) {
+                } else if (merges(cell) && !firstIncomplete) {
                     firstIncomplete = cell
                 }
             }
@@ -188,13 +256,14 @@ export function chestFitsInInventory(chest, inventory, extra = null) {
         if (firstEmpty) {
             firstEmpty.id = id
             firstEmpty.amount = 1
+            firstEmpty.durability = durability
             return true
         }
         return false
     }
     for (const need of needs) {
         for (let i = 0; i < need.amount; i++)
-            if (!simAddOne(need.id))
+            if (!simAddOne(need.id, need.durability))
                 return false
     }
     return true

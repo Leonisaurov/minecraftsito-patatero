@@ -26,7 +26,10 @@
  * planta puesta no se devuelve: documentado). Si el cultivo fue registrado
  * por un mod desactivado, el registro se CONSERVA como dato (no crece, no
  * transmuta, nunca crash) hasta que el mod vuelva; cosecharlo a mano lo
- * rompe como bloque normal y purga el registro.
+ * rompe como bloque normal y purga el registro. La congelación es real:
+ * CADA avance del reloj (tick de frame, advanceClock y crédito offline al
+ * cargar) re-basa `plantedAt` de los cultivos sin def, así el tiempo que
+ * pasan off no madura el cultivo al reactivarse (corrección crítico).
  *
  * Mundo `debug`: efímero (sin persistencia). Cableado: lo instala el
  * orquestador en game-shell al integrar; hasta entonces la instalación
@@ -110,6 +113,15 @@ export function installFarms({ map, player, camera, world = null, worldId = null
                     watered: rec.watered === true,
                 })
             }
+            // El crédito offline no cuenta para cultivos sin def al cargar:
+            // se re-basa su plantedAt en la misma cantidad (congelación).
+            if (Number.isFinite(savedAt) && savedAt > 0) {
+                const away = Math.min(OFFLINE_CAP_SECONDS,
+                    Math.max(0, (Date.now() - savedAt) / 1000))
+                for (const rec of farms.values())
+                    if (!getCrop(rec.crop))
+                        rec.plantedAt += away
+            }
         }
     }
 
@@ -131,6 +143,21 @@ export function installFarms({ map, player, camera, world = null, worldId = null
 
     const effectiveElapsed = rec =>
         Math.max(0, clock - rec.plantedAt) * (rec.watered ? 2 : 1)
+
+    /**
+     * Congela el crecimiento de los cultivos sin def (mod off): cuando el
+     * reloj avanza `delta`, su plantedAt avanza lo mismo y su elapsed
+     * efectivo no cambia. Se aplica en CADA avance (tick, advanceClock y
+     * crédito offline), nunca solo al materializar.
+     */
+    const freezeUnknown = delta => {
+        const d = Math.max(0, Number(delta) || 0)
+        if (!(d > 0))
+            return
+        for (const rec of farms.values())
+            if (!getCrop(rec.crop))
+                rec.plantedAt += d
+    }
 
     /** Re-basa plantedAt para conservar el crecimiento efectivo al cambiar ×2. */
     const rebaseWet = (rec, wet) => {
@@ -219,6 +246,7 @@ export function installFarms({ map, player, camera, world = null, worldId = null
         accumulated += dt
         if (accumulated >= TICK_SECONDS) {
             clock += accumulated
+            freezeUnknown(accumulated)
             accumulated = 0
             tick()
             scheduleSave()
@@ -357,6 +385,7 @@ export function installFarms({ map, player, camera, world = null, worldId = null
     const advanceClock = seconds => {
         const delta = Math.max(0, Number(seconds) || 0)
         clock += delta
+        freezeUnknown(delta)
         // Materializa todo lo que el presupuesto de un tick no cubriría solo
         // si el llamador lo pide en bloque (uso explícito, no por frame).
         let budget = MATERIALIZE_BUDGET * 32

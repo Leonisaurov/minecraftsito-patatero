@@ -139,7 +139,7 @@ export class ChestView extends RelativeLayout {
         if (!entry || entry.type == BLOCKS.air || idOf(entry.type) === 'air' || entry.amount <= 0)
             return 0
         const label = nameOf(entry.type)
-        const moved = chest.add(entry.type, entry.amount)
+        const moved = chest.add(entry.type, entry.amount, { durability: entry.durability })
         if (!moved) {
             this.say("El cofre está lleno para ese material.")
             return 0
@@ -148,6 +148,7 @@ export class ChestView extends RelativeLayout {
         if (entry.amount <= 0) {
             entry.amount = 0
             entry.type = BLOCKS.air
+            entry.durability = undefined
         }
         inv.bump?.()
         this.changed()
@@ -169,7 +170,8 @@ export class ChestView extends RelativeLayout {
                 this.say("No hay nada en la bolsa para guardar.")
                 return 0
             }
-            const moved = chest.add(entry.type, Math.min(entry.amount, CHEST_MAX_STACK))
+            const moved = chest.add(entry.type, Math.min(entry.amount, CHEST_MAX_STACK),
+                { durability: entry.durability })
             if (!moved) {
                 this.say("El cofre está lleno para ese material.")
                 return 0
@@ -178,13 +180,14 @@ export class ChestView extends RelativeLayout {
             if (entry.amount <= 0) {
                 entry.amount = 0
                 entry.type = BLOCKS.air
+                entry.durability = undefined
             }
             inv.bump?.()
             this.changed()
             return moved
         }
         const wanted = keys.mouseRight ? 1 : cell.amount
-        const added = inv.add_item?.(cell.type, wanted) ?? 0
+        const added = inv.add_item?.(cell.type, wanted, { durability: cell.durability }) ?? 0
         if (!added) {
             this.say("Inventario lleno: no cabe.")
             return 0

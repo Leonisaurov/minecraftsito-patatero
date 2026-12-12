@@ -142,7 +142,7 @@ export class WorkbenchView extends RelativeLayout {
             for (let x = 0; x < 3; x++) {
                 const cell = this.cells[y * 3 + x]
                 row.push(cell && cell.amount > 0
-                    ? { type: cell.type, amount: cell.amount }
+                    ? { type: cell.type, amount: cell.amount, durability: cell.durability }
                     : { type: BLOCKS.air, amount: 0 })
             }
             table.push(row)
@@ -189,14 +189,20 @@ export class WorkbenchView extends RelativeLayout {
             return 0
         }
         const cell = this.cells[target]
-        if (cell)
+        if (cell) {
             cell.amount++
+            if (entry.durability != null)
+                cell.durability = entry.durability
+        }
         else
-            this.cells[target] = { type: entry.type, amount: 1 }
+            this.cells[target] = entry.durability != null
+                ? { type: entry.type, amount: 1, durability: entry.durability }
+                : { type: entry.type, amount: 1 }
         entry.amount--
         if (entry.amount <= 0) {
             entry.amount = 0
             entry.type = BLOCKS.air
+            entry.durability = undefined
         }
         inv.bump?.()
         this.refresh()
@@ -212,11 +218,14 @@ export class WorkbenchView extends RelativeLayout {
             const sel = inv.selected
             const entry = sel && sel.x != null ? inv.entryAt?.(sel.y, sel.x) : null
             if (entry && entry.amount > 0 && idOf(entry.type) !== 'air') {
-                this.cells[index] = { type: entry.type, amount: 1 }
+                this.cells[index] = entry.durability != null
+                    ? { type: entry.type, amount: 1, durability: entry.durability }
+                    : { type: entry.type, amount: 1 }
                 entry.amount--
                 if (entry.amount <= 0) {
                     entry.amount = 0
                     entry.type = BLOCKS.air
+                    entry.durability = undefined
                 }
                 inv.bump?.()
                 this.refresh()
@@ -227,7 +236,7 @@ export class WorkbenchView extends RelativeLayout {
         if (!cell || cell.amount <= 0 || !inv)
             return 0
         const wanted = keys.mouseRight ? cell.amount : 1
-        const added = inv.add_item?.(cell.type, wanted) ?? 0
+        const added = inv.add_item?.(cell.type, wanted, { durability: cell.durability }) ?? 0
         if (!added) {
             this.say("Inventario lleno: no cabe.")
             return 0
@@ -249,7 +258,7 @@ export class WorkbenchView extends RelativeLayout {
             this.say("Esa combinación no da resultado.")
             return 0
         }
-        if (!inv.canFit?.(result.type, result.amount)) {
+        if (!inv.canFit?.(result.type, result.amount, { durability: result.durability })) {
             this.say("Inventario lleno: no cabe el resultado.")
             return 0
         }
@@ -261,7 +270,7 @@ export class WorkbenchView extends RelativeLayout {
             if (cell.amount <= 0)
                 this.cells[i] = null
         }
-        const added = inv.add_item?.(result.type, result.amount) ?? 0
+        const added = inv.add_item?.(result.type, result.amount, { durability: result.durability }) ?? 0
         this.refresh()
         this.say(added ? `Fabricaste ${added} ${nameOf(result.type)}.` : "No cupo el resultado.")
         return added
@@ -279,7 +288,7 @@ export class WorkbenchView extends RelativeLayout {
                 this.cells[i] = null
                 continue
             }
-            const added = inv.add_item?.(cell.type, cell.amount) ?? 0
+            const added = inv.add_item?.(cell.type, cell.amount, { durability: cell.durability }) ?? 0
             cell.amount -= added
             if (cell.amount > 0)
                 allBack = false

@@ -351,6 +351,58 @@ await page(`(async () => {
   return { farms: !!shell.farms, clock: shell.farms.clock }
 })()`)
 
+// ---------- congelación de cultivo de mod off (corrección crítico) ----------
+// Plantar con def temporal, avanzar a etapa 1, unregisterCrop, advanceClock
+// (1000) —si el reloj no congela lo desconocido, maduraría a la final—,
+// re-register y materialize: la etapa se conserva; luego reanuda.
+const freezeTest = await page(`(async () => {
+  const C = await import('/assets/js/game/crops.js')
+  const G = await import('/assets/js/graphics/game_assets.js')
+  const shell = globalThis.__game.shell
+  const farms = shell.farms
+  const def = {
+    id: 'off-test', seedItem: 'semilla-trigo', seedAlternatives: [],
+    stages: ['trigo', 'trigo-2', 'trigo-3'], growSeconds: [2, 2],
+    drops: [{ item: 'trigo-3', amount: 1, chance: 1 }],
+  }
+  // Las etapas trigo* pertenecen al cultivo vanilla (cropForStage purgaría
+  // el registro ajeno): se retira temporalmente y se restaura al final.
+  const vanillaTrigo = C.getCrop('trigo')
+  C.unregisterCrop('trigo')
+  C.registerCrop(def, { replace: true })
+  const p = shell.player.position, map = shell.map
+  let soil = null
+  for (let x = Math.floor(p.x) - 6; x <= Math.floor(p.x) + 6 && !soil; x++) {
+    const h = map.heightAt(x)
+    if ((map.getXY(x, h + 1)?.name ?? map.getXY(x, h + 1)?.id) === 'air') soil = { x, y: h }
+  }
+  if (!soil) return { error: 'sin suelo' }
+  map.set_map(soil, G.BLOCKS.labrada)
+  window.__A.selectId('semilla-trigo')
+  const planted = farms.plantAt(soil.x, soil.y, C.getCrop('off-test'))
+  farms.advanceClock(3)
+  const stageBefore = map.getXY(soil.x, soil.y + 1)?.name ?? map.getXY(soil.x, soil.y + 1)?.id
+  C.unregisterCrop('off-test')
+  farms.advanceClock(1000)
+  C.registerCrop(def, { replace: true })
+  const view = farms.materialize(soil.x, soil.y + 1)
+  const stageAfter = map.getXY(soil.x, soil.y + 1)?.name ?? map.getXY(soil.x, soil.y + 1)?.id
+  farms.advanceClock(5)
+  const stageResumed = map.getXY(soil.x, soil.y + 1)?.name ?? map.getXY(soil.x, soil.y + 1)?.id
+  // Limpieza dirigida: el cultivo de prueba no debe estorbar al resto.
+  map.set_map({ x: soil.x, y: soil.y + 1 }, G.BLOCKS.air)
+  farms.onBlockBroken(soil.x, soil.y + 1, 'trigo-3')
+  map.set_map(soil, G.BLOCKS.pasto)
+  C.unregisterCrop('off-test')
+  if (vanillaTrigo) C.registerCrop(vanillaTrigo, { replace: true })
+  return { planted, stageBefore, stageAfter, stageResumed, viewStage: view?.stage ?? null }
+})()`)
+check('mod off: advanceClock(1000) no madura el cultivo (etapa conservada) y al reactivar reanuda',
+  freezeTest.planted === true && freezeTest.stageBefore === 'trigo-2' &&
+  freezeTest.stageAfter === 'trigo-2' && freezeTest.viewStage === 1 &&
+  freezeTest.stageResumed === 'trigo-3',
+  JSON.stringify(freezeTest))
+
 // ---------- minar troncos con ratón real (x4) ----------
 async function mineTrunkColumn() {
   const candidates = await page(`(() => {
@@ -1106,6 +1158,79 @@ check('farms persiste en mcp.world.farms.<mundo> con clock y registro',
   farmsRawBefore.farms?.[`${plantA.x},${plantA.y}`]?.crop === 'trigo',
   JSON.stringify(farmsRawBefore))
 
+// ---------- durabilidad espejada en cofre y stash (corrección crítico) ----------
+// Fixture dirigida: el pico de madera queda con 1 uso. Debe conservar ese 1
+// en la ranura del cofre, en su blob, al volver a la bolsa (sin refundirse a
+// pleno) y en el stash de la mesa al recargar.
+const durChest = await page(`(async () => {
+  const shell = globalThis.__game.shell
+  const inv = shell.player.inventory
+  const G = await import('/assets/js/graphics/game_assets.js')
+  const idOf = t => (t?.name ?? t?.id ?? null)
+  const picoEntry = inv.data.flat().find(e => idOf(e.type) === 'pico' && e.amount > 0)
+  if (!picoEntry) return { error: 'sin pico en bolsa' }
+  picoEntry.durability = 1
+  // Unidad: Chest.serialize/deserialize espeja el campo.
+  const { Chest } = await import('/assets/js/game/chest.js')
+  const c0 = new Chest(0, 0)
+  c0.add(G.ITEMS.pico, 1, { durability: 1 })
+  const c1 = new Chest(0, 0)
+  c1.deserialize(c0.serialize(), id => G.BLOCKS[id] ?? G.ITEMS[id] ?? null)
+  const roundtripSlot = c1.slots.find(Boolean)
+  // Cofre real vía facade + transfers de la vista (ambos sentidos).
+  const cx = Math.floor(shell.player.position.x) + 3
+  const cy = Math.floor(shell.player.position.y) + 3
+  shell.chest.open(cx, cy)
+  const picoSlot = window.__A.findSlot('pico')
+  const moved = shell.chest.view.transferFromBag(picoSlot.row, picoSlot.col)
+  const chest = shell.chest.at(cx, cy)
+  const inChest = chest.contents()
+  shell.chest.save()
+  const rawChest = JSON.parse(localStorage.getItem('mcp.world.chests.' + shell.worldId) ?? 'null')
+  const rawCell = (rawChest?.chests?.[cx + ',' + cy] ?? []).find(c => c?.id === 'pico') ?? null
+  const idx = chest.slots.findIndex(s => s && idOf(s.type) === 'pico')
+  const back = idx >= 0 ? shell.chest.view.transferFromChest(idx) : 0
+  shell.chest.close()
+  const bagEntry = window.__A.entryOf('pico')
+  const { serializeInventory } = await import('/assets/js/game/inventory.js')
+  let bagCell = null
+  for (const row of serializeInventory(inv).data) for (const c of row ?? []) if (c?.id === 'pico') bagCell = c
+  return {
+    moved, back,
+    inChest: inChest.map(s => ({ id: idOf(s.type), amount: s.amount, durability: s.durability ?? null })),
+    rawCell, bagEntry, bagCell,
+    roundtrip: roundtripSlot?.durability ?? null,
+  }
+})()`)
+check('cofre: pico con 1 uso conserva durabilidad=1 (ranura, blob y vuelta a bolsa)',
+  durChest.moved === 1 && durChest.inChest?.[0]?.durability === 1 &&
+  durChest.rawCell?.durability === 1 && durChest.back === 1 &&
+  durChest.bagEntry?.durability === 1 && durChest.bagCell?.durability === 1 &&
+  durChest.roundtrip === 1,
+  JSON.stringify(durChest))
+
+const durStash = await page(`(async () => {
+  const shell = globalThis.__game.shell
+  shell.workbench.open(${mesaTile.x}, ${mesaTile.y})
+  const v = shell.workbench.view
+  const s = window.__A.findSlot('pico')
+  if (!s) { shell.workbench.close(); return { error: 'sin pico para la mesa' } }
+  const ins = v.insertFromBag(s.row, s.col)
+  const cell0 = v.cells[0] ? { id: v.cells[0].type?.name ?? v.cells[0].type?.id,
+    amount: v.cells[0].amount, durability: v.cells[0].durability ?? null } : null
+  const bagAfter = window.__A.entryOf('pico')
+  shell.workbench.save()
+  const raw = JSON.parse(localStorage.getItem('mcp.world.workbench.' + shell.worldId) ?? 'null')
+  const rawCell = (raw?.stashes?.['${mesaTile.x},${mesaTile.y}']?.cells ?? []).find(c => c?.id === 'pico') ?? null
+  return { ins, cell0, bagAfter, rawCell }
+})()`)
+check('stash mesa: pico gastado en la rejilla persiste con durabilidad=1 en el blob',
+  durStash.ins === 1 && durStash.cell0?.durability === 1 && durStash.bagAfter === null &&
+  durStash.rawCell?.durability === 1,
+  JSON.stringify(durStash))
+// El panel queda abierto con el pico dentro: la recarga de abajo debe
+// restaurarlo desde el stash con su durabilidad (assert tras reload).
+
 await navigate(`${BASE}/game.html?world=${WORLD_ID}`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
@@ -1123,12 +1248,20 @@ const reloaded = await page(`(async () => {
   let picoEntry = null
   for (const r of inv.data) for (const e of r) if (idOf(e.type) === 'pico-hierro' && e.amount > 0)
     picoEntry = { durability: e.durability ?? null, amount: e.amount }
+  // Stash de mesa: abrir en la coordenada restaura el pico con su uso restante.
+  shell.workbench.open(${mesaTile.x}, ${mesaTile.y})
+  const stashCellRaw = shell.workbench.view.cells[0]
+  const stashCell = stashCellRaw ? {
+    id: idOf(stashCellRaw.type), amount: stashCellRaw.amount,
+    durability: stashCellRaw.durability ?? null,
+  } : null
+  try { shell.workbench.close() } catch {}
   return {
     worldId: shell.worldId,
     farmsRecord: shell.farms.get(${plantA.x}, ${plantA.y}),
     clock: shell.farms.clock,
     soil: shell.map.getXY(${soilA.x}, ${soilA.y})?.name,
-    picoCell, picoEntry,
+    picoCell, picoEntry, stashCell,
   }
 })()`)
 check('recarga: el registro de cultivo se restaura (clock del blob, sin crash)',
@@ -1137,6 +1270,9 @@ check('recarga: el registro de cultivo se restaura (clock del blob, sin crash)',
 check('recarga: durabilidad del pico-hierro persiste en la bolsa (249)',
   reloaded.picoCell?.durability === 249 && reloaded.picoEntry?.durability === 249,
   JSON.stringify(reloaded))
+check('recarga: el stash restaura el pico de madera con durabilidad=1',
+  reloaded.stashCell?.id === 'pico' && reloaded.stashCell?.durability === 1,
+  JSON.stringify(reloaded.stashCell))
 await snap(`${OUT}/06-recarga.png`)
 
 const failed = results.filter(r => !r.pass)

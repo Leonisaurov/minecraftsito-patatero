@@ -27,7 +27,8 @@
 import { addHook, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
-import { idOf } from "../game/blocks.js"
+import { idOf, isToolId } from "../game/blocks.js"
+import { clampDurability } from "../game/inventory.js"
 import { WorkbenchView } from "../ui/WorkbenchView.js"
 import { Cord } from "../ui/measures/cord.js"
 import { blockForId } from "./edits.js"
@@ -45,8 +46,16 @@ const coordKeyOf = (x, y) => `${Math.floor(x)},${Math.floor(y)}`
 let sessionStash = null
 
 function snapshotCells(cells) {
-    return (cells ?? []).slice(0, 9).map(cell => cell && cell.amount > 0
-        ? { type: cell.type, amount: cell.amount } : null)
+    return (cells ?? []).slice(0, 9).map(cell => {
+        if (!cell || cell.amount <= 0)
+            return null
+        const snap = { type: cell.type, amount: cell.amount }
+        // Durabilidad espejo (corrección crítico Etapa III): el stash no
+        // devuelve herramientas plenas por arte de magia.
+        if (cell.durability != null && isToolId(cell.type))
+            snap.durability = clampDurability(cell.durability)
+        return snap
+    })
 }
 
 function stashCellsSession(cells) {
@@ -66,7 +75,9 @@ function restoreStashSession(view) {
             remaining = true
             continue
         }
-        view.cells[i] = { type: stashed.type, amount: stashed.amount }
+        view.cells[i] = stashed.durability != null
+            ? { type: stashed.type, amount: stashed.amount, durability: stashed.durability }
+            : { type: stashed.type, amount: stashed.amount }
         sessionStash[i] = null
     }
     if (!remaining)
@@ -94,7 +105,7 @@ export function installWorkbench(world, {
     let disposed = false
 
     const cellsSig = cells => (cells ?? []).map(cell => cell && cell.amount > 0
-        ? `${idOf(cell.type)}:${cell.amount}` : '').join('|')
+        ? `${idOf(cell.type)}:${cell.amount}:${cell.durability ?? ''}` : '').join('|')
 
     if (persist) {
         registerSchema(key, {
@@ -131,7 +142,14 @@ export function installWorkbench(world, {
                 if (amount <= 0)
                     return null
                 const type = typeForId(cell.id ?? cell.type)
-                return type && idOf(type) !== "air" ? { type, amount } : null
+                if (!type || idOf(type) === "air")
+                    return null
+                // Durabilidad espejo: presente con clamp; 0 = rota, no resucita.
+                if (isToolId(type) && cell.durability != null) {
+                    const durability = clampDurability(cell.durability)
+                    return durability > 0 ? { type, amount, durability } : null
+                }
+                return { type, amount }
             })
             while (cells.length < 9)
                 cells.push(null)
@@ -143,8 +161,14 @@ export function installWorkbench(world, {
         restoreStashSession(view)
     }
 
-    const serializeCells = cells => snapshotCells(cells).map(cell => cell
-        ? { id: idOf(cell.type), amount: cell.amount } : null)
+    const serializeCells = cells => snapshotCells(cells).map(cell => {
+        if (!cell)
+            return null
+        const out = { id: idOf(cell.type), amount: cell.amount }
+        if (cell.durability != null)
+            out.durability = cell.durability
+        return out
+    })
 
     const save = () => {
         if (!persist)
@@ -205,7 +229,9 @@ export function installWorkbench(world, {
                 continue
             if (view.cells[i] && view.cells[i].amount > 0)
                 continue // ocupada: el stash no pisa; queda guardado
-            view.cells[i] = { type: cell.type, amount: cell.amount }
+            view.cells[i] = cell.durability != null
+                ? { type: cell.type, amount: cell.amount, durability: cell.durability }
+                : { type: cell.type, amount: cell.amount }
             rec.cells[i] = null
             restored = true
         }

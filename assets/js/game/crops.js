@@ -143,6 +143,24 @@ export function getCrop(id) {
     return (typeof id === 'string' && (state.crops[id] ?? allCrops()[id])) || null
 }
 
+/**
+ * Retira un cultivo del registro (rollback de mod desactivado; también lo
+ * usa el arnés para el assert de congelación). Los registros de granja de
+ * ese cultivo quedan como datos en shell/farms.js, sin crecer.
+ */
+export function unregisterCrop(id) {
+    if (typeof id !== 'string' || !state.crops[id])
+        return false
+    delete state.crops[id]
+    delete state.cropOwners[id]
+    try {
+        const registries = getRegistries()
+        if (registries.crops)
+            delete registries.crops[id]
+    } catch {}
+    return true
+}
+
 export function listCrops() {
     return Object.values(allCrops())
 }
@@ -246,4 +264,4 @@ registerCrop({
     ],
 })
 
-export default { registerCrop, getCrop, listCrops, cropForStage, cropForSeed, stageIndexAt }
+export default { registerCrop, unregisterCrop, getCrop, listCrops, cropForStage, cropForSeed, stageIndexAt }
