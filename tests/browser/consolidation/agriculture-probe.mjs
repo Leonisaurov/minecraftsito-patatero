@@ -457,12 +457,22 @@ for (let tree = 0; tree < 8; tree++) {
 
 // ---------- crafteo personal 2x2 con clics reales ----------
 async function clickInvSlot(row, col) {
-  const pt = await page(`(() => {
-    const v = window.__A.inv.main
-    const p = v.slotPos(${row}, ${col})
-    const m = v.metrics()
-    return { x: p.x + m.entry / 2, y: p.y + m.entry / 2 }
-  })()`)
+  // Esperar a que el layout del inventario sea válido y estable: tras abrir,
+  // slotPos puede devolver (0,0)/métricas viejas un frame más (en integrado
+  // con luz/spawner el primer layout tarda más y el clic caía fuera).
+  let pt = null
+  for (let i = 0; i < 30 && !pt; i++) {
+    const cand = await page(`(() => {
+      const v = window.__A.inv.main
+      const p = v.slotPos(${row}, ${col})
+      const m = v.metrics()
+      const cw = window.__A.shell.camera?.size ?? 0
+      return { x: p.x + m.entry / 2, y: p.y + m.entry / 2, entry: m.entry, cw }
+    })()`)
+    if (cand.entry > 0 && cand.x > 0 && cand.y > 0) pt = cand
+    else await sleep(150)
+  }
+  if (!pt) throw new Error(`clickInvSlot ${row},${col}: sin layout válido`)
   await mouse('mouseMoved', pt.x, pt.y)
   await mouse('mousePressed', pt.x, pt.y)
   await sleep(140)
