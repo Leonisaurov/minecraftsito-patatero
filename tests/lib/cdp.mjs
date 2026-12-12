@@ -21,6 +21,7 @@ export const OUT = process.env.MCP_TEST_OUT
   ?? new URL('../results/', import.meta.url).pathname
 
 let child = null
+let currentProfile = null
 let ws = null
 let nextId = 1
 let endpoint = null
@@ -73,6 +74,7 @@ export async function launch({
 } = {}) {
   endpoint = port ?? await freePort()
   profile ??= path.join(OUT, `chrome-profile-${process.pid}`)
+  currentProfile = profile
   await mkdir(profile, { recursive: true })
   const args = [
     '--headless=new',
@@ -267,4 +269,12 @@ export async function close() {
   try { child?.kill('SIGTERM') } catch {}
   ws = null
   child = null
+  // El perfil de Chromium pesa decenas de MB por suite: sin limpieza el
+  // disco de CI/desarrollo se llena de perfiles huérfanos.
+  if (currentProfile) {
+    const { rm } = await import('node:fs/promises')
+    await sleep(300)
+    try { await rm(currentProfile, { recursive: true, force: true }) } catch {}
+    currentProfile = null
+  }
 }
