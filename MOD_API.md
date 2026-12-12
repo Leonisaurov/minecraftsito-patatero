@@ -5,9 +5,11 @@ comportamientos salen del código actual (`assets/js/mods/api.js`); las citas
 `archivo:línea` son verificables en el árbol integrado. La guía práctica de
 creación de mods está en `MODDING.md`.
 
-El módulo exporta funciones sueltas y un objeto `api` con 20 métodos
-(`api.js:818-839`). Los mods importan las funciones desde
-`/assets/js/mods/api.js` (ejemplo real: `mods/test-mod/index.js:3-5`). El
+El módulo exporta funciones sueltas y un objeto `api` con 22 métodos
+(`api.js:1028-1051`, incluidos `registerEntity`/`registerEffect` de la
+segunda consolidación). Los mods importan las funciones con ruta relativa
+al documento (`../../assets/js/mods/api.js` desde `mods/<id>/`; ejemplo
+real: `mods/test-mod/index.js:3-5`). El
 loader importa además `warn`, `fail`, `onChange` y `setCurrentMod`
 (`assets/js/mods/loader.js:3-8`), que **no** forman parte del objeto `api`.
 
@@ -193,6 +195,95 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
   con `dispose()` al desactivar el mod, `game-shell.js:285-299`).
 - Devuelve `{id, create, mod}` o `null`.
 
+## Entidades y efectos (segunda consolidación)
+
+### `registerEntity(def)` — `api.js:480-522`
+
+- `def` = `{id, texture=id, width=1, height=1, health=10, gravity=22,
+  speed=2, collide=true, persistent=true, onSpawn, onUpdate, onDamage,
+  onDeath}`. Devuelve la entrada guardada o `null` tras avisar (nunca lanza).
+- Validación: objeto no-array; id válido y no duplicado; `texture` debe ser
+  un nombre de fichero plano `[A-Za-z0-9-]+` (sin barras ni extensión);
+  `width`/`height` en `[0.05, 8]`, `health` en `[0.01, 100000]`,
+  `gravity` en `[0, 200]`, `speed` en `[0, 50]` (números estrictos acotados,
+  `boundedNumber`); los handlers presentes deben ser funciones.
+  `collide`/`persistent` solo son `false` si son exactamente `false`.
+- **Rollback**: `clearMod` retira el tipo (`api.js:991-998`) y la fachada
+  despawnea sus instancias vivas al recibir `mod-disabled`
+  (`shell/entities.js:88-105`).
+
+#### `EntityHost` (`assets/js/game/entities.js`)
+
+- Instancia: objeto plano con `uid`, `typeId`, `health`, `data` (JSON
+  clonado, persistible), `position`/`velocity`/`size` (`Cord`) y accesores
+  `x/y/vx/vy/w/h` (`entities.js:72-130`). **No** implementa `update()`: su
+  física es propia del host (`entities.js:268-354`).
+- Física: gravedad del tipo × `effects.gravityOf(uid)`; colisión por ejes
+  con `isSolidAt` si `collide !== false`; sub-steps por **distancia**
+  recorrida (paso ≤ 0.25 teselas) con suelo temporal de 1/120 y tope de
+  240 pasos (`entities.js:308-345`); `w/h` siempre acotados a `[0.05, 8]`
+  en spawn, setters y restore (`entities.js:35-45`); velocidad X con cap
+  absoluto `min(150, max(4, speed*3))` y Y en `[-30, 30]`
+  (`entities.js:302-307`); máximo 200 instancias (`entities.js:28,190-191`).
+- Handlers: el ctx es `{entity, host, data, map, dt?, damage(n, src),
+  despawn(reason?)}` (`entities.js:158-168`); `onUpdate` puede fijar
+  `entity.vx/vy` y leer `entity.hitWall`/`on_ground`. En `damage()`,
+  `onDamage` puede vetar con `ctx.cancelled = true`
+  (`entities.js:246-260`) y el daño se multiplica por
+  `effects.damageTakenOf(uid)`. Si el tipo desaparece (mod off), la
+  instancia sale sin `onDeath` (`entities.js:277-288`).
+- Persistencia: `serialize()` solo incluye tipos con
+  `persistent !== false` (`entities.js:356-372`); `restore()` salta con
+  aviso los tipos no registrados (`entities.js:374-399`).
+- Fachada de juego: `__game.shell.entities` (`spawn`, `despawn`, `list`,
+  `get`, `damage`, `save`, `dispose` + `host`), instalada por
+  `shell/entities.js:33-153` con persistencia por mundo en
+  `mcp.world.entities.<worldId>` (debounce 700 ms + flush; `debug`
+  efímero). Ejemplo real: la demo `patata-corredora`
+  (`mods/test-mod/index.js:39-63`).
+
+### `registerEffect(def)` — `api.js:532-575`
+
+- `def` = `{id, name=id, duration=30, maxLevel=4,
+  modifiers:{speed, mining, gravity, damageTaken}}`. Devuelve la entrada o
+  `null` tras avisar.
+- Validación: objeto no-array; id válido y no duplicado; `duration` en
+  `(0, 3600]`; `maxLevel` entero estricto `1..10`; cada modificador presente
+  debe ser número finito en `[0.01, 10]` (las claves fuera de
+  `EFFECT_MODIFIERS` se ignoran, `api.js:524,559-566`); `name` se recorta a
+  64 caracteres o cae al id.
+- **Rollback**: `clearMod` retira el tipo (`api.js:1000-1006`); las
+  instancias vivas de un efecto retirado dejan de multiplicar (su
+  definición ya no existe, `game/effects.js:6-9`).
+
+#### `EffectHost` (`game/effects.js`) y consumo
+
+- Estado por objetivo (`'player'` o uid de entidad como string):
+  `apply(id, target, {duration, level})` refresca o aplica y devuelve copia
+  o `null` si el efecto no está registrado; `clear`, `list`, `has`, `tick`
+  y `clearAll` (`effects.js:42-139`).
+- Multiplicador efectivo de una clave = `∏ mult^level` compuesto en
+  espacio logarítmico con clamp final `[0.01, 100]`
+  (`effects.js:112-131`); helpers `speedOf`, `miningOf`, `gravityOf`,
+  `damageTakenOf` (`effects.js:133-136`). Sin host o sin efectos: `1`.
+- Instalación: `installEffects()` publica `__game.shell.effects`, avanza
+  los relojes en el hook `frame` (fase `after`) y limpia los efectos del
+  jugador al morir vía el hook `survival:death`
+  (`effects.js:159-194`).
+- **Dónde se consume** (lecturas defensivas, coste cero sin fachada):
+  - Velocidad del jugador: `speedOf('player')` multiplica la aceleración
+    horizontal (`game.js:184-192`).
+  - Gravedad: `gravityOf(target)` también en el host de entidades
+    (`world.js:133-156`, `entities.js:292-298`).
+  - Minería: `miningOf('player')` divide el tiempo necesario
+    (`mining.js:89-101`).
+  - Daño recibido: `damageTakenOf('player')` en `Survival.damage`;
+    un multiplicador `0` es inmunidad y retorna **antes** de sellar la
+    invulnerabilidad (`survival.js:262-276`).
+- Ejemplo real: `viento` (`speed: 1.5`, 30 s, hasta nivel 4) en
+  `mods/test-mod/index.js:65-72`. Se aplica por comando con
+  `/effect viento` (ver `COMMANDS.md`).
+
 ## Hooks
 
 ### `addHook(name, fn, options = {})` — `api.js:540-550`
@@ -208,8 +299,9 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
   - `game:boot` — al terminar la carga de mods (`assets/js/mods/boot.js:37`).
   - `commands:register` — tras cargar/activar mods (`loader.js:139,306`).
   - `world:generate` — generación de mundo (`game-shell.js:159`).
-  - `survival:mode`, `survival:rule`, `survival:damage` —
-    `survival.js:163,193,253` (vía `__mods.api.notify`, `survival.js:45-47`).
+  - `survival:mode`, `survival:rule`, `survival:damage`, `survival:death` —
+    `survival.js` (vía `__mods.api.notify`, `survival.js:45-47`); efectos
+    escucha `survival:death` para limpiar al jugador (`effects.js:170-172`).
 
 ### `removeHook(name, fn)` — `api.js:552-563`
 
@@ -229,20 +321,37 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
 
 ## Comandos y vistas
 
-### `registerCommand(name, handler)` — `api.js:581-595`
+### `registerCommand(name, handler)` — `api.js:753-787`
 
-- Quita las `/` iniciales de `name` y exige el patrón de id; `handler` debe
-  ser función. Devuelve `false` si es inválido o si el nombre está en
-  `RESERVED_COMMANDS` (ver arriba).
-- Guarda el handler crudo en `state.commands` (sin metadatos de uso o
-  prioridad: en `api.js` un segundo registro del mismo nombre sobrescribe).
-  El puente con la consola (`bridgeApi`,
+- Quita las `/` iniciales de `name` y exige el patrón de id. Devuelve
+  `false` si es inválido o si el nombre está en `RESERVED_COMMANDS` (ver
+  arriba; `summon` y `effect` están reservados porque son comandos core).
+- **Forma función** (compatibilidad): `registerCommand(name, fn)` guarda la
+  función tal cual en `state.commands`.
+- **Forma objeto**: `registerCommand(name, {run|handler, aliases, usage,
+  description, args})` se normaliza a `{run, aliases, usage, description,
+  args}` (`api.js:774-781`): `aliases` se filtra a strings no vacíos (máx.
+  8), `usage` por defecto es `/<name>`, `description` por defecto `''`.
+  Sin `run`/`handler` función devuelve `false`.
+- **`args` tipados** (`sanitizeCommandArgs`, `api.js:715-745`): array de
+  `{name, type, required, values}`; `type` por defecto `'string'` y debe
+  estar en `COMMAND_ARG_TYPES = block|item|entity|effect|gamemode|number|
+  selector|string` (una entrada inválida se descarta con aviso y el comando
+  se registra con el resto); `values` se filtra a strings (máx. 64) y manda
+  sobre el `type` al completar. Estos metadatos alimentan `/help` (los
+  comandos de mod enseñan usage+description; los del núcleo no se listan
+  con detalle, `shell/commands.js:362-364,664-675`) y el autocompletado por
+  tipo (`shell/commands.js:430-473`: `block`/`item`/`entity`/`effect`/
+  `gamemode` leen sus registros, `selector` ofrece `jugador`, `@p` y `#uid`
+  de las entidades vivas, `number`/`string` sin candidatos propios).
+- El puente con la consola (`bridgeApi`,
   `assets/js/shell/commands.js:149-218`) copia los comandos del registro al
-  registry de la consola, donde sí se aplican prioridades y alias
-  (`commands.js:300-354`; los alias del núcleo `?` e `i` están reservados
+  registry de la consola, donde se aplican prioridades y alias
+  (`commands.js:336-394`; los alias del núcleo `?` e `i` están reservados
   por propietario, `commands.js:37-38`).
-- Ejemplo real: `registerCommand('saluda', saluda)` y el alias de consola
-  `registerCommand('modsaludo', saluda)` (`mods/test-mod/index.js:13-18`).
+- Ejemplo real con ambas formas: `registerCommand('saluda', {run: saluda,
+  usage: '/saluda', description: '…', args: []})` y
+  `registerCommand('modsaludo', saluda)` (`mods/test-mod/index.js:18-24`).
 - Devuelve `true`/`false`.
 
 ### `registerView(tag, factory)` — `api.js:597-610`
@@ -261,8 +370,9 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
 - Devuelve el objeto `state` **vivo** (no una copia): `blocks`,
   `blockBases`, `items`, `textures`, `biomes`, `generators`, `recipes`,
   `smelts` (+ `smeltStacks`), `fuels` (+ `fuelStacks`), `gamemodes`,
-  `huds`, `commands`, `views`, `hooks`, `mods` (detalle del loader),
-  `warnings`, `errors`, `generation`, `listeners` (`api.js:45-79`).
+  `huds`, `entities`, `effects`, `commands`, `views`, `hooks`, `mods`
+  (detalle del loader), `warnings`, `errors`, `generation`, `listeners`
+  (`api.js:45-79`).
 - Mutar ese objeto fuera de los métodos de registro rompe los invariantes
   (pilas de fundición, dueños, overrides); los consumidores del juego lo
   leen en cada uso precisamente para ver el estado tras `clearMod`.
@@ -276,11 +386,11 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
   para que la consola pode su copia), generadores (si era el activo, vuelve
   a `'default'` y emite `generation`), biomas, vistas, recetas, y entradas
   de `smelts`/`fuels` restaurando el top anterior de la pila si queda; más
-  `gamemodes`, `huds` y los listeners registrados vía `onChange`
-  (`api.js:799-803`).
+  `gamemodes`, `huds`, `entities`, `effects` y los listeners registrados
+  vía `onChange` (`api.js:991-1018`).
 - Emite `{type: 'mod-disabled', mod, blocks, items, overrides, hooks,
   commands, commandRuns, generators, biomes, recipes, views, smelts,
-  fuels, gamemodes, huds}` (`api.js:810-814`).
+  fuels, gamemodes, huds, entities, effects}` (`api.js:1020-1024`).
 - El loader lo invoca tras persistir la desactivación en
   `mcp.mods.v1` (`loader.js:144-158`): si la escritura falla, el registro
   en vivo no se revierte.

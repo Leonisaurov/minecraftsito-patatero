@@ -31,15 +31,16 @@ mods/
 ```json
 {
     "mods": [
-        { "id": "test-mod", "path": "/mods/test-mod/mod.json", "enabled": true }
+        { "id": "test-mod", "path": "mods/test-mod/mod.json", "enabled": true }
     ]
 }
 ```
 
 Ejemplo real completo en el repo: `mods/mods.json:1-9`. Cada entrada exige
 `id` (`[a-z0-9-]+`) y `path` que cumpla
-`/mods/<id>/(mod\.json|index\.js)`; el loader rechaza entradas duplicadas o
-con ruta no permitida (`loader.js:247-257`, `validPath` `loader.js:160-162`).
+`/?mods/<id>/(mod\.json|index\.js)` — relativo al documento, para funcionar
+servido desde la raíz o bajo subdirectorio (GitHub Pages); el loader
+rechaza entradas duplicadas o con ruta no permitida (`loader.js:15,257-267`).
 
 ### `mods/<id>/mod.json` (manifiesto)
 
@@ -70,9 +71,10 @@ Reglas que impone el loader al leerlo (`loadManifest`, `loader.js:206-229`):
 
 Se importa con `import()` normal del navegador tras fijar el mod en curso
 (`setCurrentMod(id)`, `loader.js:294-301`), así que todo lo que registres
-al ejecutarse el módulo queda atribuido a tu mod. Importa la API desde la
-ruta absoluta `/assets/js/mods/api.js`, como hace el mod de prueba
-(`mods/test-mod/index.js:3-5`).
+al ejecutarse el módulo queda atribuido a tu mod. Importa la API con ruta
+relativa (`../../assets/js/mods/api.js` desde `mods/<id>/`), como hace el
+mod de prueba (`mods/test-mod/index.js:3-5`): las rutas del runtime son
+relativas para funcionar bajo subdirectorio.
 
 ## Ciclo de vida
 
@@ -129,7 +131,9 @@ Resumen; firmas y validación exacta en `MOD_API.md`.
 | `registerGamemode(def)` | Modo de juego (flags `instantBreak`/`damage`/`hunger`) | `Survival.modeDef()` (`game/survival.js:131-145`) — ver limitación abajo |
 | `registerHud({id, create})` | Vista HUD montada en `camera.ui` | Montaje en `game-shell.js:254-299` |
 | `addHook(name, fn, {priority})` | Reacción a eventos del juego (`frame`, `game:boot`, `survival:*`…) | `notify()` (`api.js:565-579`) |
-| `registerCommand(name, handler)` | Comando de consola nuevo | Puente `bridgeApi` (`shell/commands.js:149-218`) |
+| `registerEntity(def)` | Tipo de entidad con física propia y handlers | `EntityHost` (`game/entities.js`) vía `__game.shell.entities` |
+| `registerEffect(def)` | Efecto de estado con multiplicadores | `EffectHost` (`game/effects.js`) vía `__game.shell.effects` |
+| `registerCommand(name, handler)` | Comando de consola (función u objeto con metadatos `usage`/`description`/`args` tipados) | Puente `bridgeApi` (`shell/commands.js:149-218`) |
 | `registerView(tag, factory)` | Vista `ui/` nueva por tag | Registro de vistas |
 
 ### Metadato de herramienta en items (`tool`)
@@ -162,6 +166,79 @@ Ejemplo:
 ```js
 registerItem('pala-larga', {hand: {kind: 'long', angleDeg: -90}})
 ```
+
+### Entidades de mod (`registerEntity`)
+
+Un tipo de entidad es un registro; las instancias las lleva el
+`EntityHost` (`game/entities.js`), que aplica su propia física (gravedad
+del tipo × efecto `gravity`, colisión por ejes con `isSolidAt` si
+`collide`, sub-steps por distancia ≤ 0.25 con cap 240, tamaños acotados a
+`[0.05, 8]` y velocidad X con cap absoluto ≤ 150; detalle en `MOD_API.md`).
+Tus handlers reciben `{entity, host, data, map, dt?, damage, despawn}`;
+`entity.data` es cualquier JSON persistible y `entity.vx/vy` (o
+`velocity`) es tu entrada de movimiento. Ejemplo mínimo, reducido desde la
+demo real `patata-corredora` (`mods/test-mod/index.js:39-63`):
+
+```js
+registerEntity({
+    id: 'mi-bicho', texture: 'flor', width: 0.8, height: 0.8,
+    health: 6, gravity: 22, speed: 2, collide: true, persistent: true,
+    onSpawn(ctx) {
+        if (ctx.data.dir !== 1 && ctx.data.dir !== -1) ctx.data.dir = 1
+        ctx.entity.vx = ctx.data.dir * 2
+    },
+    onUpdate(ctx) {
+        const e = ctx.entity
+        if (e.hitWall) ctx.data.dir = ctx.data.dir === 1 ? -1 : 1
+        e.vx = ctx.data.dir * 2
+    },
+    onDamage(ctx) { ctx.data.hits = (ctx.data.hits ?? 0) + 1 },
+})
+```
+
+- Se invoca con `/summon mi-bicho [x] [y]` (imprime `mi-bicho#<uid>`) o por
+  código con `__game.shell.entities.spawn(...)`. Máximo 200 instancias.
+- Las instancias de tipos `persistent !== false` se guardan **por mundo**
+  en `mcp.world.entities.<worldId>` (dueño: `shell/entities.js`;
+  `debug` efímero). Al recargar, los tipos no registrados (mod off) se
+  saltan con aviso. Al desactivar tu mod, tus instancias vivas
+  desaparecen (sin `onDeath`: ya no hay código tuyo que las atienda).
+- Limitación honesta: no hay criaturas vanilla más allá de la demo del
+  test-mod; el host es el sistema, pero el contenido jugable de entidades
+  es hoy el que aporten los mods.
+
+### Efectos de estado (`registerEffect`)
+
+Un efecto declara multiplicadores por clave (`speed`, `mining`, `gravity`,
+`damageTaken`); el host compone `∏ mult^level` con clamp final
+`[0.01, 100]`. Se consume en velocidad del jugador, gravedad, minería y
+daño recibido (con `0` = inmunidad que no consume la invulnerabilidad;
+detalle y puntos exactos en `MOD_API.md`).
+
+```js
+registerEffect({id: 'viento', name: 'Viento', duration: 30, maxLevel: 4,
+                modifiers: {speed: 1.5}})
+```
+
+El jugador lo recibe con `/effect viento [jugador|@p|#uid] [duración]
+[nivel]`; por código, `__game.shell.effects.apply('viento', 'player')`.
+Los efectos del jugador se limpian al morir (hook `survival:death`).
+
+### Comandos con metadatos y `/summon`/`/effect` de usuario
+
+`registerCommand` acepta la forma función clásica o un objeto
+`{run, aliases, usage, description, args}` cuyos `args` tipados
+(`block|item|entity|effect|gamemode|number|selector|string`) alimentan el
+autocompletado y `/help` enseña tu `usage`+`description`
+(`MOD_API.md` §registerCommand). Como usuario de consola tienes además:
+
+- `/summon <entidad> [x] [y]` — invoca una entidad registrada; responde
+  `Invocado <id>#<uid> en (x, y)` y enumera las registradas si el id no
+  existe (`shell/commands.js:910-937`).
+- `/effect <efecto> [jugador|@p|#uid] [duración] [nivel]` — aplica un
+  efecto al jugador, al jugador más cercano o a la entidad `#uid`; errores
+  claros por id desconocido, objetivo inválido o duración/nivel inválidos
+  (`shell/commands.js:939-1003`).
 
 ### Hooks cancelables de rotura y colocación
 
@@ -206,7 +283,7 @@ Patrón de uso (el mismo que usan cofre y bloque de comandos,
 `shell/chest.js:40-49`, `shell/command-block.js:91-100`):
 
 ```js
-import {readVersioned, writeVersioned, registerSchema} from '/assets/js/shell/storage.js'
+import {readVersioned, writeVersioned, registerSchema} from '../../assets/js/shell/storage.js'
 
 const KEY = 'mcp.mymod.v1'
 registerSchema(KEY, {
@@ -222,6 +299,27 @@ Elige claves con tu propio prefijo (`mcp.<mod>.<cosa>.<worldId>` si es
 por mundo, como `mcp.world.chests.<id>`; el mundo `debug` es efímero y los
 bloques con persistencia lo excluyen de forma explícita).
 
+### Qué clave guarda cada sistema (y quién es su dueño)
+
+| Clave | Dueño | Qué guarda |
+|---|---|---|
+| `mcp.world.inventory.<worldId>` | `attachInventoryPersistence` en `game/inventory.js:550-614` (lo cablea `Survival`) | Bolsa por mundo: `data` por id + selección. La rejilla 2×2 es volátil y **nunca** persiste; cantidades con clamp `[1, 64]` al restaurar (`inventory.js:482-541`). **`/reset` NO vacía la bolsa persistida** (solo borra ediciones y reinicia salud/hambre): al recargar, la bolsa vuelve tal cual |
+| `mcp.world.workbench.<worldId>` | `shell/workbench.js:86-179` | Stash 3×3 por coordenada. Huérfano = se conserva y se restaura si reaparece una mesa en esa coordenada (sin pisar celdas ocupadas); en `debug`, solo stash de sesión en memoria |
+| `mcp.world.entities.<worldId>` | `shell/entities.js:42-72` | Instancias persistentes (`persistent !== false`), con su `data` |
+| `mcp.world.furnaces.<id>` / `mcp.world.chests.<id>` | `shell/furnace.js`, `shell/chest.js` | Estado por coordenada; con el mod de un ítem desactivado se conserva **por id sin transmutar** (fantasma de `blockForId`, `shell/edits.js:163-179`) y una receta retirada en caliente congela la cocción hasta que el horno se rompa (`shell/furnace.js:237-249`) |
+| `mcp.world.cmdblocks.<id>` | `shell/command-block.js` | Texto/modo/último resultado por coordenada |
+
+Todos los restores de estos sistemas tratan una versión futura como vacía
+sin sobrescribirla jamás (`status !== 'future'`, p. ej.
+`shell/furnace.js:55`, `shell/chest.js:55`, `shell/workbench.js:111`,
+`shell/command-block.js:105`).
+
+**Limitación del fantasma**: un ítem cuyo mod está desactivado se conserva
+por id, pero su gráfico es el de la celda base que reconstruye
+`blockForId` — visualmente puede no ser su textura real hasta que el mod
+vuelve y se resuelve contra su definición. El dato nunca se descarta ni se
+transmuta a otro tipo.
+
 ## Ejemplo mínimo completo
 
 A partir del mod de prueba real (`mods/test-mod/`). `mod.json` (ya citado
@@ -232,7 +330,7 @@ arriba) y este `index.js` equivalente reducido a lo esencial:
 
 import {
     registerBlock, registerCommand, registerGenerator,
-} from '/assets/js/mods/api.js'
+} from '../../assets/js/mods/api.js'
 
 // Bloque nuevo con la textura de 'pasto' (mods/test-mod/index.js:11).
 registerBlock('bloque-patata', {texture: 'pasto'})
@@ -263,7 +361,7 @@ más lo que registren los mods vía `registerSmelt`, consultado en cada uso
 (sin caché tras `clearMod`). Un mod puede fundir su propio material:
 
 ```js
-import {registerItem, registerSmelt, registerFuel} from '/assets/js/mods/api.js'
+import {registerItem, registerSmelt, registerFuel} from '../../assets/js/mods/api.js'
 
 // 1) El material de salida debe existir ANTES de registerSmelt:
 //    knownMaterialId acepta ids core o ya registrados (api.js:34-36).

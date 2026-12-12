@@ -10,8 +10,13 @@ limitaciones están al final, declaradas.
 ## Modos de activación
 
 El ajuste guardado es `touch: 'auto' | 'on' | 'off'`
-(`assets/js/shell/worlds.js:16-29,270-278`, elegible en Opciones) y el
-parámetro de URL manda sobre el ajuste (`shell/game-shell.js:237-243`):
+(`assets/js/shell/worlds.js:14,285-304`, elegible en Opciones) y el
+parámetro de URL manda sobre ese ajuste (`shell/game-shell.js:241-245`).
+La segunda consolidación añadió al mismo objeto `mcp.settings.v1` dos
+ajustes más, también en `#options`: `touchAimMode`
+(`absolute` por defecto, o `relative`) y `stickDeadzone` (zona muerta del
+stick, defecto `0.18`, rango `[0.05, 0.4]`)
+(`shell/worlds.js:17-22,43-47`; UI en `assets/js/main.js:258-269`).
 
 | Origen | Valor |
 |---|---|
@@ -24,31 +29,44 @@ Y `installTouchControls` solo crea el cluster si el modo es `on`, o si es
 o `(pointer: coarse)`) (`controls.js:128-149`). Con `off` no hay raíz en
 el DOM: no se crea nada que pintar (`main.css:37-38`).
 
-## Joystick analógico (historia en dos capas)
+## Joystick analógico: UNA curva (segunda consolidación)
 
-El stick de la izquierda es analógico de verdad para el eje X, y mantiene
-además la salida digital clásica por compatibilidad:
+El stick de la izquierda usa **una sola transformación** para magnitud,
+eje y salida digital — sin la doble zona muerta de la primera
+consolidación (`controls.js:43-83`):
 
-- **`axisX()`** (`controls.js:49-62`): lectura en `[-1, 1]` con zona muerta
-  `STICK_DEADZONE = 0.22`. Dentro de la zona muerta devuelve `0`; fuera,
-  renormaliza linealmente a `[0, 1]` en magnitud:
-  `sign(v) * min(1, (|v| - 0.22) / (1 - 0.22))`.
-  - Ojo a las dos zonas muertas: el cálculo geométrico del dedo ya aplica
-    un corte previo de `0.22 * radius` (`controls.js:276`), y `analogAxis`
-    vuelve a aplicar la misma constante sobre el valor normalizado.
-- **`axisY()`** existe con la misma función (`controls.js:52-55,280`), pero
-  el cableado de juego usa el eje X: `game.js` lee `axisX()` y escala la
-  aceleración horizontal con esa magnitud cuando el cluster está activo
-  (`controls.js:44-47` lo documenta; `game.js:157` consume el analógico y
-  lo pone a 0 si hay menú bloqueante o pulsación suprimida).
-- **Salida digital mantenida**: además del eje analógico, el stick sigue
-  manteniendo las teclas `a`/`d`/`s` (y emite el tap de salto con `w`/
-  espacio al empujar arriba) según umbrales `±0.38` sobre el componente
-  normalizado (`controls.js:283-317`). Teclado físico = digital; stick =
-  analógico en magnitud + digital en estado.
+```
+m       = magnitud cruda del pulgar en [0, 1] (distancia al centro / radio, recortada)
+shaped  = clamp((m − dz) / (1 − dz), 0, 1)      con dz = stickDeadzone (defecto 0.18)
+salida  = shaped ^ 1.6                           (signo del componente)
+```
+
+- **`axisX()`/`axisY()`** (`controls.js:72-92,321-334`): el vector crudo no
+  sufre ningún corte previo; la única zona muerta es la de la curva, y por
+  debajo de `dz` la salida es **0 exacto** (sin deriva). `dz` se lee del
+  ajuste persistido al empezar cada gesto (`controls.js:99-113`), nunca
+  por frame. `game.js` escala la aceleración horizontal con `axisX()`
+  cuando el cluster está activo (`game.js:180-192`); el teclado físico
+  sigue siendo digital todo/nada.
+- **Digitales de la misma salida**: las teclas `a`/`d`/`s` mantenidas y el
+  tap de salto al empujar arriba derivan de la salida ya moldeada con un
+  único umbral `±0.55` (`STICK_DIGITAL_THRESHOLD`, `controls.js:64,337-348`).
+  No hay segundo umbral sobre el valor crudo.
+- **Valores de la curva** (dz = 0.18 por defecto):
+
+  | Recorrido del stick | Salida | Digital |
+  |---|---:|---|
+  | 10 % | 0 (bajo la zona muerta) | — |
+  | 50 % | **0.2219** | No (≤ 0.55) |
+  | 80 % | ≈ 0.64 | Sí (> 0.55) |
+  | 100 % | 1 | Sí |
+
+  Limitación declarada y por diseño: a mitad de recorrido la salida es
+  pequeña (0.2219); el stick es fino en el centro y gana precisión, a
+  cambio de exigir más dedo para el digital completo.
 - El pulgar se desplaza con variables CSS `--stick-x`/`--stick-y` en
-  píxeles recortadas al aro (`controls.js:174-189`); sin estilo inline de
-  formas: la decide `main.css`.
+  píxeles recortadas al aro (`controls.js:335` y `setThumb`); sin estilo
+  inline de formas: la decide `main.css`.
 
 ## Botones de acción y simultaneidad
 
@@ -75,21 +93,29 @@ otro dedo + acción con un tercero funcionan a la vez, porque cada dedo es
 dueño de su zona y de su puntero (arnés C, ver `TESTING.md`). Esto se
 probó con punteros sintéticos CDP; no con hardware.
 
-## Apuntado absoluto con dueño por `pointerId`
+## Apuntado con dueño por `pointerId`: absoluto (defecto) o relativo
 
 El resto del canvas apunta como el ratón, pero con propiedad exclusiva
-(`inputs.js:145-148,212-240`):
+(`inputs.js:146-176,241-294`). El ajuste `touchAimMode` se lee **al empezar
+cada gesto**, no por frame:
 
 - El primer dedo táctil que toca el canvas se convierte en dueño
-  (`aimPointerId`) y fija `mouse.x/y` en coordenadas del canvas.
-- Los `pointermove` de **otros** dedos se ignoran hasta que el dueño
-  suelta (`pointerup`/`pointercancel`/`lostpointercapture` lo libera y la
-  mira se queda donde estaba).
-- Mientras hay dueño táctil, el ratón de escritorio no pisa la mira
-  (`inputs.js:202-210`).
-- Apuntar nunca mina ni coloca: estos eventos solo fijan posición; la
-  acción va por los botones del cluster.
-- `clearKeys()` también libera el dueño (`inputs.js:124-130`).
+  (`aimPointerId`); los `pointermove` de **otros** dedos se ignoran hasta
+  que el dueño suelta (`pointerup`/`pointercancel`/`lostpointercapture`
+  lo libera y la mira se queda donde estaba). Mientras hay dueño, el ratón
+  de escritorio no pisa la mira (`inputs.js:231-239`), y `clearKeys()`
+  también libera el dueño y el ancla.
+- **Absoluto** (`absolute`, defecto): la mira va al dedo,
+  `mouse.x/y = posición del puntero` en el canvas.
+- **Relativo** (`relative`): al bajar el dedo se ancla la posición del
+  puntero y la de la mira, y esta se mueve desde ahí:
+  `mira = anclaMira + (puntero − anclaPuntero) × 1.6`
+  (`AIM_RELATIVE_SENSITIVITY = 1.6`, `inputs.js:156,265-275`), con clamp a
+  los límites internos del canvas. Bajar el dedo **no** hace saltar la
+  mira; soltar y volver a tocar **reancla** en la posición actual de la
+  mira (no hay arrastre acumulado entre gestos).
+- Apuntar nunca mina ni coloca en ningún modo: estos eventos solo fijan
+  posición; la acción va por los botones del cluster.
 
 ## Comportamiento bajo menús
 
@@ -133,3 +159,8 @@ creativo o cualquier vista modal), el cluster se oculta y deja de emitir
 - El eje Y analógico se calcula y se expone (`axisY()`), pero el
   movimiento vertical del juego sigue siendo digital (arriba = salto por
   tap, abajo = tecla `s` mantenida).
+- **Curva suave en el centro**: con la zona muerta por defecto (0.18), al
+  50 % del recorrido la salida es 0.2219 y el digital no salta hasta
+  superar 0.55 (≈ 75 % del recorrido). Es el comportamiento diseñado de la
+  curva `^1.6`, no un fallo; quien lo prefiera puede bajar `stickDeadzone`
+  en Opciones (mínimo 0.05).

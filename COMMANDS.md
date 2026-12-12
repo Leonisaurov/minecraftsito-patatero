@@ -1,16 +1,14 @@
 # COMMANDS — Comandos de consola (tabla real)
 
 Tabla construida desde el registro base de `assets/js/shell/commands.js`
-(`registerBaseline`, `commands.js:552-977`) y el puente con mods
-(`bridgeApi`, `commands.js:149-218`). Si un comando no está aquí ni lo
-registra un mod, no existe: la consola responde «Comando desconocido»
-(`commands.js:526-532`).
+(`registerBaseline`) y el puente con mods (`bridgeApi`). Si un comando no
+está aquí ni lo registra un mod, no existe: la consola responde «Comando
+desconocido».
 
 La consola se abre con backtick o `/`, `Esc` cierra, `Enter` ejecuta,
-`↑`/`↓` recorren el historial (guardado en `mcp.console.v1`, máx. 50,
-`commands.js:11-13,270-294`) y `Tab` completa (`completeInfo`,
-`commands.js:422-458`). El parseo admite comillas dobles/simples con
-escapes y un máximo de 16 tokens (`parseArgs`, `commands.js:51-69`).
+`↑`/`↓` recorren el historial (guardado en `mcp.console.v1`, máx. 50) y
+`Tab` completa (`completeInfo`). El parseo admite comillas dobles/simples
+con escapes y un máximo de 16 tokens (`parseArgs`).
 
 ## Coordenadas: enteros y `~N` relativos
 
@@ -30,7 +28,7 @@ escapes y un máximo de 16 tokens (`parseArgs`, `commands.js:51-69`).
 
 | Comando | Sintaxis | Semántica 2D y notas | Confirmación |
 |---|---|---|---|
-| `/help` (alias `/?`) | `/help` | Lista comandos y alias registrados (`commands.js:553-562`). Los alias del núcleo `?` e `i` no puede secuestrarlos un mod (`commands.js:37-38`). | No |
+| `/help` (alias `/?`) | `/help` | Lista comandos y alias registrados; los comandos **de mods** se listan además con su `usage` y `description` si los declararon (`commands.js:664-675`). Los alias del núcleo `?` e `i` no puede secuestrarlos un mod (`commands.js:37-38`). | No |
 | `/give` | `/give <bloque> [n]` | Añade `n` unidades al hotbar (defecto 1), con la cantidad acotada a `1..64` y entregada una a una vía `add_item` (`commands.js:564-581`). Resuelve bloques core y registrados por mods (`resolveBlock`, `commands.js:71-92`). | No |
 | `/set` | `/set <bloque> [x] [y]` | Coloca un bloque en la coordenada (defecto: `~` del jugador/fuente). Rechaza bedrock `y<=0` antes de colocar (`commands.js:583-624`). | **Sí, siempre** |
 | `/setblock` | `/setblock <bloque> [x] [y]` | Alias semántico de `/set`: misma función (`commands.js:620-624`). | **Sí, siempre** |
@@ -43,7 +41,7 @@ escapes y un máximo de 16 tokens (`parseArgs`, `commands.js:51-69`).
 | `/mod` | `/mod <list\|enable\|disable> [id]` | Lista mods del loader o activa/desactiva uno (`commands.js:871-906`). Sin loader disponible lo dice y no cambia nada. | **Sí, para enable/disable** (`commands.js:898-904`) |
 | `/clear` | `/clear` | Limpia el registro visible de la consola (`commands.js:908-912`). | No |
 | `/save` | `/save` | Guarda el delta de ediciones del mundo actual y reporta bloque(s)/chars o el motivo del fracaso (cuota, límites) (`commands.js:914-937`). | No |
-| `/reset` | `/reset` | Borra las ediciones del mundo y reinicia salud/hambre vía la fachada (`commands.js:939-954`). | **Sí, siempre** |
+| `/reset` | `/reset` | Borra las ediciones del mundo y reinicia salud/hambre vía la fachada. **No vacía la bolsa persistida** (`mcp.world.inventory.<id>` sobrevive al reset; solo se borra con `keepInventory=false` al morir o vaciando a mano). | **Sí, siempre** |
 | `/confirm` | `/confirm` | Ejecuta la acción pendiente (una sola; una nueva petición reemplaza a la anterior) (`commands.js:460-469,956-970`). | — |
 | `/cancel` | `/cancel` | Descarta la acción pendiente (`commands.js:471-476,972-976`). | — |
 | `/say` | `/say <texto…>` | Escribe el texto como línea del registro de la consola (`commands.js:669-679`). | No |
@@ -51,6 +49,8 @@ escapes y un máximo de 16 tokens (`parseArgs`, `commands.js:51-69`).
 | `/gamerule` | `/gamerule <regla> [valor]` | Sin valor consulta; con valor fija vía `listRules/getRule/setRule`. Reglas core: `keepInventory` (bool, `true`), `fallDamage` (bool, `true`), `hungerDrain` (número `>=0`, `1`) (`survival.js:13-17,168-196`). Sin fachada instalada, error explícito (`commands.js:700-731`). | No |
 | `/time` | `/time [query\|day\|night\|set <n>]` | Hora del mundo en ticks: `0` = día, `13000` = noche, rango `0..24000` (`WORLD_TIME_*`, `commands.js:22-36,733-752`). Se expone en `__game.shell.time` para teñir el cielo (`game-shell.js:301-308,327`). | No |
 | `/execute` | `/execute run <comando…>` · `/execute at <x> <y> run <comando…>` | Ejecuta otro comando por el registro central; con `at`, los `~N` del comando interno parten de esa coordenada (`commands.js:754-781`). | No (salvo la del comando interno) |
+| `/summon` | `/summon <entidad> [x] [y]` | Invoca una entidad registrada por un mod en la coordenada (`~N` como cualquier comando) e imprime `Invocado <entidad>#<uid> en (x, y)` (`commands.js:910-937`). Id desconocido: error que enumera las registradas; sin sistema de entidades instalado, error explícito. | No |
+| `/effect` | `/effect <efecto> [jugador\|@p\|#uid] [duración] [nivel]` | Aplica un efecto registrado al jugador (defecto, también `jugador`/`@p`/`@s`), al jugador más cercano (`@p`) o a la entidad `#uid`. Duración en segundos y nivel enteros opcionales; responde con los segundos restantes y el nivel aplicados (`commands.js:939-1003`). Id desconocido u objetivo inexistente: error claro. | No |
 
 Comandos de mods: entran por el puente `bridgeApi`
 (`commands.js:149-218`) y se quitan del registry de la consola al
@@ -60,24 +60,41 @@ Ejemplo: `/saluda` y `/modsaludo` del mod de prueba
 
 ## Lo que NO está soportado (y por qué)
 
-- **`/summon` y `/effect`**: están reservados en el registro de mods
-  (`api.js:8-13`) y en la consola (`commands.js:15-20`), pero **no**
-  registrados como comandos: al ejecutarlos, la consola responde
-  «/`summon` no soportado en 2D: este juego no tiene entidades ni
-  efectos» (`commands.js:526-531`). No se fingen ni aparecen en `/help`.
+Desde la segunda consolidación `/summon` y `/effect` **sí existen** como
+comandos del núcleo (entidades y efectos de mods, ver filas de la tabla).
+Siguen reservados en el registro de mods —ningún mod puede reemplazarlos
+(`api.js:8-13`, `commands.js:15-20`)— y el antiguo error «no soportado en
+2D» desapareció con ellos.
+
+Lo que sigue sin existir:
+
 - **Subcomandos extra de `/execute`** (`as`, `positioned`, `rotated`,
   `if`/`unless`, `store`, etc.): la implementación solo acepta `run` y
-  `at … run`; cualquier otra cosa devuelve el mensaje de uso
-  (`commands.js:763-776`).
+  `at … run`; cualquier otra cosa devuelve el mensaje de uso.
 - **Cualquier otro nombre** no registrado: «Comando desconocido: /x. Usa
-  /help.» (`commands.js:531`). No hay lista oculta de comandos a medias.
-- `/gamemode <modo-de-mod>`: registrado ≠ aplicable, todavía (ver arriba).
+  /help.». No hay lista oculta de comandos a medias.
 - `/gamerule` sin la fachada de supervivencia instalada: error, no silencio.
+- `/summon`/`/effect` sin las fachadas de entidades/efectos instaladas, o
+  con ids no registrados: error explícito que enumera lo registrado (ver
+  tabla), nunca un fallo silencioso.
+- El resto de la tabla conserva intacta su semántica de la primera
+  consolidación (confirmaciones incluidas; verificado comando a comando
+  contra `registerBaseline`).
 
 ## Autocompletado
 
-`completeInfo` (`commands.js:422-458`) sugiere, según el argumento que se
-escribe (`argumentCandidates`, `commands.js:373-416`):
+`completeInfo` sugiere, según el argumento que se escribe
+(`argumentCandidates` + `candidatesFromMeta`,
+`shell/commands.js:430-522`). Primero mandan los **metadatos tipados** del
+comando (`args[i].type`, con `values` explícitos por delante de todo):
+
+- `block`: ids de bloque registrados (sin `air`); `item`: ids de `ITEMS` y
+  del registro de items; `entity`: tipos de entidad registrados;
+  `effect`: efectos registrados; `gamemode`: `creative`, `survival` y los
+  registrados; `selector`: `jugador`, `@p` y `#<uid>` de cada entidad viva
+  (con su tipo como etiqueta); `number`/`string`: sin candidatos propios.
+
+Sin metadato útil para ese argumento, manda el mapa fijo por comando:
 
 - Nombres de comando y alias por prefijo.
 - `/set`, `/give`, `/setblock`: ids de bloque (sin `air`) en el argumento 0.
@@ -88,6 +105,8 @@ escribe (`argumentCandidates`, `commands.js:373-416`):
 - `/execute`: `run` y `at`.
 - `/mod`: `list/enable/disable` y los ids del loader.
 - `/world`: ids de mundos guardados (aunque la ejecución informa del actual).
+- `/summon` y `/effect` completan por sus propios metadatos (`entity` en el
+  argumento 0; `effect` y `selector` en `/effect`).
 
 ## Bloques de comandos (ejecución sin jugador)
 

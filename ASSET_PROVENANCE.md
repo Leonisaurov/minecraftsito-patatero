@@ -75,11 +75,10 @@ inventario, horno, mesa, cofre y creativo.
 ## Fuente Caskaydia: licencia real leída de la propia TTF (cons2)
 
 - Único archivo de fuente: `assets/fonts/Caskaydia.ttf` (**2 834 952 bytes**),
-  cargada como FontFace local `url(/assets/fonts/${path}.ttf)` por
-  `assets/js/graphics/fonts.js:3-4` (¡ruta absoluta: en subdirectorio/Pages
-  esa URL apunta a la raíz del dominio y la fuente no carga; deuda de una
-  línea para quien posea `fonts.js`, fuera del alcance de C) y activada con
-  `loadFont('Caskaydia')` en `game.js:22` y `main.js:19`.
+  cargada como FontFace local `url(assets/fonts/${path}.ttf)` — ruta
+  **relativa** desde cons2 (`assets/js/graphics/fonts.js:3-4`, commit
+  `a404869`), para que funcione bajo subdirectorio (GitHub Pages) — y
+  activada con `loadFont('Caskaydia')` en `game.js:22` y `main.js:19`.
 - **Tabla `name` de la TTF** (parseada con `struct` en cons2, registros
   plataforma 3,1 y 1,0 idénticos): familia `CaskaydiaMono NFM`, subfamilia
   `Regular`, nombre completo `CaskaydiaMono NFM Regular`, PostScript

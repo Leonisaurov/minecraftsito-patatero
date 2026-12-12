@@ -1,8 +1,76 @@
 # CHANGELOG
 
 Entradas por consolidación. Los hashes son de la rama `integrate-on-remote`
-(`git log` al documentar: HEAD `ea238c3`, 28 commits por delante de
-`origin/main`; sin push en esta sesión, como ya avisaba `COORDINATION.md`).
+(`git log` al documentar cons2: HEAD `464b6b1`).
+
+## Segunda consolidación — Entidades, efectos, persistencias y publicación
+
+### Frente A — Entidades, efectos y comandos con metadatos
+
+- `registerEntity`/`registerEffect` en `mods/api.js` con validación y
+  rollback en `clearMod`; hosts `EntityHost` (física propia: colisión
+  `isSolidAt`, sub-steps por distancia ≤ 0.25 con cap 240, clamp `w/h`
+  [0.05, 8], cap absoluto de velocidad X ≤ 150) y `EffectHost`
+  (`∏ mult^level` en espacio logarítmico con clamp final [0.01, 100],
+  limpieza al morir vía `survival:death`); instalación shell con
+  persistencia `mcp.world.entities.<id>` (debug efímero, tipos off
+  saltados con aviso) y fachadas `__game.shell.entities`/`effects` (`66e3149`,
+  cableado `82e7b62`).
+- Correcciones del crítico A: tunneling por distancia, clamp de
+  multiplicadores de efecto y alias fantasma (`a8d80d2`); cap absoluto de
+  `vx` 150 y clamp de tamaño Symbol-safe (`b6ce4f0`).
+- Comandos: `registerCommand` acepta función o forma objeto
+  `{run, aliases, usage, description, args}` con tipos de argumento
+  (`block/item/entity/effect/gamemode/number/selector`); autocompletado por
+  tipo y `/help` con usage+description de los comandos de mods. `/summon`
+  y `/effect` pasan a ser comandos reales (antes: error «no soportado en
+  2D»); consola y bloques de comandos comparten el mismo registro sin
+  cambios semánticos de presupuesto.
+- Rendimiento medido (`tests/perf-cons2.mjs`, sin optimizaciones aplicadas
+  a partir de la medición): conclusión rebajada «sin regresión detectada
+  sobre el ruido del entorno headless». Detalle en `PERFORMANCE.md`.
+- Rutas relativas en todo el runtime (catálogo, imports de mods, fuente)
+  para servir desde subdirectorio; la fuente se carga como
+  `assets/fonts/Caskaydia.ttf` relativa (`66e3149`, `a404869`).
+
+### Frente B — Persistencias y ciclo de vida mod-off
+
+- Stash de mesa persistente por coordenada
+  (`mcp.world.workbench.<worldId>`): se conserva el huérfano y se restaura
+  si reaparece una mesa en la coordenada; en `debug`, solo sesión.
+- Bolsa persistente por mundo (`mcp.world.inventory.<worldId>`, dueño
+  `attachInventoryPersistence`): serializa `data` por id y selección, clamp
+  de cantidad [1, 64] al restaurar, fantasma por id si el mod está off; la
+  rejilla 2×2 nunca persiste. `/reset` NO vacía la bolsa persistida.
+- Horno/cofre con mod off: el restore conserva por id sin transmutar; una
+  receta retirada en caliente congela la cocción; guards
+  `status !== 'future'` en los restores de horno, cofre, mesa y bloque de
+  comandos (`3384dc7` para este último). Cierre del crítico en dos rondas:
+  bolsa persistente y guards (`61e2efa`), clamp de cantidad en restore,
+  camino fantasma tras recarga y payload hostil en progression (`464b6b1`).
+
+### Frente C — Táctil, arte y publicación
+
+- Joystick de una sola curva: zona muerta ajustable `stickDeadzone`
+  (defecto 0.18, rango [0.05, 0.4]), salida `^1.6`, digitales desde la
+  misma salida con umbral 0.55; al 50 % la salida es 0.2219 por diseño.
+  Apuntado relativo opcional (`touchAimMode`, sensibilidad 1.6) junto al
+  absoluto. Ambos ajustes viven en `#options`, persistidos en
+  `mcp.settings.v1` (`2cabc80`).
+- Arte: cabezas de pico/pala rehechas; herramientas, stick y carbon a
+  256 px (pico 1141 B, stick 884 B…); GUI pergamino `workbench-gui.png` /
+  `chest-gui.png` en mesa y cofre (`1ed8efe`).
+- Publicación: GitHub Pages desde `integrate-on-remote` (workflow
+  `pages.yml`, insignia «Versión de pruebas» visible en `index.html`),
+  CI con la batería completa (`.github/workflows/ci.yml`) y arneses
+  incorporados al repo con runner central (`3725123`); font relativa y
+  assert de `axisX` alineados en el integrador (`a404869`).
+
+### Verificación cons2
+
+- Batería local `tests/run-all.mjs`: RUN-ALL OK (integrado); `progression`
+  54/54; `entities-probe` 25/25; `perf-cons2` sin veredicto (medición).
+  Detalle en `TESTING.md`.
 
 ## 2026-12-11 — Consolidación de los frentes A/B/C
 

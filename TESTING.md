@@ -1,11 +1,18 @@
 # TESTING — Cómo servir, ejecutar arneses y qué cubren
 
-No hay tests ni CI dentro del repo: la verificación vive en arneses
-externos con Chromium headless sobre un servidor estático local. Este
-documento dice cómo ejecutarlos y qué resultados dio la consolidación
-2026-12-11 (los conteos PASS/FAIL de la tabla son los reportados por el
-orquestador desde sus worktrees; los arneses sobre el árbol integrado se
-ejecutan apuntando al servidor de este repo).
+La batería vive **dentro del repo** desde `3725123`: `tests/run-all.mjs`
+levanta su propio servidor estático (puerto `MCP_TEST_PORT`, defecto 8977),
+ejecuta las suites en secuencia y guarda los logs por suite en
+`tests/results/logs/` (`tests/run-all.mjs:1-31,44-50`). Es también lo que
+corre la CI de GitHub (`.github/workflows/ci.yml`). Este documento dice
+cómo ejecutarla y qué resultados dieron las dos consolidaciones (los
+conteos se citan tal como los reportó el orquestador).
+
+```
+node tests/run-all.mjs            # batería completa (assets-check + navegador)
+node tests/assets-check.mjs       # solo sintaxis JS y integridad de recursos
+node tests/perf-cons2.mjs         # rendimiento cons2 (no es PASS/FAIL)
+```
 
 ## Servir el juego
 
@@ -20,6 +27,8 @@ python3 -m http.server 8765
 - Mundo de pruebas: `game.html?world=debug` (plano, horno colocado,
   materiales de prueba; efímero, no persiste).
 - Forzar táctil en escritorio: `?touch=1`; quitarlo: `?touch=0`.
+- Versión web de pruebas: GitHub Pages desde `integrate-on-remote`
+  (workflow `pages.yml`; ver `README.md`).
 
 ## Arneses de la consolidación
 
@@ -33,7 +42,7 @@ node /data/home/Develop/.tmp/consolidacion-20261211-O2pL0h/a/verify-a.mjs http:/
 
 | Arnés | Ruta | Qué cubre |
 |---|---|---|
-| A — motor/mods/comandos | `a/verify-a.mjs` | Registro de mods (pilas smelts/fuels con rollback, gamemodes, HUDs, validación estricta), comandos nuevos (`setblock`, `fill` ≤4096, `say`, `kill`, `gamerule`, `time`, `execute run\|at`), bloque de comandos (modos, cadena, presupuesto 8/tick) y errores honestos de `/summon`/`/effect` |
+| A — motor/mods/comandos | `a/verify-a.mjs` | Registro de mods (pilas smelts/fuels con rollback, gamemodes, HUDs, validación estricta), comandos nuevos (`setblock`, `fill` ≤4096, `say`, `kill`, `gamerule`, `time`, `execute run\|at`), bloque de comandos (modos, cadena, presupuesto 8/tick); en cons2, `/summon` y `/effect` reales con errores claros para ids desconocidos |
 | A2 — comandos, segunda pasada | `a/verify-a2.mjs` | Repaso de comandos y bloque sobre la integración (`a2` vive dentro de `a/`, no en un directorio `a2/`) |
 | B — supervivencia/contenido | `b/verify-b.mjs` (+ `b/verify-b2.mjs`) | Minería temporizada y grieta, herramientas y durezas, mesa 3×3, cofre de 27 ranuras, fundición dinámica (`tronco→carbon`), gamerules y progresión de recetas |
 | B integrado | `b/verify-b-integrated.mjs` | Lo mismo, ejecutado contra el árbol ya integrado (es el que da 47/48, ver notas de obsolescencia) |
@@ -42,6 +51,10 @@ node /data/home/Develop/.tmp/consolidacion-20261211-O2pL0h/a/verify-a.mjs http:/
 | Sonda de mesa real | `mesa-probe.mjs` (raíz del dir. de consolidación) | La mesa 3×3 sobre el juego real integrado (cubre lo que el assert obsoleto de `verify-b` ya no refleja) |
 | Física/puntero | `/data/home/Develop/.tmp/cam-col-verify/physics-verify.mjs` (+ `pointer-verify.mjs`) | Contrato de movimiento preservado (velocidad, sub-steps, salto) y selección de tile/puntero, fuera de la consolidación pero re-ejecutados como regresión |
 | Rendimiento | `perf.mjs` | Benchmark de frames idle/moving en `debug` (ver `PERFORMANCE.md`; no es PASS/FAIL) |
+| **Cons2 — batería en el repo** | `tests/run-all.mjs` | Suites: `assets-check`, physics, pointer, consolidation a/a2/b/b2/b3/c, probes (fuga, mesa, c1, hooks), **entities** y **progression** (`tests/run-all.mjs:15-31`). Las mismas suites viven ahora en `tests/browser/consolidation/` |
+| Entidades | `tests/browser/consolidation/entities-probe.mjs` | Host de entidades: spawn/física/colisión, persistencia, mod-off, `/summon` y efectos sobre entidades |
+| Progresión | `tests/browser/consolidation/progression.mjs` | Recorrido completo del juego: minería→herramientas→mesa/cofre/horno, persistencia de bolsa y stash de mesa, ciclo de vida mod-off (fantasma por id, guards de versión futura) |
+| Rendimiento cons2 | `tests/perf-cons2.mjs` | Frías/calientes, fases, bucle síncrono, escena pesada (ver `PERFORMANCE.md`; **no es PASS/FAIL**, produce JSON) |
 
 Capturas `antes/despues` de cada frente quedaron en los mismos
 directorios (`a/`, `b/`, `c/`) junto a los arneses; no forman parte del
@@ -86,14 +99,26 @@ juego: son aserciones escritas contra estados intermedios.
    47/48 integrado. La sonda `mesa-probe.mjs` sobre el juego real es la
    evidencia válida para la mesa integrada.
 
+## Resultados de la segunda consolidación (integrado, HEAD `464b6b1`)
+
+| Prueba | Resultado |
+|---|---|
+| Batería local `tests/run-all.mjs` | **RUN-ALL OK** (incluye entities y progression; logs en `tests/results/logs/`) |
+| `progression.mjs` | **54/54 PASS** |
+| `entities-probe.mjs` | **25/25 PASS** |
+| `perf-cons2.mjs` | Sin veredicto PASS/FAIL: medición (frías/calientes, fases, escena pesada); ver `PERFORMANCE.md` |
+
+La misma batería corre en GitHub Actions (`.github/workflows/ci.yml`:
+`tests/assets-check.mjs` + `tests/run-all.mjs` con Chrome headless) en
+push a `integrate-on-remote`/`main` y en pull requests.
+
 ## Notas
 
 - Los resultados históricos de arneses anteriores a la consolidación
-  (integration, worldgen, ui-port, etc.) siguen registrados en
-  `README.md` §Verificación; no se re-ejecutaron como parte de esta tabla.
-- `perf.mjs` no aprueba ni suspende: produce un JSON comparable (ver
-  `PERFORMANCE.md`). La fila «después» ya está medida (p50 idéntico
-  16.7 ms antes/después; ver allí el detalle y su sesgo headless).
-- Ningún arnés forma parte del deploy: el repo no tiene herramienta de
-  publicación (surge.sh sigue sirviendo la versión legacy, sin cambios en
-  esta consolidación).
+  (integration, worldgen, ui-port, etc.) ya no viven en el repo; no se
+  afirma su resultado en esta tabla.
+- `perf.mjs` y `tests/perf-cons2.mjs` no aprueban ni suspenden: producen
+  JSON comparable (ver `PERFORMANCE.md`).
+- Los arneses **no** forman parte del artefacto de Pages (el workflow
+  publica solo runtime: HTML + `assets/` + `mods/`). surge.sh sigue
+  sirviendo la versión legacy, sin cambios.

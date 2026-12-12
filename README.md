@@ -12,6 +12,8 @@ python3 -m http.server 8765
 
 Abre `http://127.0.0.1:8765/index.html` para el menú o `http://127.0.0.1:8765/game.html?world=<id>` para entrar directo a un mundo. `boot.js` debe resolverse antes que `game.js`/`main.js`; ambos HTML lo garantizan. Para probar lo último integrado (horno, inventario, texturas) usa **`game.html?world=debug`**: mundo efímero con suelo plano, un horno en `(10,8)`, muestras de bloques y `trigo-4`, tronco y empanadillas en el inventario.
 
+Versión web de pruebas (rama `integrate-on-remote`, publicada por GitHub Pages con la insignia «Versión de pruebas» en el menú): **https://leonisaurov.github.io/minecraftsito-patatero/**. Es solo de pruebas: no toca `main` ni el despliegue histórico de surge.sh.
+
 ## Controles
 
 - `WASD` / flechas — moverse
@@ -20,7 +22,7 @@ Abre `http://127.0.0.1:8765/index.html` para el menú o `http://127.0.0.1:8765/g
 - `H` — comer (en supervivencia); `G` — alternar supervivencia/creativo
 - Clic izquierdo mantenido — minar el bloque apuntado (en supervivencia progresa con grieta según dureza/herramienta; en creativo rompe al instante); clic derecho — colocar, o abrir horno/mesa/cofre/bloque de comandos (o comer si tienes comida en la mano)
 - Backtick o `/` — abrir consola; `Esc` cierra; `Enter` ejecuta; `↑`/`↓` historial; `Tab` completa
-- "Controles táctiles" en Opciones: `Auto` / `Siempre` / `Nunca`
+- "Controles táctiles" en Opciones: `Auto` / `Siempre` / `Nunca`; además, ajustes de joystick (zona muerta del stick, pasos de 0.05) y de apuntado táctil (`Absoluto`/`Relativo`), persistidos en `mcp.settings.v1` — detalle en `ANDROID_CONTROLS.md`
 
 El estado de entrada vive en `assets/js/inputs.js`: ratón en coordenadas relativas al canvas, teclas ignoradas mientras se escribe y todo soltado al perder el foco.
 
@@ -36,7 +38,7 @@ Cada mundo se genera de forma determinista a partir de su semilla (`new Map(seed
 
 ## Mods
 
-Catálogo en `mods/mods.json`; cada mod lleva `mod.json` (id, versión, `apiVersion`, dependencias) e `index.js`. El de prueba (`mods/test-mod/`) registra `bloque-patata` (con textura `pasto`; el trigo conserva la suya a propósito), los comandos `/saluda` y `/modsaludo` y el generador `test-mod-plano`. La API (`assets/js/mods/api.js`) permite registrar u overrides de bloques, items (con metadatos `tool`/`hand`), texturas, biomas, generadores, recetas, fundiciones y combustibles (`registerSmelt`/`registerFuel`), comandos, vistas, HUDs y gamemodes (`registerGamemode`), además de hooks — incluidos los cancelables `block:break:before` y `block:place:before`; ids y comandos del núcleo quedan reservados. Activar/desactivar se hace en `#mods` o con `/mod`; al desactivar se revierte lo aportado. Para un menú con inventario propio, `assets/js/ui/InventoryGrid.js` construye las filas y la hotbar enlazadas a `inventory.revision`: se sincronizan solas y se ocultan/conservan como el inventario real. Guía completa en `MODDING.md` y referencia en `MOD_API.md`.
+Catálogo en `mods/mods.json`; cada mod lleva `mod.json` (id, versión, `apiVersion`, dependencias) e `index.js`. El de prueba (`mods/test-mod/`) registra `bloque-patata` (con textura `pasto`; el trigo conserva la suya a propósito), los comandos `/saluda` y `/modsaludo` y el generador `test-mod-plano`. La API (`assets/js/mods/api.js`) permite registrar u overrides de bloques, items (con metadatos `tool`/`hand`), texturas, biomas, generadores, recetas, fundiciones y combustibles (`registerSmelt`/`registerFuel`), comandos (con metadatos `usage`/`description`/`args` tipados), vistas, HUDs y gamemodes (`registerGamemode`), entidades y efectos (`registerEntity`/`registerEffect`: el test-mod trae la demo `patata-corredora` y el efecto `viento`), además de hooks — incluidos los cancelables `block:break:before` y `block:place:before`; ids y comandos del núcleo quedan reservados. Activar/desactivar se hace en `#mods` o con `/mod`; al desactivar se revierte lo aportado. Para un menú con inventario propio, `assets/js/ui/InventoryGrid.js` construye las filas y la hotbar enlazadas a `inventory.revision`: se sincronizan solas y se ocultan/conservan como el inventario real. Guía completa en `MODDING.md` y referencia en `MOD_API.md`.
 
 ## Consola y comandos
 
@@ -59,8 +61,10 @@ Catálogo en `mods/mods.json`; cada mod lleva `mod.json` (id, versión, `apiVers
 | `/save` | guarda el delta del mundo |
 | `/reset` | borra ediciones, pide `/confirm` |
 | `/confirm`, `/cancel`, `/clear` | confirmar, cancelar, limpiar log |
+| `/summon <entidad> [x] [y]` | invoca una entidad registrada por un mod (imprime `<entidad>#<uid>`); id desconocido enumera las registradas |
+| `/effect <efecto> [jugador\|@p\|#uid] [duración] [nivel]` | aplica un efecto registrado al jugador o a una entidad |
 
-`~N` es relativo a la selección/jugador. Los comandos de mods también entran aquí. El historial se guarda en `mcp.console.v1`. `/summon` y `/effect` no existen (no hay entidades ni efectos en 2D): responden un error honesto, no se fingen. Autocompletado contextual con `Tab` (comandos, bloques, modos, reglas, hora). Detalle y límites en `COMMANDS.md`.
+`~N` es relativo a la fuente (jugador, bloque de comandos o `/execute at`). Los comandos de mods también entran aquí. El historial se guarda en `mcp.console.v1`. Autocompletado contextual con `Tab` por tipos de argumento (bloque, item, entidad, efecto, modo, selector, número…) además de comandos, reglas y hora. Detalle y límites en `COMMANDS.md`.
 
 ## Supervivencia
 
@@ -76,7 +80,7 @@ La mesa (`trabajo`) se fabrica con 4 `wood` en el crafteo personal (2×2) y se a
 
 ## Persistencia
 
-Todo en `localStorage`, versionado por `assets/js/shell/storage.js`: `mcp.worlds.v1`, `mcp.settings.v1`, `mcp.mods.v1`, `mcp.console.v1`, `mcp.world.edits.<id>`, `mcp.world.survival.<id>`, `mcp.world.furnaces.<id>`, `mcp.world.chests.<id>` y `mcp.world.cmdblocks.<id>` (configuración y último resultado de cada bloque de comandos). Los formatos anteriores sin campo `v` se tratan como v0 y se migran a v1; una versión futura nunca se sobrescribe y un JSON corrupto nunca se borra en lectura (al escribir encima se conserva antes una copia `<clave>.corrupt.<ts>`). El delta de terreno se escribe observando `map.onSet` (sin envolver `get`/`set_map`), con debounce de 1,5 s y flush al ocultar o cerrar la pestaña. Solo se guardan las celdas tocadas por el jugador: el terreno generado sin tocar se omite. `map.cords` es la fuente de verdad.
+Todo en `localStorage`, versionado por `assets/js/shell/storage.js`: `mcp.worlds.v1`, `mcp.settings.v1` (incluye ajustes táctiles), `mcp.mods.v1`, `mcp.console.v1`, `mcp.world.edits.<id>`, `mcp.world.survival.<id>`, `mcp.world.inventory.<id>` (bolsa por mundo; `/reset` no la vacía), `mcp.world.workbench.<id>` (stash de mesa por coordenada), `mcp.world.entities.<id>` (entidades persistentes), `mcp.world.furnaces.<id>`, `mcp.world.chests.<id>` y `mcp.world.cmdblocks.<id>` (configuración y último resultado de cada bloque de comandos). Los formatos anteriores sin campo `v` se tratan como v0 y se migran a v1; una versión futura nunca se sobrescribe y un JSON corrupto nunca se borra en lectura (al escribir encima se conserva antes una copia `<clave>.corrupt.<ts>`). El delta de terreno se escribe observando `map.onSet` (sin envolver `get`/`set_map`), con debounce de 1,5 s y flush al ocultar o cerrar la pestaña. Solo se guardan las celdas tocadas por el jugador: el terreno generado sin tocar se omite. `map.cords` es la fuente de verdad.
 
 ## Arte
 
@@ -91,17 +95,18 @@ Salida en `assets/images/` (y `favicon.ico`) y en `assets/images/variants/`. Es 
 
 ## Verificación
 
-No hay tests ni CI dentro del repo. La verificación de la consolidación
-2026-12-11 vive en arneses externos con Chromium headless; cómo
-servirlos, qué cubre cada uno y qué resultados dieron está en
-`TESTING.md` (incluidas tres expectativas de arneses de frente ya
-obsoletas sobre el árbol integrado, documentadas allí). Resumen:
+La batería vive dentro del repo (`tests/run-all.mjs`, con servidor propio
+y logs por suite) y corre también en CI (`.github/workflows/ci.yml`).
+Cómo ejecutarla, qué cubre cada suite y qué resultados dieron ambas
+consolidaciones está en `TESTING.md`. Resumen cons1:
 física 5/5, frente A 31/31 (+18/18 adversativos), frente B 48/48
 (+13/13 y 9/9 adversativos), frente C 30/30, más sondas integradas de
 mesa real, fuga de input §15, hooks cancelables y rendimiento
-(`PERFORMANCE.md`). Los arneses históricos citados en revisiones
-anteriores (`integration`, `worldgen`, `ui-port`, …) ya no están en
-disco en esas rutas; no se afirma su resultado en esta consolidación.
+(`PERFORMANCE.md`). En cons2 la batería integrada da RUN-ALL OK
+(`progression` 54/54, `entities-probe` 25/25) y `tests/perf-cons2.mjs`
+mide rendimiento sin veredicto. Los arneses históricos citados en
+revisiones anteriores (`integration`, `worldgen`, `ui-port`, …) ya no
+están en disco; no se afirma su resultado en esta consolidación.
 
 ## Limitaciones conocidas
 
@@ -111,5 +116,5 @@ disco en esas rutas; no se afirma su resultado en esta consolidación.
 - Un mod ejecuta JavaScript con confianza plena en el contexto de la página (sin sandbox): instalar un mod es ejecutar su código. Ver `MODDING.md`.
 - `/save` usa singular para un bloque (`Guardado 1 bloque`) y plural para varios.
 - El antiguo `assets/js/ui.js` se eliminó: la UI real está en `assets/js/ui/`.
-- Los arneses de verificación están fuera del repo y no forman parte del deploy.
-- surge.sh sigue sirviendo la versión legacy; aquí no hay herramienta de deploy.
+- Los arneses de verificación viven en `tests/` y no forman parte del artefacto de Pages (solo runtime del juego).
+- surge.sh sigue sirviendo la versión legacy; la versión de pruebas actual se publica en GitHub Pages desde `integrate-on-remote` (enlace arriba).

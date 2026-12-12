@@ -95,3 +95,45 @@ Las optimizaciones de arriba están verificadas en código; el delta
 cronometrado honesto es: **frame típico sin cambio, coste de arranque
 mayor por contenido nuevo**. En dispositivo Android real no se midió
 nada en esta sesión (solo emulación), y no se extrapolan estos números.
+
+## Segunda consolidación: medición de A y conclusión rebajada
+
+Arnés propio en el repo: `tests/perf-cons2.mjs` (cabecera líneas 1-18),
+que escribe `tests/results/perf-cons2-<tag>.json`. Método:
+
+- **10 corridas frías** (perfil de Chromium nuevo) + **10 calientes**
+  (mismo perfil recargando), idle+moving de 5 s con mean/p50/p95/p99/máx y
+  tiempo de carga.
+- **Fases** sim/render/UI desde `__game.debug().perf` y un **bucle
+  síncrono sin rAF** (N actualizaciones de mundo a dt fijo) para separar
+  el coste real del throttling headless.
+- Coste de hooks `notify` con/sin listener, guardados
+  (edits/supervivencia), **exploración de 60 s** caminando (chunks, heap,
+  cords), **escena pesada** (50 hornos + 20 bloques de comandos, 5 en
+  `repeat`) y mods on/off (test-mod).
+
+Resultados reportados por el frente A sobre el árbol integrado (los JSON
+de esa corrida viven en su worktree, no en este árbol; no se copian
+números que no estén aquí):
+
+| Medida | Resultado (moving salvo nota) |
+|---|---|
+| Carga fría (mediana de 10) | 5222 ms [4103–6111] |
+| Carga caliente (mediana de 10) | 2297 ms |
+| Fase sim | ≈ 0.78 ms/frame |
+| Fase render | ≈ 1.71 ms/frame |
+| Fase UI | ≈ 0.11 ms/frame |
+| Bucle síncrono sin rAF | 0.187 ms/iteración |
+
+Conclusión oficial, literal y rebajada: **«sin regresión detectada sobre
+el ruido del entorno headless»**. No se afirma «sin culpable»: el suelo
+de ruido (rAF con throttling, raster software, servidor estático local)
+impide aislar culpables concretos, y las cargas bajo servidor local no
+representan un despliegue con CDN/HTTP2.
+
+**No se aplicaron optimizaciones a partir de esta medición**: A midió y
+concluyó; no hubo cambios de rendimiento derivados de estos números. La
+única reducción de peso de cons2 vino del frente C por otra vía —las
+texturas de herramientas/stick/carbon bajaron a 256 px, p. ej. `pico.png`
+1141 B y `stick.png` 884 B en disco (`tools/generate_graphics.py:1135-1142`)—,
+que llega como contenido, no como optimización medida.
