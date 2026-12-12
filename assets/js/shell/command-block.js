@@ -101,7 +101,8 @@ export function installCommandBlock(options = {}) {
             validate: value => value && typeof value === 'object' ? null
                 : new Error('estado del bloque de comandos inválido'),
         })
-        const saved = readVersioned(key).value
+        const read = readVersioned(key)
+        const saved = read.status === 'future' ? null : read.value
         const entries = saved?.blocks
         if (entries && typeof entries === 'object') {
             for (const [coord, record] of Object.entries(entries)) {
