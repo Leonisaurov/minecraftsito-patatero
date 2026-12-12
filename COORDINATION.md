@@ -280,3 +280,130 @@ restore de B en Workbench/Chest no se toca), `shell/creative.js` (visual),
 (persistencia/progresión no dependen de A/C) → A (entidades/efectos) →
 C (visual/táctil/rutas/fuente) → verificación Pages. Cada frente pasa por
 `critico` (modo B) antes de cerrar y re-verificación tras integrar.
+
+---
+
+# Etapa III — Mundo Vivo (desde be594b1, checkpoint-cons2-974101a)
+
+Base: batería completa verde en CI y en local sobre 974101a (+ commit de
+limpieza de perfiles CDP). Sin reconstruir sistemas: animales/cultivos/biomas
+son contenido vanilla registrado por las MISMAS APIs de mods.
+
+## Contratos compartidos (firmas que los tres frentes consumen)
+- **Entidades** (`api.registerEntity` ampliado): `frames:{idle:[tex],walk:[texA,texB],hurt?:tex}`,
+  `behavior:'wander'` (id de registro), `drops:[{item,amount,chance}]`,
+  `natural:{biomes:[ids], weight, maxNearby, hours:[from,to]|'day'|'night'}`,
+  `hostile:{damage, range, cooldownMs}` opcional, `persistent` (todo),
+  `interact?(ctx)` vía comportamiento. `api.registerBehavior(id, fn)` con
+  `fn(ctx, dt)` pudiendo escribir `ctx.entity.vx` y `ctx.state`.
+  `api.registerParticleKind(id, def)` y `api.registerLightBlock(id, radius)`
+  (registros nuevos, rollback por clearMod).
+- **Spawning** (`shell/spawn.js`, A): tick cada 2 s con presupuesto (máx 4
+  intentos/tick), solo tipos con `natural`, superficie válida (sólido
+  debajo + aire encima, luz>0 para pasivos), distancia al jugador 9–24
+  tiles, tope por tipo `maxNearby` en radio 24; naturales no persistentes
+  desaparecen a >48 tiles del jugador; `data.tamed|named` ⇒ persistente
+  siempre. Hostiles solo si la regla `hostiles` (bool, def. true) está
+  activa y de noche. Vanilla se registra en `game/vanilla-animals.js`
+  (owner `core`, nunca se desregistra) ANTES de que el orquestador instale
+  entidades.
+- **Combate** (seam en `game.js`, A): con ataque mantenido o pulsado, si
+  hay una entidad viva a ≤2.5 tiles en el lado de la mira/lado del jugador,
+  se ataca a la entidad (daño por metadato de herramienta en mano o 1 a
+  puño, cooldown 350 ms, retroceso `vx += facing*3`, swing) EN VEZ de
+  minar ese frame; si no, minería como hasta ahora. Interactuar (clic
+  derecho / botón COLOCAR) sobre una entidad ejecuta su `interact`
+  (alimentar/obtener) antes que colocar bloque.
+- **Cultivos** (`api.registerCrop`, B en `game/crops.js`):
+  `{id, seedItem, stages:[blockId...], growSeconds:[...per stage], drops}`,
+  creciendo por marcas de tiempo de un reloj agrícola persistido
+  (sin tick por bloque: la etapa se calcula al consultar/persistir).
+  Host en `shell/farms.js`: clave `mcp.world.farms.<id>`
+  `{clock, farms:{'x,y':{crop, plantedAt, stageClaimed}}}`; la labrada y la
+  hidratada son BLOQUES (`labrada`, `labrada-humeda` con adyacencia a
+  `agua`); plantar = INTERACT con la semilla en mano sobre labrada;
+  azada = INTERACT con azada sobre pasto/tierra → labrada. Trigo conserva
+  sus bloques/fases y su horno; cosechar trigo-4 da trigo-4 + semilla con
+  probabilidad. Papa y zanahoria: 3 etapas cada una.
+- **Alimentos**: tabla `FOODS` en `game/blocks.js` (B) por id
+  `{hunger}` consultada por survival (registerFood de mods sigue mandando).
+  Nuevos: papa cruda, papa cocida (horno), zanahoria, huevo, huevo cocido
+  (horno), leche (interact vaca con cubo). Drenaje de hambre: sin cambios
+  de ritmo salvo que la progresión medida lo justifique (documentar).
+- **Durabilidad**: `entry.durability` (usos restantes) solo en herramientas;
+  `stackLimitFor(id)=1` para herramientas en `blocks.js`; mismo tipo solo
+  fusiona si igual durabilidad. Consumo: 1 por bloque roto, 1 por labrar,
+  1 por golpe a entidad. Al llegar a 0 el stack se rompe. Persiste en bolsa
+  (serialize), cofres y stash (serialización espejo con clamp [0,100000]).
+- **Minerales** (B, en `map.js` solo menas): `carbon-mineral` (franja
+  somera bajo superficie) e `hierro-mineral` (profundo) deterministas por
+  coordenada como las menas actuales; drops: carbon / hierro crudo
+  (`hierro-crudo` fundible a `lingote-hierro`). Cobre: NO (sin utilidad).
+- **Biomas** (C, en `map.js` solo biomas/vegetación): `montana` (altura
+  alta, piedra aflorando, árboles escasos) y `patatero` (colinas suaves con
+  parches de papa silvestre) como ids nuevos en `biomeAt` con transiciones
+  por la misma función continua (sin cortes: los umbrales se suavizan con
+  el ruido ya existente). NO romper determinismo de mundos existentes:
+  los biomas previos conservan su función; los nuevos se añaden por encima
+  de altura/humedad sin cambiar la salida para coordenadas de los antiguos
+  salvo solape documentado.
+- **Día/noche** (C, `shell/time.js`): el tiempo avanza solo
+  (`dayLength` regla de supervivencia en segundos, defecto 600, clamp
+  [120, 3600] vía B en survival rules), persiste en
+  `mcp.world.time.<id>`, `/time` sigue mandando (setWorldTime compartido).
+  Noche nunca negra: el suelo mínimo de luz ambiental lo fija C.
+- **Iluminación** (C, `game/lighting.js`): canvas offscreen de luz
+  recomputado SOLO al invalidarse (cambio de bloque vía map.onSet, cambio
+  de franja horaria, resize); nivel por tesela = ambiente(hora, profundidad
+  bajo superficie) + emisores registrados (`api.registerLightBlock`,
+  radio en tiles, caída lineal). Se dibuja tras el terreno y antes de la
+  UI con composite multiply oscuro. Sin luz cacheada por frame.
+- **Partículas** (C, `game/particles.js`): pool con presupuesto (máx 300),
+  `burst(x,y,kind,n)`; kinds por defecto chip/sparkle/dust/heart/hit;
+  mods registran kinds por `registerParticleKind`. Escucha hooks
+  `block:break:after`/`block:place:after`/`survival:damage` y aterrizaje
+  por hook de frame (sin tocar game.js salvo el seam de aterrizaje si hace
+  falta: prefiere hook de frame leyendo vy→suelo).
+- **Sonidos** (A, `game/audio.js`): Web Audio sintetizado (sin ficheros):
+  osciladores/ruido con envolventes para minar-romper, colocar, salto,
+  aterrizaje, daño, comer, fabricar, abrir cofre/menús, cosechar, golpe a
+  criatura y graznidos ocasionales de animales. Fachada
+  `__game.shell.audio {play(name), setSfxVolume, ctx()}`; contexto creado
+  tras el primer gesto (política autoplay); volúmenes `sfxVolume` en
+  settings (defecto 0.7). Instalación en game-shell por el orquestador
+  desde `installAudio({settings})` (firma de A). Sin música.
+- **Texturas C obligatorias**: animales `gallina-0/1, cerdo-0/1, vaca-0/1,
+  oveja-0/1, papaseta-0/1, acechador-0/1`; cultivos `papa-1..3,
+  zanahoria-1..3`; `labrada, labrada-humeda`; `antorcha, carbon-mineral,
+  hierro-mineral`; ítems `azada, pico-hierro, espada, espada-piedra,
+  espada-hierro, lingote-hierro, hierro-crudo, semilla-trigo, semilla-papa,
+  papa, papa-cocida, zanahoria, huevo, huevo-cocido, leche, cubo, lana`;
+  vegetación `arbusto`, flores nuevas y `piedra-suelta` si el diseño de C
+  las usa en generación. Todo por `tools/generate_graphics.py`.
+
+## Reparto de archivos
+- A: `mods/api.js`, `game/entities.js`, `game/effects.js` (solo si hace
+  falta), `shell/entities.js`, `shell/spawn.js`, `game/vanilla-animals.js`,
+  `game/audio.js`, hunks de combate/interact en `game.js`, `world.js` solo
+  si el host lo exige, `mods/test-mod/*` (demo de comportamiento/efecto de
+  partícula no: demo de comportamiento personalizado), `tests/browser/consolidation/animals-probe.mjs`.
+- B: `game/crops.js`, `shell/farms.js`, `game/blocks.js`, `game/crafting.js`,
+  `game/furnace.js`, `game/inventory.js`, `game/player.js` (do(): labrar,
+  plantar/cosechar vía INTERACT/ATTACK con reglas de cultivos),
+  `game/survival.js` (FOODS + regla dayLength/hostiles + daño ya cableado),
+  `shell/workbench.js` (sin cambios cons2 salvo que el stash lo exija),
+  `game/map.js` (SOLO menas), `assets/js/graphics/game_assets.js` (entradas
+  aditivas), `tests/browser/consolidation/agriculture-probe.mjs` y extensión
+  de `progression.mjs` solo si el recorrido cambia (lo decide B y lo
+  documenta).
+- C: `game/camera.js` (fondos tras el terreno + capa de luz), `game/lighting.js`,
+  `shell/time.js`, `game/particles.js`, `game/map.js` (SOLO biomas/vegetación),
+  `tools/generate_graphics.py`, `assets/images/*`, `game/held.js` (solo
+  ajustes con captura), `ui/*` (pulido de ajustes nuevos), `shell/controls.js`
+  e `inputs.js` SOLO si la selección de criaturas exige ajuste (verificar
+  antes), `index.html`/`game.html` (nada salvo insignia ya presente).
+- Orquestador: `shell/game-shell.js` (instala farms/spawn/audio/time/
+  lighting/particles + registra vanilla-animals/crops antes de cargar
+  entidades/farms), `game.js` seams no cedidos, `tests/run-all.mjs`,
+  docs y skill. Orden: B (cultivos/minerales base para C/A) y A pueden
+  solapar trabajo; C integra texturas que A/B consumen por contrato.
