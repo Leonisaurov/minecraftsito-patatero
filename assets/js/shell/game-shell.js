@@ -318,9 +318,10 @@ export async function installShell(options = {}) {
         get value() { return getWorldTime() },
         get time() { return getWorldTime() },
         getWorldTime,
-        setWorldTime,
+        // Escribir por la fachada pública persiste ya (día/noche cons2-C).
+        setWorldTime: value => dayCycle.setWorldTime(value),
         get: () => getWorldTime(),
-        set: value => setWorldTime(value),
+        set: value => dayCycle.setWorldTime(value),
     }
 
     const facade = {

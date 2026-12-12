@@ -861,15 +861,22 @@ export function createCommands(options = {}) {
             usage: '/time [day|night|set <n>|query]',
             description: 'Consulta o fija la hora del mundo (0=día, 13000=noche, 0-24000).',
             run: (args, ctx) => {
+                // Fijar la hora persiste YA vía el ciclo (shell/time.js),
+                // no espera al guardado periódico ni a pagehide.
+                const setAndSave = v => {
+                    const r = setWorldTime(v)
+                    try { globalThis.__game?.shell?.dayCycle?.save?.() } catch {}
+                    return r
+                }
                 const sub = String(args[0] ?? '').toLowerCase()
                 if (!sub || sub === 'query')
                     return `Hora del mundo: ${getWorldTime()} (día=${WORLD_TIME_DAY}, noche=${WORLD_TIME_NIGHT}, rango 0-${WORLD_TIME_MAX}).`
                 if (sub === 'day')
-                    return `Hora fijada a ${setWorldTime(WORLD_TIME_DAY)} (día).`
+                    return `Hora fijada a ${setAndSave(WORLD_TIME_DAY)} (día).`
                 if (sub === 'night')
-                    return `Hora fijada a ${setWorldTime(WORLD_TIME_NIGHT)} (noche).`
+                    return `Hora fijada a ${setAndSave(WORLD_TIME_NIGHT)} (noche).`
                 if (sub === 'set') {
-                    const value = setWorldTime(args[1])
+                    const value = setAndSave(args[1])
                     if (value == null)
                         return ctx.error(`Hora inválida: ${args[1] ?? '(vacía)'}; usa un entero 0-${WORLD_TIME_MAX}.`)
                     return `Hora fijada a ${value}.`
