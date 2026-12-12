@@ -19,7 +19,7 @@
  * entity.data (JSON; ver serialize()).
  */
 import { Cord } from '../ui/measures/cord.js'
-import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
+import { BLOCKS, ITEMS, ENTITY_GRAPHICS } from '../graphics/game_assets.js'
 import { ctx, draw_image } from '../canvas.js'
 import { isSolidAt } from './blocks.js'
 import { getRegistries } from '../mods/api.js'
@@ -43,6 +43,15 @@ export function materialForId(id) {
     const real = BLOCKS[id] ?? ITEMS[id]
     if (real)
         return real
+    // Frames de entidades vanilla: 'gallina-1' → ENTITY_GRAPHICS.gallina[1]
+    // (el mapa va por especie; el sufijo -N es el índice de frame).
+    if (ENTITY_GRAPHICS && typeof id === 'string') {
+        const m = /^(.*)-(\d+)$/.exec(id)
+        const frames = ENTITY_GRAPHICS[m ? m[1] : id]
+        const frame = Array.isArray(frames) ? frames[m ? Number(m[2]) : 0] : frames
+        if (frame)
+            return frame
+    }
     let stub = stubGraphics.get(id)
     if (!stub) {
         stub = { name: id, img: null }
