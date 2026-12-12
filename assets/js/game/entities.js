@@ -103,7 +103,10 @@ function bodyBlocked(map, x, y, w, h) {
 function graphicFor(texture) {
     if (typeof texture !== 'string')
         return null
-    return BLOCKS[texture] ?? ITEMS[texture] ?? null
+    // Misma resolución que materialForId (incl. ENTITY_GRAPHICS por especie
+    // e índice); el stub sin imagen cuenta como ausente (rectángulo).
+    const resolved = materialForId(texture)
+    return (resolved?.img ?? resolved)?.width ? resolved : null
 }
 
 function makeInstance(host, def, opts) {
