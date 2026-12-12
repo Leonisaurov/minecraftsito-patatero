@@ -139,10 +139,10 @@ async function main() {
       const execSummon = await window.__commands.execute('/summon zombie')
       const execEffect = await window.__commands.execute('/effect speed')
       const viaFacade = window.__commands.registerCommand('summon', () => 'pwned')
-      return { rSummon, rEffect, execSummon, execEffect, viaFacadeNull: viaFacade === null }
+      return { rSummon, rEffect, execSummon, execEffect, viaFacadeName: viaFacade?.name ?? null }
     })()`)
     check('[7] api.registerCommand summon/effect rechazado (reservado)', reserved.rSummon === false && reserved.rEffect === false, JSON.stringify(reserved).slice(0, 200))
-    check('[7] /summon y /effect son reales: ids desconocidos dan error claro (sin pwned)', /Entidad desconocida: zombie/.test(reserved.execSummon) && /Efecto desconocido: speed/.test(reserved.execEffect) && reserved.viaFacadeNull === true, JSON.stringify({ s: reserved.execSummon, e: reserved.execEffect }))
+    check('[7] /summon y /effect son reales: ids desconocidos dan error claro (sin pwned)', /Entidad desconocida: zombie/.test(reserved.execSummon) && /Efecto desconocido: speed/.test(reserved.execEffect) && reserved.viaFacadeName === 'summon', JSON.stringify({ s: reserved.execSummon, e: reserved.execEffect, via: reserved.viaFacadeName }))
 
     // (5) HUD mínimo: solo draw monta; sin draw no monta y avisa
     clearEvents()
