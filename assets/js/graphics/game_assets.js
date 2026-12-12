@@ -61,7 +61,6 @@ export const BLOCKS = {
     'zanahoria-1': dry('zanahoria-1'),
     'zanahoria-2': dry('zanahoria-2'),
     'zanahoria-3': dry('zanahoria-3'),
-<
 }
 
 /**
@@ -74,7 +73,7 @@ export const ITEMS = {
     pala: dry('pala'),
     hacha: dry('hacha'),
     carbon: dry('carbon'),
-<    // Etapa III (C+B): ítems visuales (metadata en game/blocks.js de B):
+// Etapa III (C+B): ítems visuales (metadata en game/blocks.js de B):
     // azada, progresión de hierro, espadas y alimentos/semillas.
     azada: dry('azada'),
     'pico-hierro': dry('pico-hierro'),
