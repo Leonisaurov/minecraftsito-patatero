@@ -75,8 +75,19 @@ try {
     const pass = r.code === 0
     if (!pass) {
       failures++
-      console.log(`FAIL (${(r.ms / 1000).toFixed(1)}s) — últimas líneas:`)
-      for (const line of r.lines.slice(-30)) console.log(`    ${line}`)
+      console.log(`FAIL (${(r.ms / 1000).toFixed(1)}s) — líneas de fallo (log completo en tests/results/logs/):`)
+      const interesting = r.lines.map((line, i) => [line, i])
+        .filter(([line]) => /FAIL|"pass": false|Error|error/.test(line))
+      const shown = new Set()
+      for (const [, i] of interesting.slice(0, 12)) {
+        for (let j = Math.max(0, i - 2); j <= Math.min(r.lines.length - 1, i + 6); j++) {
+          if (shown.has(j)) continue
+          shown.add(j)
+          console.log(`    ${r.lines[j]}`)
+        }
+      }
+      if (!interesting.length)
+        for (const line of r.lines.slice(-15)) console.log(`    ${line}`)
     } else {
       console.log(`PASS (${(r.ms / 1000).toFixed(1)}s) ${r.tail.slice(0, 220)}`)
     }

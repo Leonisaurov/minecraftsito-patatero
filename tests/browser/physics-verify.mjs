@@ -77,8 +77,16 @@ async function testDtClamp() {
     while (performance.now() - t0 < 140) {}
     return performance.now() - t0
   })()`)
-  await sleep(220)
-  const samples = await stopSampler()
+  // Polling: en CI el rAF puede tardar en entregar el frame post-stall;
+  // la ventana fija de 220 ms no siempre lo capturaba (falso negativo).
+  // El contrato no cambia: todo lastDt entregado debe ser ≤ 0.05.
+  let samples = []
+  for (let i = 0; i < 25; i++) {
+    await sleep(120)
+    samples = await evaluate(`window.__samples || []`)
+    if (samples.some(s => s.rawDt > 0.05)) break
+  }
+  samples = await stopSampler()
   const maxRaw = Math.max(0, ...samples.map(s => s.rawDt))
   const maxDelivered = Math.max(0, ...samples.map(s => s.lastDt))
   const overClamp = samples.filter(s => s.lastDt > 0.05 + EPS).length
