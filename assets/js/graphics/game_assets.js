@@ -39,7 +39,7 @@ export const BLOCKS = {
     wood: dry('wood'),
     'cat-flower': dry('cat-flower'),
     cofre: dry('cofre'),
-    // Etapa III (C): entradas VISUALES aditivas. La metadata (pasable/
+    // Etapa III (C+B): entradas VISUALES aditivas. La metadata (pasable/
     // drop/dureza) es del frente B en game/blocks.js: nieve (sólida),
     // arbusto/flor-azul/flor-amarilla/piedra-suelta/papa-silvestre
     // (pasables; papa-silvestre con drop `papa`), labrada(-humeda),
@@ -61,6 +61,7 @@ export const BLOCKS = {
     'zanahoria-1': dry('zanahoria-1'),
     'zanahoria-2': dry('zanahoria-2'),
     'zanahoria-3': dry('zanahoria-3'),
+<
 }
 
 /**
@@ -73,7 +74,8 @@ export const ITEMS = {
     pala: dry('pala'),
     hacha: dry('hacha'),
     carbon: dry('carbon'),
-    // Etapa III (C): ítems visuales (metadata en game/blocks.js de B).
+<    // Etapa III (C+B): ítems visuales (metadata en game/blocks.js de B):
+    // azada, progresión de hierro, espadas y alimentos/semillas.
     azada: dry('azada'),
     'pico-hierro': dry('pico-hierro'),
     espada: dry('espada'),
@@ -90,7 +92,7 @@ export const ITEMS = {
     'huevo-cocido': dry('huevo-cocido'),
     leche: dry('leche'),
     cubo: dry('cubo'),
-    lana: dry('lana'),
+<    lana: dry('lana'),
 }
 
 /**

@@ -2,6 +2,7 @@
 
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { getRegistries } from "../mods/api.js"
+import { isToolId, maxDurabilityFor } from "./blocks.js"
 
 const RECIPES = []
 
@@ -73,6 +74,52 @@ registe_recipe([
     [null, stick],
 ], { type: ITEMS.hacha, amount: 1 })
 
+// --- Etapa III-B: azada, hierro y espadas (mesa 3×3; `null` = vacía obligatoria) ---
+// Azada: 2 wood en horizontal arriba + 2 stick en L hacia abajo.
+registe_recipe([
+    [BLOCKS.wood, BLOCKS.wood, null],
+    [null, stick, null],
+    [null, stick, null],
+], { type: ITEMS.azada, amount: 1 })
+
+registe_recipe([
+    [ITEMS['lingote-hierro'], ITEMS['lingote-hierro'], ITEMS['lingote-hierro']],
+    [null, stick, null],
+    [null, stick, null],
+], { type: ITEMS['pico-hierro'], amount: 1 })
+
+registe_recipe([
+    [BLOCKS.wood],
+    [BLOCKS.wood],
+    [stick],
+], { type: ITEMS.espada, amount: 1 })
+
+registe_recipe([
+    [BLOCKS.cobblestone],
+    [BLOCKS.cobblestone],
+    [stick],
+], { type: ITEMS['espada-piedra'], amount: 1 })
+
+registe_recipe([
+    [ITEMS['lingote-hierro']],
+    [ITEMS['lingote-hierro']],
+    [stick],
+], { type: ITEMS['espada-hierro'], amount: 1 })
+
+// Cubo: 3 lingotes en V (esquinas superiores + centro); reutilizable (leche).
+registe_recipe([
+    [ITEMS['lingote-hierro'], null, ITEMS['lingote-hierro']],
+    [null, ITEMS['lingote-hierro'], null],
+], { type: ITEMS.cubo, amount: 1 })
+
+/** Resultado con durabilidad plena si es herramienta (Etapa III-B). */
+const withDurability = (type, amount) => {
+    const out = { type, amount }
+    if (isToolId(type))
+        out.durability = maxDurabilityFor(type)
+    return out
+}
+
 /**
     * @param {Array<Array<import("./inventory.js").InventoryEntry>>} table
     */
@@ -116,10 +163,7 @@ export function process_recipe(table) {
         if (!Array.isArray(recipe)) {
             if (items == 1) {
                 if (table[last_item.y][last_item.x].type == recipe) {
-                    return {
-                        type: crafted_item.type,
-                        amount: crafted_item.amount,
-                    }
+                    return withDurability(crafted_item.type, crafted_item.amount)
                 }
             }
             continue;
@@ -176,10 +220,9 @@ export function process_recipe(table) {
         }
 
         if (crafted)
-            return {
-                type: BLOCKS[crafted_item.type?.name] ?? crafted_item.type,
-                amount: crafted_item.amount,
-            }
+            return withDurability(
+                BLOCKS[crafted_item.type?.name] ?? crafted_item.type,
+                crafted_item.amount)
     }
 
     return {

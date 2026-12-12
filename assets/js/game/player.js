@@ -5,7 +5,8 @@ import { Cord } from "../ui/measures/cord.js";
 import { Entity } from "./entity.js";
 import { VISIBILITY } from "../ui/View.js";
 import { heldViewFor, swingAngleAt } from "./held.js";
-import { dropFor, hardnessFor, idOf } from "./blocks.js";
+import { dropFor, hardnessFor, idOf, isToolId, maxDurabilityFor } from "./blocks.js";
+import { cropForSeed, isSoilId, soilBlockIdFor } from "./crops.js";
 
 // steve.png mide 233×231 y su zona opaca va de x=15 a x=218 (brazos), centrada
 // en la tesela. El cuerpo de colisión ES ese rectángulo: así la manita toca el
@@ -164,6 +165,63 @@ export class Player extends Entity {
         return null
     }
 
+    /**
+     * Desgasta UNA herramienta en mano (Etapa III-B): minería completada,
+     * labrar y golpe a entidad (A lo llama defensivo con `?.`). En creativo
+     * la durabilidad es inerte (modo instantBreak). Una entrada sin campo
+     * `durability` se entiende nueva (usos plenos de su tipo). Al llegar a 0
+     * el stack se rompe (amount--, a aire si era 1) y se avisa por el hook
+     * `tool:break` y el log de comandos, ambos defensivos. Devuelve true si
+     * desgastó (incluida la rotura).
+     * @param {any} [entry] entrada de bolsa (por defecto, la mano)
+     * @param {number} [times]
+     */
+    consumeUse(entry = this.hand, times = 1) {
+        if (!entry || entry.type == null || idOf(entry.type) === 'air' || !(entry.amount > 0))
+            return false
+        const id = idOf(entry.type)
+        if (!isToolId(id))
+            return false
+        const def = this.#modeDef()
+        if (def?.instantBreak === true)
+            return false
+        const max = maxDurabilityFor(id)
+        if (max == null)
+            return false
+        if (entry.durability == null)
+            entry.durability = max
+        const n = Math.max(1, Math.floor(Number(times) || 0) || 1)
+        entry.durability = Math.max(0, (Number(entry.durability) || 0) - n)
+        if (entry.durability > 0) {
+            this.inventory?.bump?.()
+            return true
+        }
+        // Se rompe: amount-- (las herramientas son de tope 1, pero genérico).
+        if (entry.amount > 1) {
+            entry.amount--
+            entry.durability = maxDurabilityFor(id)
+        } else {
+            entry.type = BLOCKS.air
+            entry.amount = 0
+            entry.durability = undefined
+        }
+        this.inventory?.bump?.()
+        try {
+            globalThis.__mods?.api?.notify?.('tool:break', { itemId: id, player: this })
+        } catch {}
+        try { globalThis.__game?.shell?.commands?.pushLog?.(`¡${id} se ha roto!`) } catch {}
+        return true
+    }
+
+    /** Host de granjas si el shell lo instaló (lectura defensiva). */
+    #farms() {
+        try {
+            return globalThis.__game?.shell?.farms ?? null
+        } catch {
+            return null
+        }
+    }
+
     /***
      * @param {PlayerAction} action
      * @param {any} cursor tile Cord-like {x, y}
@@ -212,6 +270,18 @@ export class Player extends Entity {
                 try { globalThis.__mods?.api?.notify?.('block:break:before', breakCtx) } catch {}
                 if (breakCtx.cancelled)
                     return false
+                // Cosecha (Etapa III-B, decisión documentada: ATTACK sobre la
+                // etapa final madura, como romper el trigo de siempre). El
+                // host de granjas entrega su tabla de drops, deja la labrada
+                // y purga el registro; si no cosecha (inmaduro/sin registro/
+                // bolsa llena), sigue la rotura normal de abajo.
+                const farms = this.#farms()
+                if (farms && typeof farms.harvestAt === 'function') {
+                    try {
+                        if (farms.harvestAt(Math.floor(cursor.x), Math.floor(cursor.y)))
+                            return true
+                    } catch {}
+                }
                 // Cofre: exige que TODO el contenido (más el propio cofre)
                 // quepa en la bolsa; si no, el bloque queda intacto.
                 const chest = !opts?.creativeFreeDrop
@@ -223,6 +293,12 @@ export class Player extends Entity {
                 }
                 const drop = dropFor(current)
                 if (drop) {
+                    // Carbón: ×1-2 determinista por coordenada (nunca al azar
+                    // entre reintentos del mismo bloque).
+                    if (id === 'carbon-mineral') {
+                        const tx = Math.floor(cursor.x), ty = Math.floor(cursor.y)
+                        drop.amount = 1 + (((tx * 374761393 + ty * 668265263) >>> 0) % 2)
+                    }
                     if (!this.inventory.canFit(drop.type, drop.amount))
                         return false
                     // Entregado = añadido de verdad; la precomprobación
@@ -230,6 +306,13 @@ export class Player extends Entity {
                     this.inventory.add_item(drop.type, drop.amount)
                 }
                 this.map.set_map(cursor, BLOCKS.air)
+                // Rotura completada: purga el cultivo afectado (si la planta o
+                // su labrada se rompieron sin cosechar) y desgasta 1 uso de la
+                // herramienta en mano. Ambos defensivos.
+                try {
+                    farms?.onBlockBroken?.(Math.floor(cursor.x), Math.floor(cursor.y), id)
+                } catch {}
+                try { this.consumeUse(this.hand) } catch {}
                 try {
                     globalThis.__mods?.api?.notify?.('block:break:after', {
                         x: cursor.x, y: cursor.y, blockId: id,
@@ -248,9 +331,42 @@ export class Player extends Entity {
                 if (isBedrock())
                     return false
                 const target = blockAt()
-                if (idOf(target) !== 'air')
+                const targetId = idOf(target)
+                const iTx = Math.floor(cursor.x), iTy = Math.floor(cursor.y)
+                // Labrar (Etapa III-B): azada en mano sobre pasto/tierra →
+                // labrada (húmeda si hay agua adyacente). Instantáneo, coste
+                // 1 de durabilidad. Con host de granjas delega en él; sin host
+                // (pre-integración) aplica la misma conversión aquí.
+                if (idOf(this.hand.type) === 'azada' &&
+                    (targetId === 'pasto' || targetId === 'tierra' || targetId === 'grass')) {
+                    this.lastSwingAt = performance.now()
+                    const farms = this.#farms()
+                    if (farms && typeof farms.tillAt === 'function') {
+                        try { return farms.tillAt(iTx, iTy) === true } catch { return false }
+                    }
+                    const soil = BLOCKS[soilBlockIdFor(this.map, iTx, iTy)]
+                    if (!soil)
+                        return false
+                    this.map.set_map(tileOf(), soil)
+                    try { this.consumeUse(this.hand) } catch {}
+                    return true
+                }
+                // Sembrar: semilla en mano sobre labrada → etapa 0 ENCIMA de
+                // la labrada (consume 1 semilla, lo hace el host). La planta
+                // es atravesable: no aplica el veto de solape de abajo.
+                if (isSoilId(targetId)) {
+                    const def = cropForSeed(idOf(this.hand.type))
+                    if (!def)
+                        return false
+                    this.lastSwingAt = performance.now()
+                    const farms = this.#farms()
+                    if (!farms || typeof farms.plantAt !== 'function')
+                        return false
+                    try { return farms.plantAt(iTx, iTy, def) === true } catch { return false }
+                }
+                if (targetId !== 'air')
                     return false
-                const tx = Math.floor(cursor.x), ty = Math.floor(cursor.y)
+                const tx = iTx, ty = iTy
                 const px = this.position.x, py = this.position.y
                 const sx = this.size.x, sy = this.size.y
                 if (tx < px + sx && tx + 1 > px && ty < py + sy && ty + 1 > py)

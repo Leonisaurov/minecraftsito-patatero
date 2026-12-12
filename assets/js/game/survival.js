@@ -7,7 +7,7 @@
  */
 import { canvas } from '../canvas.js'
 import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
-import { idOf } from './blocks.js'
+import { idOf, FOODS as CORE_FOODS } from './blocks.js'
 import { attachInventoryPersistence } from './inventory.js'
 import { blockForId } from '../shell/edits.js'
 import { readVersioned, writeVersioned, registerSchema } from '../shell/storage.js'
@@ -17,6 +17,10 @@ const RULE_DEFS = [
     { name: 'keepInventory', type: 'boolean', value: true },
     { name: 'fallDamage', type: 'boolean', value: true },
     { name: 'hungerDrain', type: 'number', value: 1 },
+    // Etapa III: duración del día en segundos [120,3600] (la consume shell/time
+    // de C al integrar) y si spawnean hostiles (lo consume el spawn de A).
+    { name: 'dayLength', type: 'number', value: 600, min: 120, max: 3600 },
+    { name: 'hostiles', type: 'boolean', value: true },
 ]
 
 function sanitizeRules(raw) {
@@ -25,6 +29,11 @@ function sanitizeRules(raw) {
         const value = raw?.[def.name]
         if (def.type === 'boolean')
             rules[def.name] = typeof value === 'boolean' ? value : def.value
+        else if (def.name === 'dayLength') {
+            const n = Number(value)
+            rules[def.name] = Number.isFinite(n)
+                ? Math.min(def.max, Math.max(def.min, n)) : def.value
+        }
         else
             rules[def.name] = Number.isFinite(Number(value)) && Number(value) >= 0
                 ? Number(value) : def.value
@@ -62,10 +71,12 @@ const STARVE_INTERVAL = 4       // segundos entre daños con hambre a 0
 const DROWN_INTERVAL = 1        // segundo por daño sumergido
 const DROWN_SECONDS = 15        // oxígeno
 
-const FOODS = new Map([
-    ['empanadillas', 8],
-    // El trigo NO se come: hay que cocinarlo en el horno (sólo fase 4).
-])
+// Alimentos core desde blocks.js (Etapa III-B): empanadilla +8, papa cruda
+// +3, papa cocida +7, zanahoria +4, huevo +2, huevo cocido +5, leche +2
+// (limpia efectos si existe la fachada). El trigo en grano NO se come:
+// solo se cocina en el horno. registerFood() de un mod sobrescribe estos.
+const FOODS = new Map(
+    Object.entries(CORE_FOODS).map(([id, def]) => [id, def.hunger]))
 
 const now = () => globalThis.performance?.now?.() ?? Date.now()
 
@@ -202,7 +213,8 @@ export class Survival {
             const n = Number(value)
             if (!Number.isFinite(n) || n < 0)
                 return false
-            this.rules[name] = n
+            this.rules[name] = def.min != null || def.max != null
+                ? Math.min(def.max ?? n, Math.max(def.min ?? 0, n)) : n
         }
         this.save()
         notifyHooks('survival:rule', { name, value: this.rules[name] })
@@ -321,6 +333,17 @@ export class Survival {
         if (!player.inventory?.consume?.(hand, 1))
             return false
         this.hunger = Math.min(MAX_HUNGER, this.hunger + value)
+        // Leche (Etapa III-B): restaura +2 y limpia los efectos del jugador
+        // vía la fachada defensiva si A la instaló (sin efectos es no-op).
+        if (id === 'leche') {
+            try {
+                const effects = globalThis.__game?.shell?.effects
+                if (typeof effects?.clear === 'function')
+                    effects.clear('player')
+                else if (typeof effects?.clearAll === 'function')
+                    effects.clearAll('player')
+            } catch {}
+        }
         this.save()
         this.refreshHud()
         return true

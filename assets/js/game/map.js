@@ -509,6 +509,18 @@ export class Map {
         // 5 teselas (y ∈ [h-4, h-1]); antes quedaban enterradas y nunca se veían.
         if (y < h && y >= h - 4 && y > 2 && this.nCueva(x / 13, y / 11) > 0.72)
             return BLOCKS.air
+        // Menas Etapa III-B (deterministas por coordenada, densidades bajas
+        // medidas: carbón ~0.7 % y hierro ~0.8 % de su franja): carbón somero
+        // a 2–10 bajo la superficie; hierro profundo (>12 bajo superficie O
+        // cerca del bedrock y<=4, siempre a >=7 de profundidad: con la
+        // superficie media en ~12, ">12" a secas caería sobre el bedrock).
+        // Se comprueban ANTES que la mena de empanadillas histórica en su
+        // franja, que conserva su umbral.
+        const depth = h - y
+        if (depth >= 2 && depth <= 10 && y > 2 && this.nMena(x / 4, y / 4) > 0.84)
+            return BLOCKS['carbon-mineral']
+        if (depth >= 7 && (depth > 12 || y <= 4) && y > 0 && this.nMena(x / 3 + 10, y / 3) > 0.88)
+            return BLOCKS['hierro-mineral']
         if (y < h && y >= h - 4 && this.nMena(x / 5, y / 5) > 0.86)
             return BLOCKS.empanadillas
         let dirt = clamp(3 + Math.floor((this.nDirt(x / 9, 0) + 1) * 1.5), 3, 5)

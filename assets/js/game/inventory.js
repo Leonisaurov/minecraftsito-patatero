@@ -19,11 +19,46 @@ import TextView from "../ui/TextView.js"
 import { ALIGN, ORIENTATION } from "../ui/View.js"
 import { InventoryView } from "../ui/InventoryView.js"
 import { process_recipe } from "./crafting.js"
-import { idOf } from "./blocks.js"
+import { idOf, isToolId, maxDurabilityFor, stackLimitFor } from "./blocks.js"
 
 /** Mismo tipo por identidad o por id (bloques de mod reconstruidos). */
 const sameType = (a, b) => a === b ||
     (a != null && b != null && idOf(a) != null && idOf(a) === idOf(b))
+
+/**
+ * Durabilidad efectiva de una entrada: el campo si existe; si es una
+ * herramienta sin campo (fantasma de formatos viejos/cofre/stash), se
+ * entiende como NUEVA (usos plenos de su tipo). `null` si no es herramienta.
+ */
+export function effectiveDurability(entry) {
+    if (!entry)
+        return null
+    const max = maxDurabilityFor(entry.type)
+    if (max == null)
+        return null
+    const raw = entry.durability
+    return raw == null ? max : clampDurability(raw)
+}
+
+/** Clamp de durabilidad serializada: entero en [0, 100000]. */
+export function clampDurability(value) {
+    const n = Math.floor(Number(value) || 0)
+    return n <= 0 ? 0 : n >= 100000 ? 100000 : n
+}
+
+/** ¿Misma pila fusionable? Mismo tipo Y, en herramientas, misma durabilidad efectiva y tope >1. */
+const sameStack = (entry, type, durability = undefined) => {
+    if (!entry || !sameType(entry.type, type))
+        return false
+    if (!isToolId(type))
+        return true
+    if (stackLimitFor(type) <= 1)
+        return false
+    const want = durability == null
+        ? (maxDurabilityFor(type) ?? null)
+        : clampDurability(durability)
+    return effectiveDurability(entry) === want
+}
 
 const MAX_STACK = 64
 export const INVENTORY_SIZE = new Cord(9, 4)
@@ -35,12 +70,25 @@ export const INVENTORY_SIZE = new Cord(9, 4)
 export function trackedEntry(inventory, type, amount) {
     let currentType = type
     let currentAmount = amount
+    let currentDurability = undefined
     const entry = {}
     Object.defineProperties(entry, {
+        durability: {
+            get: () => currentDurability,
+            set: value => {
+                if (!Object.is(currentDurability, value)) {
+                    currentDurability = value
+                    inventory?.bump()
+                }
+            },
+            enumerable: true,
+        },
         type: {
             get: () => currentType,
             set: value => {
                 if (!Object.is(currentType, value)) {
+                    if (idOf(currentType) !== idOf(value))
+                        currentDurability = undefined
                     currentType = value
                     inventory?.bump()
                 }
@@ -62,11 +110,12 @@ export function trackedEntry(inventory, type, amount) {
 }
 
 export class InventoryEntry {
-    #type; #amount; #owner
+    #type; #amount; #owner; #durability
     constructor(type, amount, owner = null) {
         this.#type = type
         this.#amount = amount
         this.#owner = owner
+        this.#durability = undefined
 
         this.repr = new RelativeLayout({
             bgcolor: '#000000bb',
@@ -108,6 +157,8 @@ export class InventoryEntry {
     set type(type) {
         if (Object.is(this.#type, type))
             return
+        if (idOf(this.#type) !== idOf(type))
+            this.#durability = undefined
         this.#type = type
         this.#owner?.bump()
         this.repr_type.src = type
@@ -125,6 +176,14 @@ export class InventoryEntry {
 
     get type() { return this.#type }
     get amount() { return this.#amount }
+
+    get durability() { return this.#durability }
+    set durability(value) {
+        if (Object.is(this.#durability, value))
+            return
+        this.#durability = value
+        this.#owner?.bump()
+    }
 }
 
 export class Inventory {
@@ -199,6 +258,7 @@ export class Inventory {
         if (entry.amount <= 0) {
             entry.type = BLOCKS.air
             entry.amount = 0
+            entry.durability = undefined
         }
         this.bump()
         return true
@@ -208,34 +268,40 @@ export class Inventory {
         return row === 4 ? this.crafting[col] : this.data[row]?.[col]
     }
 
-    /** Capacidad libre total para `item` (huecos + stacks incompletos). */
-    capacityFor(item) {
+    /**
+     * Capacidad libre total para `item` (huecos + stacks incompletos). Con
+     * `opts.durability`, una herramienta solo cabe fusionándose con la misma
+     * durabilidad (y las de tope 1 nunca se fusionan: ocupan hueco entero).
+     */
+    capacityFor(item, opts = {}) {
         if (!item || idOf(item) === 'air')
             return 0
+        const limit = stackLimitFor(item)
         let capacity = 0
         for (const row of this.data) {
             for (const entry of row) {
                 if (entry.type == BLOCKS.air || idOf(entry.type) === 'air')
-                    capacity += MAX_STACK
-                else if (sameType(entry.type, item))
-                    capacity += Math.max(0, MAX_STACK - (entry.amount || 0))
+                    capacity += limit
+                else if (sameStack(entry, item, opts.durability))
+                    capacity += Math.max(0, limit - (entry.amount || 0))
             }
         }
         return capacity
     }
 
     /** ¿Cabe `amount` unidades de `type` enteras? Nunca a medias. */
-    canFit(type, amount = 1) {
+    canFit(type, amount = 1, opts = {}) {
         const n = Math.floor(Number(amount) || 0)
         if (n <= 0)
             return true
-        return this.capacityFor(type) >= n
+        return this.capacityFor(type, opts) >= n
     }
 
     /** Añade UNA unidad con la lógica clásica; devuelve si entró. */
-    #addOne(item) {
+    #addOne(item, durability = undefined) {
         let first_empty = null
         let first_uncomplete = null
+        const limit = stackLimitFor(item)
         const hotbar = this.hotbar_data
 
         for (let x = 0; x < hotbar.length; x++) {
@@ -243,8 +309,8 @@ export class Inventory {
             if (entry.type == BLOCKS.air || idOf(entry.type) === 'air') {
                 if (first_empty == null)
                     first_empty = entry
-            } else if (sameType(entry.type, item)) {
-                if (entry.amount < MAX_STACK) {
+            } else if (sameStack(entry, item, durability)) {
+                if (entry.amount < limit) {
                     entry.amount++
                     return true
                 }
@@ -258,8 +324,8 @@ export class Inventory {
                 if (entry.type == BLOCKS.air || idOf(entry.type) === 'air') {
                     if (first_empty == null)
                         first_empty = entry
-                } else if (sameType(entry.type, item)) {
-                    if (entry.amount < MAX_STACK && first_uncomplete == null)
+                } else if (sameStack(entry, item, durability)) {
+                    if (entry.amount < limit && first_uncomplete == null)
                         first_uncomplete = entry
                 }
             }
@@ -273,6 +339,10 @@ export class Inventory {
         if (first_empty != null) {
             first_empty.type = item
             first_empty.amount = 1
+            // Herramienta nueva: el campo queda ausente salvo orden expresa;
+            // la durabilidad efectiva es la plena del tipo (fantasma pleno).
+            first_empty.durability = isToolId(item) && durability != null
+                ? clampDurability(durability) : undefined
             return true
         }
 
@@ -287,13 +357,13 @@ export class Inventory {
      * @param {number} [amount]
      * @returns {number} unidades añadidas
      */
-    add_item(item, amount = 1) {
+    add_item(item, amount = 1, opts = {}) {
         const n = Math.floor(Number(amount) || 0)
         if (!item || idOf(item) === 'air' || n <= 0)
             return 0
         let added = 0
         for (let i = 0; i < n; i++) {
-            if (!this.#addOne(item))
+            if (!this.#addOne(item, opts.durability))
                 break
             added++
         }
@@ -306,11 +376,13 @@ export class Inventory {
             for (const entry of row) {
                 entry.type = BLOCKS.air
                 entry.amount = 0
+                entry.durability = undefined
             }
         }
         for (const entry of this.crafting) {
             entry.type = BLOCKS.air
             entry.amount = 0
+            entry.durability = undefined
         }
         this.selected = { x: null, y: null }
         this.bump()
@@ -374,6 +446,7 @@ export class Inventory {
         ])
         result.type = crafted_item.type
         result.amount = crafted_item.amount
+        result.durability = crafted_item.durability ?? undefined
     }
 
     /**
@@ -419,19 +492,23 @@ export class Inventory {
         if (isResult(slot1)) {
             if (first.amount <= 0)
                 return
-            if (second.type != BLOCKS.air && second.type !== first.type)
+            if (second.type != BLOCKS.air && second.type !== first.type &&
+                !(sameType(second.type, first.type) && effectiveDurability(second) === effectiveDurability(first)))
                 return
             // La toma es todo-o-nada: si el resultado completo no cabe en el
             // destino (o en la bolsa), NO se consume ningún ingrediente y
             // nada se entrega. Antes, la toma parcial dejaba el resto en el
             // slot resultado y el recálculo lo borraba (pérdida silenciosa).
+            const limit = stackLimitFor(first.type)
             const fitsDest = second.type == BLOCKS.air || idOf(second.type) === 'air'
-                ? first.amount <= MAX_STACK
-                : (second.amount || 0) + first.amount <= MAX_STACK
-            if (!fitsDest || !this.canFit(first.type, first.amount))
+                ? first.amount <= limit
+                : (second.amount || 0) + first.amount <= limit
+            if (!fitsDest || !this.canFit(first.type, first.amount, { durability: first.durability }))
                 return
             second.type = first.type
             second.amount = (second.amount || 0) + first.amount
+            if (isToolId(first.type))
+                second.durability = first.durability
             const exclude = slot2.y === 4 && slot2.x < 4 ? slot2.x : null
             this.consumeCrafting(exclude)
             this.refreshCraftResult()
@@ -439,11 +516,14 @@ export class Inventory {
         }
 
         this.bump()
-        if (first.type == second.type) {
+        // Fusión solo si misma pila (tipo + durabilidad en herramientas y
+        // tope >1): dos herramientas idénticas se INTERCAMBIAN, no se apilan.
+        if (first.type == second.type && sameStack(second, first.type, first.durability)) {
+            const limit = stackLimitFor(first.type)
             second.amount += first.amount
-            const res = second.amount - MAX_STACK
+            const res = second.amount - limit
             if (res > 0) {
-                second.amount = MAX_STACK
+                second.amount = limit
                 first.amount = res
                 // Aunque no quepa todo, la rejilla ya cambió: consumir y
                 // recalcular el resultado como en cualquier otro swap.
@@ -452,16 +532,20 @@ export class Inventory {
             }
             first.amount = 0
             first.type = BLOCKS.air
+            first.durability = undefined
             this.afterCraftSwap(slot1, slot2)
             return
         }
 
         const t = first.type
         const a = first.amount
+        const d = first.durability
         first.type = second.type
         first.amount = second.amount
+        first.durability = second.durability
         second.type = t
         second.amount = a
+        second.durability = d
 
         this.afterCraftSwap(slot1, slot2)
     }
@@ -489,7 +573,14 @@ export function serializeInventory(inv) {
     const data = (inv?.data ?? []).map(row => (row ?? []).map(entry => {
         const amount = clampAmount(entry?.amount)
         const id = entry ? idOf(entry.type) : null
-        return amount > 0 && id && id !== 'air' ? { id, amount } : null
+        if (!(amount > 0 && id && id !== 'air'))
+            return null
+        const cell = { id, amount }
+        // Durabilidad espejo (Etapa III-B): solo herramientas, clamp
+        // [0,100000]; ausente = herramienta nueva (fantasma pleno al leer).
+        if (entry.durability != null && isToolId(entry.type))
+            cell.durability = clampDurability(entry.durability)
+        return cell
     }))
     const sel = inv?.selected
     const selected = sel && Number.isInteger(sel.x) && Number.isInteger(sel.y)
@@ -515,15 +606,23 @@ export function deserializeInventory(inv, raw, resolveType) {
             if (cell && amount > 0) {
                 try { type = resolve(cell.id ?? cell.type) } catch {}
             }
-            if (type && idOf(type) !== 'air' && amount > 0) {
+            // Herramienta con durabilidad 0 ya rota: no resucita (se salta).
+            const brokenTool = type && isToolId(type) && cell?.durability != null &&
+                clampDurability(cell.durability) <= 0
+            if (type && idOf(type) !== 'air' && amount > 0 && !brokenTool) {
                 entry.type = type
                 entry.amount = amount
+                // Sin campo = fantasma pleno (undefined, se resuelve al usar);
+                // con campo, clamp [0,100000].
+                entry.durability = isToolId(type) && cell?.durability != null
+                    ? clampDurability(cell.durability) : undefined
                 restored++
             } else {
                 if (cell && amount > 0)
                     skipped++
                 entry.type = BLOCKS.air
                 entry.amount = 0
+                entry.durability = undefined
             }
         }
     }

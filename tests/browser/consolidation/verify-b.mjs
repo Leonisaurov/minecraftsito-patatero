@@ -502,7 +502,10 @@ const rules = await page(`(() => {
   return { list0, badBool, badNum, badName, before, afterFalse, kept, fallDmg, hunger0, hunger2,
     rulesAfter: s.listRules() }
 })()`)
-check('listRules() con los 3 tipos', rules.list0.length === 3 && rules.list0.every(r => r.name && r.type && 'value' in r), JSON.stringify(rules.list0))
+// Etapa III añadió dayLength/hostiles: las 3 originales siguen presentes.
+check('listRules() con los 3 tipos (+dayLength/hostiles Etapa III)',
+  ['keepInventory', 'fallDamage', 'hungerDrain'].every(n => rules.list0.some(r => r.name === n)) &&
+  rules.list0.every(r => r.name && r.type && 'value' in r), JSON.stringify(rules.list0))
 check('setRule valida tipos/rangos', rules.badBool === false && rules.badNum === false && rules.badName === false,
   `bool=${rules.badBool} num=${rules.badNum} name=${rules.badName}`)
 check('keepInventory=false vacía la bolsa al morir', rules.afterFalse === 0, `before=${rules.before} after=${rules.afterFalse}`)

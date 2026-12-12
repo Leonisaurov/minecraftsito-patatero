@@ -1,0 +1,1124 @@
+"use strict"
+// Agente B (Etapa III): progresión agrícola real en mundo nuevo (patrón de
+// progression.mjs: ratón/teclado CDP reales para minar/colocar/labrar/
+// plantar/cosechar; handlers de vista vía evaluate para mesa/horno).
+// Sin comandos de dar (/give): los únicos atajos del arnés son (a) el
+// registro TEMPORAL de cultivos con tiempos cortos (registerCrop replace),
+// (b) el grant directo por API de 2 semillas (no existe generación salvaje
+// de papa en esta etapa — el bioma patatero de C la traerá — y el trigo
+// salvaje solo aparece en bioma seco), y (c) fijar durabilidad/hambre a
+// valores concretos para los asserts dirigidos de desgaste/comida.
+// El host de granjas se instala a mano (patrón verify-b): game-shell lo
+// cableará el orquestador al integrar.
+import { launch, navigate, evaluate, waitFor, shot, sleep, send, key, close } from '../../lib/cdp.mjs'
+import { mkdir } from 'node:fs/promises'
+
+const BASE = (process.argv[2] ?? 'http://127.0.0.1:8932').replace(/\/*$/, '')
+const OUT = new URL('../../results/agriculture/', import.meta.url).pathname
+await mkdir(OUT, { recursive: true })
+
+const results = []
+const check = (name, pass, detail = '') => {
+  results.push({ name, pass: !!pass })
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`)
+}
+const page = expr => evaluate(expr)
+const idName = t => (t?.name ?? t?.id ?? null)
+
+async function waitUntil(fn, timeoutMs = 30000, label = '') {
+  const deadline = Date.now() + timeoutMs
+  let last = null
+  while (Date.now() < deadline) {
+    try { last = await fn(); if (last) return last } catch (e) { last = e?.message }
+    await sleep(200)
+  }
+  throw new Error(`waitUntil timeout (${timeoutMs}ms) ${label}: ${last}`)
+}
+
+// ---------- ratón/teclado CDP (mismo patrón que progression.mjs) ----------
+const mouse = (type, x, y, button = 'left') => send('Input.dispatchMouseEvent', {
+  type, x: Math.round(x), y: Math.round(y), button,
+  buttons: type === 'mousePressed' ? (button === 'right' ? 2 : 1) : 0, clickCount: 1,
+})
+const keyDownRaw = k => send('Input.dispatchKeyEvent', {
+  type: 'keyDown', key: k, code: k === ' ' ? 'Space' : `Key${k.toUpperCase()}`,
+  windowsVirtualKeyCode: k === ' ' ? 32 : k.toUpperCase().charCodeAt(0),
+  nativeVirtualKeyCode: k === ' ' ? 32 : k.toUpperCase().charCodeAt(0),
+})
+const keyUpRaw = k => send('Input.dispatchKeyEvent', {
+  type: 'keyUp', key: k, code: k === ' ' ? 'Space' : `Key${k.toUpperCase()}`,
+  windowsVirtualKeyCode: k === ' ' ? 32 : k.toUpperCase().charCodeAt(0),
+  nativeVirtualKeyCode: k === ' ' ? 32 : k.toUpperCase().charCodeAt(0),
+})
+const tapSpace = async () => { await keyDownRaw(' '); await sleep(60); await keyUpRaw(' '); await sleep(120) }
+const snap = async f => {
+  await sleep(400)
+  try { await shot(f) } catch (e) {
+    console.log(`DIAG captura falló ${f}: ${e.message}; reintento`)
+    try { await sleep(600); await shot(f) } catch (e2) { console.log(`DIAG captura fallida ${f}: ${e2.message}`) }
+  }
+}
+
+async function mouseTile(tile) {
+  await waitUntil(() => page(`(() => { const c = window.__A.camera, p = window.__A.player.position
+    return Math.abs(c.position.x - p.x) < 0.08 && Math.abs(c.position.y - p.y) < 0.08 })()`),
+    4000, 'cámara asentada').catch(() => {})
+  let lastPos = null
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const pos = await page(`(() => {
+      const cam = window.__A.camera
+      const sx = Math.floor(${tile.x}) + 0.5, sy = Math.floor(${tile.y}) + 0.5
+      return {
+        x: cam.offset.x + (sx - cam.position.x + 2) * cam.tile_size,
+        y: cam.offset.y + (3 + cam.position.y - sy) * cam.tile_size,
+      }
+    })()`)
+    lastPos = pos
+    await mouse('mouseMoved', pos.x, pos.y)
+    await sleep(350)
+    const sel = await page(`(() => { const s = window.__A.camera.selected_tile
+      return { x: s.x, y: s.y } })()`)
+    if (sel.x === Math.floor(tile.x) && sel.y === Math.floor(tile.y))
+      return pos
+  }
+  throw new Error(`mouseTile: selected_tile no es ${tile.x},${tile.y} pt=${JSON.stringify(lastPos)}`)
+}
+
+async function mineTile(tile, timeoutMs = 45000) {
+  const pos = await mouseTile(tile)
+  const t0 = Date.now()
+  let ok = false
+  await mouse('mousePressed', pos.x, pos.y)
+  try {
+    await waitUntil(async () => {
+      const id = idName(await page(`window.__A.idAt(${tile.x}, ${tile.y})`))
+      return id === 'air' || id === null
+    }, timeoutMs, `tile ${tile.x},${tile.y}`)
+    ok = true
+  } catch { ok = false } finally {
+    await mouse('mouseReleased', pos.x, pos.y).catch(() => {})
+  }
+  await sleep(250)
+  return { ok, ms: Date.now() - t0 }
+}
+
+async function holdRightUntil(tile, wantId, timeoutMs = 8000) {
+  const pos = await mouseTile(tile)
+  const t0 = Date.now()
+  let ok = false
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: Math.round(pos.x), y: Math.round(pos.y), button: 'right', buttons: 2, clickCount: 1 })
+  try {
+    await waitUntil(async () => idName(await page(`window.__A.idAt(${tile.x}, ${tile.y})`)) === wantId,
+      timeoutMs, `tile=${wantId}`)
+    ok = true
+  } catch { ok = false } finally {
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: Math.round(pos.x), y: Math.round(pos.y), button: 'right', buttons: 0, clickCount: 1 }).catch(() => {})
+  }
+  await sleep(250)
+  return { ok, ms: Date.now() - t0 }
+}
+
+async function rightClickTile(tile) {
+  const pos = await mouseTile(tile)
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: Math.round(pos.x), y: Math.round(pos.y), button: 'right', buttons: 2, clickCount: 1 })
+  await sleep(300)
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: Math.round(pos.x), y: Math.round(pos.y), button: 'right', buttons: 0, clickCount: 1 })
+  await sleep(300)
+}
+
+async function clearAhead(dir) {
+  const targets = await page(`(() => {
+    const p = window.__A.player, pos = p.position
+    const aheadX = ${dir} > 0 ? Math.floor(pos.x + (p.size?.x ?? 0.876))
+      : Math.floor(pos.x - 0.01)
+    const by = Math.floor(pos.y)
+    return [by, by + 1, by - 1].map(y => {
+      const b = window.__A.map.getXY(aheadX, y)
+      return { x: aheadX, y, id: b?.name ?? b?.id }
+    })
+  })()`)
+  for (const t of targets) {
+    if (!t.id || ['air', 'agua', 'bedrock', 'command', 'bloque-comandos'].includes(t.id)) continue
+    try { await mineTile({ x: t.x, y: t.y }, 20000) } catch { /* siguiente tile */ }
+  }
+}
+
+async function walkToX(tx, timeoutMs = 40000) {
+  let held = null
+  let lastPos = null
+  let lastMoveAt = Date.now()
+  const t0 = Date.now()
+  try {
+    while (Date.now() - t0 < timeoutMs) {
+      const pos = await page(`({ x: window.__A.player.position.x, y: window.__A.player.position.y })`)
+      if (Math.abs(pos.x - tx) < 0.55)
+        return { ok: true, pos, ms: Date.now() - t0 }
+      const want = pos.x < tx ? 'd' : 'a'
+      if (held !== want) {
+        if (held) await keyUpRaw(held)
+        await keyDownRaw(want)
+        held = want
+      }
+      if (lastPos && Math.abs(pos.x - lastPos.x) > 0.05) {
+        lastMoveAt = Date.now(); lastPos = pos
+      } else if (!lastPos) {
+        lastPos = pos
+      } else if (Date.now() - lastMoveAt > 900) {
+        await tapSpace()
+        lastMoveAt = Date.now()
+        await sleep(500)
+        const pos2 = await page(`window.__A.pos()`)
+        if (Math.abs(pos2.x - lastPos.x) < 0.05) {
+          if (held) { await keyUpRaw(held); held = null }
+          await clearAhead(want === 'd' ? 1 : -1)
+          lastPos = await page(`window.__A.pos()`)
+          lastMoveAt = Date.now()
+        }
+      }
+      await sleep(150)
+    }
+    const pos = await page(`({ x: window.__A.player.position.x, y: window.__A.player.position.y })`)
+    return { ok: false, pos, ms: Date.now() - t0 }
+  } finally {
+    if (held) await keyUpRaw(held).catch(() => {})
+    await sleep(150)
+  }
+}
+
+// ---------- arranque: mundo real nuevo ----------
+await launch({ url: 'about:blank', width: 1280, height: 720 })
+await navigate(`${BASE}/game.html`)
+await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
+await sleep(900)
+
+const boot = await page(`(() => {
+  const shell = globalThis.__game.shell
+  const inv = shell.player.inventory
+  const idOf = t => (t?.name ?? t?.id ?? null)
+  const count = id => { let n = 0; for (const r of inv.data) for (const e of r) if (idOf(e.type)?.toLowerCase() === id) n += e.amount || 0; return n }
+  const findSlot = (id, skip = 0) => {
+    let seen = 0
+    for (let y = 0; y < inv.data.length; y++) for (let x = 0; x < inv.data[y].length; x++) {
+      const e = inv.data[y][x]
+      if (idOf(e.type)?.toLowerCase() === id && e.amount > 0) { if (seen++ === skip) return { row: y, col: x, idx: y * 9 + x, amount: e.amount } }
+    }
+    return null
+  }
+  const entryOf = id => {
+    for (const r of inv.data) for (const e of r) if (idOf(e.type)?.toLowerCase() === id && e.amount > 0)
+      return { durability: e.durability ?? null, amount: e.amount, type: idOf(e.type) }
+    return null
+  }
+  window.__A = {
+    shell, map: shell.map, player: shell.player, camera: shell.camera,
+    inv, survival: shell.survival, count, findSlot, entryOf,
+    idAt: (x, y) => { const b = shell.map.getXY(x, y); return b ? { name: b.name ?? b.id } : null },
+    pos: () => ({ x: shell.player.position.x, y: shell.player.position.y }),
+    counts: () => Object.fromEntries(['tronco','wood','stick','trabajo','pico','pico-hierro','azada','cobblestone','horno','cofre','carbon','trigo-4','semilla-trigo','semilla-papa','papa','papa-cocida','papa-1','hierro-crudo','lingote-hierro','huevo'].map(id => [id, count(id)])),
+    selectId: id => { const s = findSlot(id); if (!s) return false; shell.player.selected_slot = s.idx; return true },
+    selectEmpty: () => {
+      for (let y = 0; y < inv.data.length; y++) for (let x = 0; x < inv.data[y].length; x++) {
+        const e = inv.data[y][x]
+        if (!e.amount || idOf(e.type) === 'air') { shell.player.selected_slot = y * 9 + x; return true }
+      }
+      return false
+    },
+    handId: () => idOf(shell.player.hand?.type),
+  }
+  let total = 0
+  for (const row of inv.data) for (const e of row) total += e.amount || 0
+  return { worldId: shell.worldId, total, hand: window.__A.handId(), mode: shell.survival.mode }
+})()`)
+check('mundo real nuevo: bolsa vacía', boot.total === 0 && boot.mode === 'survival', JSON.stringify(boot))
+const WORLD_ID = boot.worldId
+
+// ---------- asserts unitarios dirigidos (tablas, menas, registro) ----------
+const unit = await page(`(async () => {
+  const B = await import('/assets/js/game/blocks.js')
+  const C = await import('/assets/js/game/crops.js')
+  const F = await import('/assets/js/game/furnace.js')
+  const G = await import('/assets/js/graphics/game_assets.js')
+  const shell = globalThis.__game.shell
+  const find = (id, x0, x1, y0, y1) => {
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      if ((shell.map.getXY(x, y)?.name ?? shell.map.getXY(x, y)?.id) === id) return { x, y }
+    }
+    return null
+  }
+  const carbon = find('carbon-mineral', -60, 60, 1, 40)
+  const hierro = find('hierro-mineral', -80, 80, 1, 30)?.y !== undefined
+    ? 'found-scan-below'
+    : null
+  let hierroDeep = null
+  for (let x = -80; x <= 80 && !hierroDeep; x++) {
+    const h = shell.map.heightAt(x)
+    for (let y = 1; y <= h - 7; y++) {
+      if ((shell.map.getXY(x, y)?.name) === 'hierro-mineral') { hierroDeep = { x, y, h }; break }
+    }
+  }
+  return {
+    foods: Object.fromEntries(Object.entries(B.FOODS).map(([k, v]) => [k, v.hunger])),
+    durability: B.TOOL_DURABILITY,
+    damage: B.TOOL_DAMAGE,
+    stackTool: B.stackLimitFor('pico-hierro'), stackCubo: B.stackLimitFor('cubo'), stackWood: B.stackLimitFor('wood'),
+    dropCarbon: B.dropFor('carbon-mineral')?.type?.name,
+    dropIron: B.dropFor('hierro-mineral')?.type?.name,
+    dropLabrada: B.dropFor('labrada')?.type?.name,
+    dropPapa3: B.dropFor('papa-3')?.type?.name,
+    dropPapa1: B.dropFor('papa-1'),
+    smeltPapa: F.smeltFor('papa')?.outputId, smeltIron: F.smeltFor('hierro-crudo')?.outputId,
+    smeltEgg: F.smeltFor('huevo')?.outputId,
+    crops: C.listCrops().map(c => ({ id: c.id, stages: c.stages.length, grow: c.growSeconds, seed: c.seedItem })),
+    trigoSeedAlt: C.cropForSeed('trigo-4')?.id,
+    papaSeedAlt: C.cropForSeed('papa')?.id,
+    stageAt: C.stageIndexAt(C.getCrop('trigo'), 49 * 2),
+    carbonFound: !!carbon, hierroDeep,
+    rules: shell.survival.listRules(),
+  }
+})()`)
+check('FOODS: tabla completa (empanadilla 8, papa 3/+7, zanahoria 4, huevo 2/+5, leche 2)',
+  unit.foods.empanadillas === 8 && unit.foods.papa === 3 && unit.foods['papa-cocida'] === 7 &&
+  unit.foods.zanahoria === 4 && unit.foods.huevo === 2 && unit.foods['huevo-cocido'] === 5 && unit.foods.leche === 2,
+  JSON.stringify(unit.foods))
+check('durabilidad/espadas: usos y daño por material, stackLimit 1',
+  unit.durability.pico === 60 && unit.durability['pico-piedra'] === 130 && unit.durability['pico-hierro'] === 250 &&
+  unit.durability.azada === 90 && unit.damage.espada === 2 && unit.damage['espada-hierro'] === 5 &&
+  unit.stackTool === 1 && unit.stackCubo === 1 && unit.stackWood === 64,
+  JSON.stringify({ d: unit.durability, dmg: unit.damage }))
+check('menas: drops carbón/hierro-crudo, labrada→tierra, papa inmadura sin botín',
+  unit.dropCarbon === 'carbon' && unit.dropIron === 'hierro-crudo' && unit.dropLabrada === 'tierra' &&
+  unit.dropPapa3 === 'papa' && unit.dropPapa1 === null,
+  JSON.stringify(unit))
+check('fundición: papa→papa-cocida, hierro-crudo→lingote-hierro, huevo→huevo-cocido',
+  unit.smeltPapa === 'papa-cocida' && unit.smeltIron === 'lingote-hierro' && unit.smeltEgg === 'huevo-cocido',
+  JSON.stringify({ papa: unit.smeltPapa, iron: unit.smeltIron, egg: unit.smeltEgg }))
+check('cultivos vanilla registrados (trigo 4 etapas, papa/zanahoria 3) y semillas alternativas',
+  unit.crops.length === 3 && unit.trigoSeedAlt === 'trigo' && unit.papaSeedAlt === 'papa' &&
+  unit.stageAt === 1,
+  JSON.stringify(unit.crops))
+check('mapa real: existen carbon-mineral somero e hierro-mineral profundo (>12 o y<=4)',
+  unit.carbonFound && !!unit.hierroDeep &&
+  ((unit.hierroDeep.h - unit.hierroDeep.y) > 12 || unit.hierroDeep.y <= 4),
+  JSON.stringify({ carbon: unit.carbonFound, hierro: unit.hierroDeep }))
+check('reglas survival: dayLength 600 [120,3600] y hostiles true por defecto',
+  unit.rules.find(r => r.name === 'dayLength')?.value === 600 &&
+  unit.rules.find(r => r.name === 'hostiles')?.value === true,
+  JSON.stringify(unit.rules))
+
+// Offline del reloj agrícola: blob con savedAt hace 2 h y clock 100 → ~7300.
+const offline = await page(`(async () => {
+  const { installFarms } = await import('/assets/js/shell/farms.js')
+  const shell = globalThis.__game.shell
+  localStorage.setItem('mcp.world.farms.farmofftest', JSON.stringify({
+    v: 1, clock: 100, savedAt: Date.now() - 2 * 3600 * 1000,
+    farms: { '1,2': { crop: 'trigo', plantedAt: 0, stageClaimed: 0, watered: false } },
+  }))
+  const f = installFarms({ map: shell.map, player: shell.player, camera: shell.camera, worldId: 'farmofftest' })
+  const out = { clock: f.clock, kept: f.has(1, 2) }
+  f.dispose()
+  localStorage.removeItem('mcp.world.farms.farmofftest')
+  return out
+})()`)
+check('reloj agrícola: al recargar acredita tiempo real (tope 8 h)',
+  offline.clock > 7200 && offline.clock < 7400 && offline.kept === true, JSON.stringify(offline))
+
+// ---------- registro temporal + instalación del host real ----------
+await page(`(async () => {
+  const C = await import('/assets/js/game/crops.js')
+  C.registerCrop({
+    id: 'trigo', seedItem: 'semilla-trigo', seedAlternatives: ['trigo-4'],
+    stages: ['trigo', 'trigo-2', 'trigo-3', 'trigo-4'], growSeconds: [2, 3, 3],
+    drops: [
+      { item: 'trigo-4', amount: 1, chance: 1 },
+      { item: 'semilla-trigo', amount: 1, chance: 0.5 },
+    ],
+  }, { replace: true })
+  C.registerCrop({
+    id: 'papa', seedItem: 'semilla-papa', seedAlternatives: ['papa'],
+    stages: ['papa-1', 'papa-2', 'papa-3'], growSeconds: [2, 3],
+    drops: [
+      { item: 'papa', amount: 1, chance: 1 },
+      { item: 'semilla-papa', amount: 1, chance: 0.5 },
+    ],
+  }, { replace: true })
+  const shell = globalThis.__game.shell
+  const { installFarms } = await import('/assets/js/shell/farms.js')
+  shell.farms = installFarms({ map: shell.map, player: shell.player, camera: shell.camera, world: shell.world, worldId: shell.worldId })
+  // Grant del arnés (API directa, no /give): sin salvaje de papa/trigo en esta etapa.
+  const G = await import('/assets/js/graphics/game_assets.js')
+  shell.player.inventory.add_item(G.ITEMS['semilla-trigo'], 2)
+  shell.player.inventory.add_item(G.ITEMS['semilla-papa'], 2)
+  return { farms: !!shell.farms, clock: shell.farms.clock }
+})()`)
+
+// ---------- minar troncos con ratón real (x4) ----------
+async function mineTrunkColumn() {
+  const candidates = await page(`(() => {
+    const p = window.__A.player.position, map = window.__A.map
+    const px = Math.floor(p.x), py = Math.floor(p.y)
+    const out = []
+    for (let x = px - 50; x <= px + 50; x++) {
+      const ys = []
+      for (let y = py - 3; y <= py + 6; y++) {
+        const b = map.getXY(x, y)
+        if ((b?.name ?? b?.id) === 'tronco') ys.push(y)
+      }
+      if (ys.length) out.push({ x, ys, score: Math.abs(x - px) })
+    }
+    return out.sort((a, b) => a.score - b.score).slice(0, 6)
+  })()`)
+  for (const scan of candidates) {
+    const walk = await walkToX(scan.x - 1, 20000)
+    const arrived = walk.ok || Math.abs(walk.pos.x - (scan.x - 1)) <= 1.3
+    if (!arrived) continue
+    const freshYs = await page(`(() => {
+      const py = Math.floor(window.__A.player.position.y)
+      const out = []
+      for (let y = py - 2; y <= py + 3; y++) {
+        const b = window.__A.map.getXY(${scan.x}, y)
+        if ((b?.name ?? b?.id) === 'tronco') out.push(y)
+      }
+      return out })()`)
+    let mined = 0
+    for (const ty of freshYs.slice(0, 3)) {
+      const before = await page(`window.__A.count('tronco')`)
+      const r = await mineTile({ x: scan.x, y: ty }).catch(() => ({ ok: false }))
+      const after = await page(`window.__A.count('tronco')`)
+      if (r.ok && after === before + 1) mined++
+    }
+    if (mined > 0) return { ok: true, mined }
+  }
+  return { ok: false, mined: 0 }
+}
+
+for (let tree = 0; tree < 8; tree++) {
+  const total = await page(`window.__A.count('tronco')`)
+  if (total >= 4) break
+  const r = await mineTrunkColumn()
+  console.log(`DIAG arbol ${tree}: mined=${r.mined} total=${await page(`window.__A.count('tronco')`)}`)
+  if (!r.ok && total === 0) break
+}
+{
+  const n = await page(`window.__A.count('tronco')`)
+  check('minar tronco a mano x4 (ratón mantenido)', n >= 4, `tronco=${n}`)
+}
+
+// ---------- crafteo personal 2x2 con clics reales ----------
+async function clickInvSlot(row, col) {
+  const pt = await page(`(() => {
+    const v = window.__A.inv.main
+    const p = v.slotPos(${row}, ${col})
+    const m = v.metrics()
+    return { x: p.x + m.entry / 2, y: p.y + m.entry / 2 }
+  })()`)
+  await mouse('mouseMoved', pt.x, pt.y)
+  await mouse('mousePressed', pt.x, pt.y)
+  await sleep(140)
+  await mouse('mouseReleased', pt.x, pt.y)
+  await sleep(220)
+}
+const openInv = async () => {
+  const open = await page(`window.__A.player.is_inventory_open`)
+  if (!open) { await key('e'); await waitUntil(() => page(`window.__A.player.is_inventory_open`), 6000); await sleep(400) }
+}
+const closeInv = async () => {
+  const open = await page(`window.__A.player.is_inventory_open`)
+  if (open) { await key('e'); await waitUntil(() => page(`!window.__A.player.is_inventory_open`), 6000); await sleep(300) }
+}
+async function moveBagToCrafting(id, craftIdx, skip = 0) {
+  const slot = await page(`window.__A.findSlot('${id}', ${skip})`)
+  if (!slot) throw new Error(`sin slot ${id}`)
+  await clickInvSlot(slot.row, slot.col)
+  await clickInvSlot(4, craftIdx)
+  await sleep(200)
+}
+async function moveSlotToBag(row, col) {
+  const dest = await page(`(() => {
+    const inv = window.__A.inv
+    for (let y = 0; y < inv.data.length; y++) for (let x = 0; x < inv.data[y].length; x++) {
+      const e = inv.data[y][x]
+      if (!e.amount || (e.type?.name ?? e.type?.id) === 'air') return { row: y, col: x }
+    } return null })()`)
+  if (!dest) throw new Error('sin destino en bolsa')
+  await clickInvSlot(row, col)
+  await clickInvSlot(dest.row, dest.col)
+  await sleep(200)
+  return dest
+}
+const craftResult = () => page(`(() => { const c = window.__A.inv.crafting[4]
+  return { name: c.type?.name ?? c.type?.id, amount: c.amount } })()`)
+
+await openInv()
+const troncoTotal = await page(`window.__A.count('tronco')`)
+for (let i = 0; i < 4; i++) {
+  const has = await page(`window.__A.inv.crafting[0].amount > 0 &&
+    (window.__A.inv.crafting[0].type?.name ?? window.__A.inv.crafting[0].type?.id) === 'tronco'`)
+  if (!has) await moveBagToCrafting('tronco', 0)
+  const res = await craftResult()
+  if (!(res.name === 'wood' && res.amount === 4))
+    throw new Error(`tronco->wood inesperado: ${JSON.stringify(res)}`)
+  await moveSlotToBag(4, 4)
+}
+await moveSlotToBag(4, 0)
+await closeInv()
+{
+  const c = await page(`window.__A.counts()`)
+  check('tronco x4 -> wood x16 (2x2 por clics)', c.wood === 16 && c.tronco === troncoTotal - 4, JSON.stringify(c))
+}
+
+// stick x4 (dos crafts de 2 wood) y trabajo
+async function craftPersonalStick() {
+  await openInv()
+  await moveBagToCrafting('wood', 0)
+  await moveBagToCrafting('wood', 2)
+  const res = await craftResult()
+  await moveSlotToBag(4, 4)
+  await moveSlotToBag(4, 0)
+  await moveSlotToBag(4, 2)
+  await closeInv()
+  return res
+}
+{
+  const res = await craftPersonalStick()
+  check('wood+wood -> stick x4', res.name === 'stick' && res.amount === 4, JSON.stringify(res))
+}
+await openInv()
+for (let idx = 0; idx < 4; idx++)
+  await moveBagToCrafting('wood', idx)
+{
+  const res = await craftResult()
+  await moveSlotToBag(4, 4)
+  for (let idx = 0; idx < 4; idx++)
+    await moveSlotToBag(4, idx)
+  check('2x2 wood -> trabajo x1', res.name === 'trabajo' && res.amount === 1, JSON.stringify(res))
+}
+await closeInv()
+
+// ---------- colocar mesa y fabricar azada + pico de madera ----------
+async function placeBlock(id, preferredDir = 1) {
+  const sel = await page(`window.__A.selectId('${id}')`)
+  if (!sel) return { ok: false, why: `sin ${id} en bolsa` }
+  const tries = []
+  const offsets = [[2 * preferredDir, 0], [-2 * preferredDir, 0], [2 * preferredDir, 1],
+    [-2 * preferredDir, 1], [3 * preferredDir, 0], [-3 * preferredDir, 0],
+    [preferredDir, 1], [-preferredDir, 1]]
+  for (const [dx, dy] of offsets) {
+    const pos = await page(`window.__A.pos()`)
+    const tile = { x: Math.floor(pos.x) + dx, y: Math.floor(pos.y) + dy }
+    const cur = idName(await page(`window.__A.idAt(${tile.x}, ${tile.y})`))
+    if (cur !== 'air') { tries.push(`${tile.x},${tile.y}=${cur}`); continue }
+    const r = await holdRightUntil(tile, id)
+    if (r.ok) return { ok: true, tile, ...r }
+    tries.push(`${tile.x},${tile.y} sin colocar`)
+  }
+  return { ok: false, why: tries.join('; ') }
+}
+
+const placedMesa = await placeBlock('trabajo', 1)
+check('colocar mesa (trabajo)', placedMesa.ok, JSON.stringify(placedMesa.tile ?? placedMesa.why))
+const mesaTile = placedMesa.tile
+async function openMesa() {
+  // La mesa puede quedar fuera de pantalla tras volver de excavar: acercarse.
+  const pos = await page(`window.__A.pos()`)
+  if (Math.abs(pos.x - mesaTile.x) > 3)
+    await walkToX(mesaTile.x - 2, 30000)
+  await rightClickTile(mesaTile)
+  await waitUntil(() => page(`window.__A.shell.workbench.isOpen`), 7000, 'mesa abierta')
+}
+
+/**
+ * Patrón de mesa fiel a progression.mjs: inserción secuencial del primer
+ * material (rellena desde la celda 0), un inserto del segundo que cae en la
+ * primera celda libre y se devuelve con returnCell (eso selecciona su slot),
+ * y luego returnCell por celda vacía concreta re-seleccionando el slot.
+ * returnCell(celda ocupada) DEVUELVE a la bolsa: nunca se toca una celda ya
+ * correcta en la segunda pasada.
+ */
+async function mesaCraft2(firstId, firstCount, secondId, secondCells) {
+  await openMesa()
+  const setup = await page(`(() => {
+    const v = window.__A.shell.workbench.view
+    for (let i = 0; i < ${firstCount}; i++) {
+      const cur = window.__A.findSlot('${firstId}')
+      if (cur) v.insertFromBag(cur.row, cur.col)
+    }
+    const s = window.__A.findSlot('${secondId}')
+    if (s) v.insertFromBag(s.row, s.col)
+    const landed = v.cells.findIndex((c, i) => i >= ${firstCount} && c &&
+      (c.type?.name ?? c.type?.id) === '${secondId}')
+    if (landed >= 0) v.returnCell(landed)
+    v.refresh()
+    return { cells: v.cells.map(c => c ? (c.type?.name ?? c.type?.id) + 'x' + c.amount : null), landed }
+  })()`)
+  for (const idx of secondCells) {
+    await page(`(() => {
+      const v = window.__A.shell.workbench.view
+      const cur = window.__A.findSlot('${secondId}')
+      if (cur) window.__A.inv.selected = { x: cur.col, y: cur.row }
+      v.returnCell(${idx})
+      v.refresh()
+      return true })()`)
+  }
+  const res = await page(`(() => {
+    const v = window.__A.shell.workbench.view
+    v.refresh()
+    return { cells: v.cells.map(c => c ? (c.type?.name ?? c.type?.id) + 'x' + c.amount : null),
+      result: v._result.amount > 0 ? (v._result.type?.name ?? v._result.type?.id) + 'x' + v._result.amount : null }
+  })()`)
+  const crafted = await page(`(() => {
+    const v = window.__A.shell.workbench.view
+    const made = v.craft()
+    const closed = window.__A.shell.workbench.close()
+    return { made, closed }
+  })()`)
+  console.log(`DIAG mesaCraft2 setup=${JSON.stringify(setup)} res=${JSON.stringify(res)} crafted=${JSON.stringify(crafted)}`)
+  return { ...res, ...crafted }
+}
+
+/** Anillo de un solo material (horno): 3 arriba en secuencial + resto por celdas. */
+async function mesaRingCraft(id, restCells) {
+  await openMesa()
+  await page(`(() => {
+    const v = window.__A.shell.workbench.view
+    for (let i = 0; i < 3; i++) {
+      const cur = window.__A.findSlot('${id}')
+      if (cur) v.insertFromBag(cur.row, cur.col)
+    }
+    v.refresh()
+    return true })()`)
+  for (const idx of restCells) {
+    await page(`(() => {
+      const v = window.__A.shell.workbench.view
+      const cur = window.__A.findSlot('${id}')
+      if (cur) window.__A.inv.selected = { x: cur.col, y: cur.row }
+      v.returnCell(${idx})
+      v.refresh()
+      return true })()`)
+  }
+  const res = await page(`(() => {
+    const v = window.__A.shell.workbench.view
+    v.refresh()
+    return { cells: v.cells.map(c => c ? (c.type?.name ?? c.type?.id) + 'x' + c.amount : null),
+      result: v._result.amount > 0 ? (v._result.type?.name ?? v._result.type?.id) + 'x' + v._result.amount : null }
+  })()`)
+  const crafted = await page(`(() => {
+    const v = window.__A.shell.workbench.view
+    const made = v.craft()
+    const closed = window.__A.shell.workbench.close()
+    return { made, closed }
+  })()`)
+  console.log(`DIAG mesaRingCraft res=${JSON.stringify(res)} crafted=${JSON.stringify(crafted)}`)
+  return { ...res, ...crafted }
+}
+
+{
+  const r = await mesaCraft2('wood', 2, 'stick', [4, 7])
+  const c = await page(`window.__A.counts()`)
+  check('mesa: azada (2 wood + 2 stick en L)', r.made === 1 && c.azada === 1, `made=${r.made} azada=${c.azada}`)
+}
+{
+  const r = await mesaCraft2('wood', 3, 'stick', [4, 7])
+  const c = await page(`window.__A.counts()`)
+  check('mesa: pico de madera', r.made === 1 && c.pico === 1, `made=${r.made} pico=${c.pico}`)
+}
+await page(`window.__A.selectEmpty()`)
+
+// ---------- labrar + sembrar trigo y papa ----------
+async function findSoilTiles(n) {
+  return page(`(() => {
+    const p = window.__A.player.position, map = window.__A.map
+    const px = Math.floor(p.x)
+    const out = []
+    for (let x = px - 14; x <= px + 14 && out.length < ${n}; x++) {
+      const h = map.heightAt(x)
+      const id = map.getXY(x, h)?.name ?? map.getXY(x, h)?.id
+      const above = map.getXY(x, h + 1)?.name ?? map.getXY(x, h + 1)?.id
+      if ((id === 'pasto' || id === 'tierra' || id === 'grass') && above === 'air' &&
+          !out.some(t => Math.abs(t.x - x) < 2))
+        out.push({ x, y: h })
+    }
+    return out
+  })()`)
+}
+
+const soils = await findSoilTiles(2)
+check('superficie con suelo labrable (pasto/tierra con aire encima)', soils.length >= 2, JSON.stringify(soils))
+const soilA = soils[0]
+const soilB = soils[1]
+
+await walkToX(soilA.x - 1, 25000)
+await page(`window.__A.selectId('azada')`)
+{
+  // Labrar: el cursor va SOBRE la labrada (el suelo), no sobre la planta.
+  await rightClickTile(soilA)
+  const id = idName(await page(`window.__A.idAt(${soilA.x}, ${soilA.y})`))
+  const az = await page(`window.__A.entryOf('azada')`)
+  check('labrar con azada: pasto→labrada y durabilidad 90→89',
+    (id === 'labrada' || id === 'labrada-humeda') && az?.durability === 89,
+    `id=${id} azada=${JSON.stringify(az)}`)
+}
+const plantA = { x: soilA.x, y: soilA.y + 1 }
+{
+  const before = await page(`window.__A.count('semilla-trigo')`)
+  await page(`window.__A.selectId('semilla-trigo')`)
+  await rightClickTile(soilA)
+  await sleep(400)
+  const after = await page(`window.__A.count('semilla-trigo')`)
+  const at = idName(await page(`window.__A.idAt(${plantA.x}, ${plantA.y})`))
+  const rec = await page(`(() => { const f = window.__A.shell.farms
+    return f?.get(${plantA.x}, ${plantA.y}) ?? null })()`)
+  check('sembrar trigo: INTERACT con semilla sobre labrada consume 1 y crea registro',
+    at === 'trigo' && after === before - 1 && rec?.crop === 'trigo',
+    `at=${at} before=${before} after=${after} rec=${JSON.stringify(rec)}`)
+}
+
+await walkToX(soilB.x - 1, 25000)
+await page(`window.__A.selectId('azada')`)
+await rightClickTile(soilB)
+{
+  const id = idName(await page(`window.__A.idAt(${soilB.x}, ${soilB.y})`))
+  check('labrar segunda parcela (papa)', id === 'labrada' || id === 'labrada-humeda', `id=${id}`)
+}
+const plantB = { x: soilB.x, y: soilB.y + 1 }
+{
+  const before = await page(`window.__A.count('semilla-papa')`)
+  await page(`window.__A.selectId('semilla-papa')`)
+  await rightClickTile(soilB)
+  await sleep(400)
+  const after = await page(`window.__A.count('semilla-papa')`)
+  const at = idName(await page(`window.__A.idAt(${plantB.x}, ${plantB.y})`))
+  check('sembrar papa: consume 1 semilla-papa y aparece papa-1',
+    at === 'papa-1' && after === before - 1, `at=${at} before=${before} after=${after}`)
+}
+await page(`window.__A.selectEmpty()`)
+await snap(`${OUT}/01-sembrado.png`)
+
+// ---------- crecimiento real con tiempos cortos del registro temporal ----------
+{
+  const t0 = Date.now()
+  await waitUntil(async () => idName(await page(`window.__A.idAt(${plantA.x}, ${plantA.y})`)) === 'trigo-4',
+    30000, 'trigo maduro')
+  check('crecimiento trigo (reloj agrícola, tiempos de prueba [2,3,3])',
+    true, `ms=${Date.now() - t0}`)
+}
+{
+  const t0 = Date.now()
+  await waitUntil(async () => idName(await page(`window.__A.idAt(${plantB.x}, ${plantB.y})`)) === 'papa-3',
+    30000, 'papa madura')
+  check('crecimiento papa (etapas papa-1..3 materializadas)',
+    true, `ms=${Date.now() - t0}`)
+}
+await snap(`${OUT}/02-maduro.png`)
+
+// ---------- cosechar con ATTACK ----------
+{
+  const before = await page(`window.__A.count('trigo-4')`)
+  const clockBefore = await page(`window.__A.shell.farms.clock`)
+  const r = await mineTile(plantA, 20000)
+  const after = await page(`window.__A.count('trigo-4')`)
+  const soil = idName(await page(`window.__A.idAt(${soilA.x}, ${soilA.y})`))
+  const rec = await page(`(() => window.__A.shell.farms.get(${plantA.x}, ${plantA.y}))()`)
+  check('cosechar trigo-4 con ATTACK: grano entregado, labrada intacta, registro purgado',
+    r.ok && after >= before + 1 && (soil === 'labrada' || soil === 'labrada-humeda') && rec === null,
+    `before=${before} after=${after} soil=${soil} clock=${clockBefore}`)
+}
+{
+  const before = await page(`window.__A.count('papa')`)
+  const r = await mineTile(plantB, 20000)
+  const after = await page(`window.__A.count('papa')`)
+  check('cosechar papa-3 con ATTACK: papa cruda entregada',
+    r.ok && after >= before + 1, `before=${before} after=${after}`)
+}
+await snap(`${OUT}/03-cosechado.png`)
+
+// ---------- excavar: cobblestone x8 + hierro profundo ----------
+const oreScan = await page(`(() => {
+  const map = window.__A.map
+  const px = Math.floor(window.__A.player.position.x)
+  const all = []
+  for (let x = px - 120; x <= px + 10; x++) {
+    const h = map.heightAt(x)
+    for (let y = 1; y <= h - 7; y++) {
+      if ((map.getXY(x, y)?.name) === 'hierro-mineral') all.push({ x, y, h })
+    }
+  }
+  // Mejor vena: más mena en ±5x/±3y (la ruido /3 agrupa en vetas); desempata cercanía.
+  const scored = all.map(o => ({
+    ...o,
+    score: all.filter(p => Math.abs(p.x - o.x) <= 5 && Math.abs(p.y - o.y) <= 3).length,
+    dist: Math.abs(o.x - px),
+  }))
+  return scored.sort((a, b) => b.score - a.score || a.dist - b.dist).slice(0, 4)
+})()`)
+console.log(`DIAG menas hierro candidatas: ${JSON.stringify(oreScan)}`)
+const ore = oreScan[0] || null
+check('scan: hay hierro-mineral alcanzable excvando a la izquierda', !!ore, JSON.stringify(oreScan))
+
+const surf = await page(`window.__A.pos()`)
+const digStartX = ore ? ore.x + Math.max(2, Math.floor(surf.y) - ore.y) + 2 : Math.floor(surf.x) - 2
+await walkToX(digStartX, 30000)
+const digBase = await page(`window.__A.pos()`)
+await page(`window.__A.selectId('pico')`)
+
+async function mineAdjacentOres() {
+  const tiles = await page(`(() => {
+    const p = window.__A.player.position, map = window.__A.map
+    const px = Math.floor(p.x), py = Math.floor(p.y)
+    const out = []
+    for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 2; dy++) {
+      if ((map.getXY(px + dx, py + dy)?.name) === 'hierro-mineral')
+        out.push({ x: px + dx, y: py + dy })
+    }
+    return out
+  })()`)
+  let got = 0
+  for (const t of tiles) {
+    const before = await page(`window.__A.count('hierro-crudo')`)
+    const r = await mineTile(t, 25000).catch(() => ({ ok: false }))
+    const after = await page(`window.__A.count('hierro-crudo')`)
+    if (r.ok && after > before) got += after - before
+  }
+  return got
+}
+
+let digSteps = 0
+for (let step = 0; step < 70; step++) {
+  const st = await page(`(() => {
+    const p = window.__A.player.position
+    const tx = Math.floor(p.x) - 1
+    const ty = Math.floor(p.y) - 1 >= 1 ? Math.floor(p.y) - 1 : Math.floor(p.y)
+    const b = window.__A.map.getXY(tx, ty)
+    return { tx, ty, id: b?.name ?? b?.id, cobble: window.__A.count('cobblestone'),
+      iron: window.__A.count('hierro-crudo') }
+  })()`)
+  if (st.cobble >= 8 && st.iron >= 3) break
+  if (st.ty < 1 && st.cobble >= 8) break
+  digSteps++
+  console.log(`DIAG escalera ${step}: ${st.id}@${st.tx},${st.ty} cobble=${st.cobble} iron=${st.iron}`)
+  // Objetivo concreto: al pisar la columna de la vena, bajar en vertical
+  // hasta la mena en vez de seguir la diagonal (la escalera sola la sobrepasa).
+  if (ore && st.iron < 3) {
+    const pp = await page(`(() => { const p = window.__A.player.position
+      return { x: Math.floor(p.x), y: Math.floor(p.y) } })()`)
+    if (pp.x === ore.x && pp.y > ore.y + 1) {
+      await page(`window.__A.selectId('pico')`)
+      await mineTile({ x: pp.x, y: pp.y - 1 }, 30000).catch(() => null)
+      continue
+    }
+    if (pp.x === ore.x && pp.y === ore.y + 1) {
+      await page(`window.__A.selectId('pico')`)
+      await mineTile({ x: ore.x, y: ore.y }, 30000).catch(() => null)
+    }
+  }
+  await mineAdjacentOres()
+  if (st.id !== 'air' && st.id !== 'hierro-mineral') {
+    await page(`window.__A.selectId('pico')`)
+    await mineTile({ x: st.tx, y: st.ty }, 30000).catch(() => null)
+  }
+  const bodyTile = await page(`(() => {
+    const p = window.__A.player.position
+    const tx = Math.floor(p.x) - 1, ty = Math.floor(p.y)
+    const b = window.__A.map.getXY(tx, ty)
+    return { tx, ty, id: b?.name ?? b?.id } })()`)
+  if (bodyTile.id && bodyTile.id !== 'air' && bodyTile.id !== 'agua' && bodyTile.ty !== st.ty &&
+      bodyTile.id !== 'hierro-mineral') {
+    await page(`window.__A.selectId('pico')`)
+    await mineTile(bodyTile, 25000).catch(() => null)
+  }
+  const ironNow = await page(`window.__A.count('hierro-crudo')`)
+  if (st.cobble >= 8 && ironNow >= 3) break
+  let beforeX = (await page(`window.__A.pos()`)).x
+  await walkToX(beforeX - 1, 12000)
+  let nowX = (await page(`window.__A.pos()`)).x
+  if (nowX > beforeX - 0.15) {
+    await clearAhead(-1)
+    beforeX = (await page(`window.__A.pos()`)).x
+    await walkToX(beforeX - 1, 12000)
+    nowX = (await page(`window.__A.pos()`)).x
+    if (nowX > beforeX - 0.15) { console.log('DIAG escalera: rendido'); break }
+  }
+}
+await mineAdjacentOres()
+{
+  const c = await page(`window.__A.counts()`)
+  check('excavar hasta cobblestone x8', c.cobblestone >= 8, `cobble=${c.cobblestone} pasos=${digSteps}`)
+  check('minar hierro-mineral profundo: hierro-crudo x3', c['hierro-crudo'] >= 3, `hierro=${c['hierro-crudo']}`)
+}
+await snap(`${OUT}/04-bajo-tierra.png`)
+// Regreso: desde el pozo vertical de la vena no hay escalera de vuelta; se
+// sube por pilares (salto + INTERACT real con bloque bajo los pies, la misma
+// llamada que hace tryInteract) y luego se camina a la superficie.
+async function pillarUp(surfX, surfY) {
+  // Subir por la columna de la vena (ya excavada en vertical): el túnel
+  // horizontal del fondo tiene el techo bajo y allí el salto no despega.
+  if (ore) await walkToX(ore.x, 30000)
+  let ok = false
+  let timeouts = 0
+  for (let i = 0; i < 40; i++) {
+    const pos = await page(`window.__A.pos()`)
+    if (pos.y >= surfY - 0.5) { ok = true; break }
+    // Salto + colocación dentro de la página (por RAF): el dt-clamp headless
+    // dilata el tiempo de juego y desde Node no se sincroniza el ápice. Se
+    // coloca el tile bajo los pies cuando feet >= suelo+1.05 (sin solape).
+    const placed = await page(`(async () => {
+      const p = window.__A.player
+      if (!window.__A.selectId('tierra') && !window.__A.selectId('cobblestone'))
+        return 'no-block'
+      if (!p.on_ground) return 'airborne'
+      const groundY = p.position.y
+      // Mismo impulso que el handler de salto de game.js (PLAYER_JUMP=8).
+      p.velocity.y = 8
+      p.can_jump = false
+      let dead = false
+      const done = await new Promise(resolve => {
+        const step = () => {
+          if (dead) return
+          const feet = p.position.y
+          if (feet >= groundY + 1.05) {
+            resolve(p.do(p.constructor.Action.INTERACT,
+              { x: Math.floor(p.position.x), y: Math.floor(feet) - 1 }))
+            return
+          }
+          requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+        setTimeout(() => { dead = true; resolve('timeout') }, 4000)
+      })
+      return done
+    })()`).catch(() => 'eval-error')
+    console.log(`DIAG pilar ${i}: placed=${JSON.stringify(placed)} pos=${JSON.stringify(await page(`window.__A.pos()`))}`)
+    if (placed === 'timeout') {
+      timeouts++
+      if (timeouts === 2) {
+        // Techo sobre la cabeza: despejar los tiles de encima y reintentar.
+        const pp = await page(`window.__A.pos()`)
+        await page(`window.__A.selectId('pico')`)
+        for (const t of [{ x: Math.floor(pp.x), y: Math.floor(pp.y) + 1 },
+                         { x: Math.floor(pp.x), y: Math.floor(pp.y) + 2 }]) {
+          const id = idName(await page(`window.__A.idAt(${t.x}, ${t.y})`))
+          if (id && id !== 'air' && id !== 'agua')
+            await mineTile(t, 20000).catch(() => null)
+        }
+      }
+      if (timeouts >= 4) break
+    } else timeouts = 0
+    await sleep(600)
+  }
+  if (ok) {
+    const w = await walkToX(surfX, 40000)
+    return { ok: w.ok, pos: w.pos }
+  }
+  return { ok: false, pos: await page(`window.__A.pos()`) }
+}
+const back = await pillarUp(digBase.x, digBase.y)
+check('volver a la superficie por pilares desde el pozo de la vena', back.ok, JSON.stringify(back.pos))
+
+// ---------- horno: cocinar papa y fundir hierro ----------
+const hornoCraftRes = await mesaRingCraft('cobblestone', [3, 5, 6, 7, 8])
+{
+  const c = await page(`window.__A.counts()`)
+  check('mesa: anillo de cobblestone -> horno', hornoCraftRes.made === 1 && c.horno === 1,
+    `made=${hornoCraftRes.made} counts=${JSON.stringify(c)}`)
+}
+const placedHorno = await placeBlock('horno', 1)
+check('colocar horno', placedHorno.ok, JSON.stringify(placedHorno.tile ?? placedHorno.why))
+const hornoTile = placedHorno.tile
+
+async function smeltViaFurnace(inputId, fuelId, wantId) {
+  await rightClickTile(hornoTile)
+  await waitUntil(() => page(`window.__A.shell.furnace.isOpen`), 7000, 'horno abierto')
+  const setup = await page(`(() => {
+    const f = window.__A.shell.furnace.at(${hornoTile.x}, ${hornoTile.y})
+    const inv = window.__A.inv
+    const take = id => inv.data.flat().find(e => (e.type?.name ?? e.type?.id) === id && e.amount > 0)
+    const e1 = take('${inputId}')
+    const inOk = e1 ? (f.addInput(e1.type, 1) && inv.consume(e1, 1)) : false
+    const e2 = take('${fuelId}')
+    const fuelOk = e2 ? (f.addFuel(e2.type, 1) && inv.consume(e2, 1)) : false
+    return { inOk, fuelOk, canCook: f.canCook }
+  })()`)
+  let out = null
+  try {
+    out = await waitUntil(() => page(`(() => {
+      const f = window.__A.shell.furnace.at(${hornoTile.x}, ${hornoTile.y})
+      return f.outputAmount >= 1 && (f.outputType?.name ?? f.outputType?.id) === '${wantId}'
+        ? { output: f.outputAmount } : null })()`), 30000, `${wantId} listo`)
+  } catch {}
+  const taken = await page(`(() => {
+    const t = window.__A.shell.furnace.view.takeOutput()
+    window.__A.shell.furnace.close()
+    return t })()`)
+  return { setup, out, taken }
+}
+
+{
+  const r = await smeltViaFurnace('papa', 'tronco', 'papa-cocida')
+  const n = await page(`window.__A.count('papa-cocida')`)
+  check('horno: papa cruda -> papa-cocida', r.out && n >= 1, JSON.stringify({ ...r, n }))
+}
+{
+  // lingote x1 por tanda; repetir hasta tener 3
+  for (let i = 0; i < 3; i++) {
+    const have = await page(`window.__A.count('lingote-hierro')`)
+    if (have >= 3) break
+    const r = await smeltViaFurnace('hierro-crudo', 'stick', 'lingote-hierro')
+    console.log(`DIAG fundir hierro ${i}: ${JSON.stringify(r)}`)
+  }
+  const n = await page(`window.__A.count('lingote-hierro')`)
+  check('horno: hierro-crudo -> lingote-hierro x3', n >= 3, `lingote=${n}`)
+}
+
+// ---------- pico-hierro en la mesa ----------
+{
+  await page(`(() => { try { window.__A.shell.furnace.close() } catch {} return true })()`)
+  let sticks = await page(`window.__A.count('stick')`)
+  for (let i = 0; i < 2 && sticks < 2; i++) {
+    const res = await craftPersonalStick()
+    sticks = await page(`window.__A.count('stick')`)
+    console.log(`DIAG sticks pre-pico-hierro ${i}: res=${JSON.stringify(res)} sticks=${sticks} wood=${await page(`window.__A.count('wood')`)}`)
+  }
+  check('sticks para el pico-hierro (>=2 tras re-craftear)', sticks >= 2, `sticks=${sticks}`)
+}
+{
+  const r = await mesaCraft2('lingote-hierro', 3, 'stick', [4, 7])
+  const c = await page(`window.__A.counts()`)
+  check('mesa: pico-hierro (3 lingote + 2 stick)', r.made === 1 && c['pico-hierro'] === 1,
+    `made=${r.made} picoHierro=${c['pico-hierro']}`)
+}
+// uso real: 1 bloque con el pico-hierro → durabilidad 250→249
+{
+  await page(`window.__A.selectId('pico-hierro')`)
+  const target = await page(`(() => {
+    const p = window.__A.player.position, map = window.__A.map
+    const px = Math.floor(p.x), py = Math.floor(p.y)
+    for (const [dx, dy] of [[1, -1], [-1, -1], [1, 0], [-1, 0], [0, -1]]) {
+      const id = map.getXY(px + dx, py + dy)?.name
+      if (id === 'tierra' || id === 'cobblestone' || id === 'pasto') return { x: px + dx, y: py + dy, id }
+    }
+    return null })()`)
+  let used = false
+  if (target) {
+    const r = await mineTile(target, 25000)
+    used = r.ok
+  }
+  const e = await page(`window.__A.entryOf('pico-hierro')`)
+  check('durabilidad: minar con pico-hierro gasta 1 uso (250→249)',
+    used && e?.durability === 249, `used=${used} entry=${JSON.stringify(e)}`)
+}
+
+// ---------- comer: papa-cocida +7 y huevo dirigido +2 ----------
+{
+  const r = await page(`(() => {
+    const s = window.__A.shell.survival, p = window.__A.shell.player
+    const before = window.__A.count('papa-cocida')
+    s.hunger = 10
+    const sel = window.__A.selectId('papa-cocida')
+    const ate = sel && s.tryEat(p)
+    return { before, after: window.__A.count('papa-cocida'), hunger: s.hunger, ate }
+  })()`)
+  check('comer papa-cocida: hambre 10→17 (+7)', r.ate && r.hunger === 17 && r.after === r.before - 1,
+    JSON.stringify(r))
+}
+{
+  const r = await page(`(async () => {
+    const G = await import('/assets/js/graphics/game_assets.js')
+    const s = window.__A.shell.survival, p = window.__A.shell.player
+    window.__A.inv.add_item(G.ITEMS.huevo, 1)
+    const before = window.__A.count('huevo')
+    s.hunger = 10
+    const sel = window.__A.selectId('huevo')
+    const ate = sel && s.tryEat(p)
+    return { before, after: window.__A.count('huevo'), hunger: s.hunger, ate }
+  })()`)
+  check('comer huevo (grant dirigido del arnés): hambre 10→12 (+2)',
+    r.ate && r.hunger === 12 && r.after === r.before - 1, JSON.stringify(r))
+}
+
+// ---------- durabilidad hasta la rotura (azada: 2 usos restantes) ----------
+{
+  await page(`(() => {
+    const e = window.__A.inv.data.flat().find(x => (x.type?.name ?? x.type?.id) === 'azada' && x.amount > 0)
+    if (e) e.durability = 2
+    return !!e })()`)
+  let tilled = 0
+  for (let i = 0; i < 3; i++) {
+    const left = await page(`window.__A.count('azada')`)
+    if (left <= 0) break
+    const tiles = await findSoilTiles(3)
+    const t = tiles.find(t => Math.abs(t.x - soilA.x) > 2 && Math.abs(t.x - soilB.x) > 2) || tiles[0]
+    if (!t) break
+    await walkToX(t.x - 1, 25000)
+    await page(`window.__A.selectId('azada')`)
+    await rightClickTile(t)
+    const id = idName(await page(`window.__A.idAt(${t.x}, ${t.y})`))
+    if (id === 'labrada' || id === 'labrada-humeda') tilled++
+    console.log(`DIAG desgaste azada ${i}: id=${id}`)
+  }
+  const n = await page(`window.__A.count('azada')`)
+  check('durabilidad: la azada se rompe al gastar sus 2 últimos usos labrando',
+    tilled >= 2 && n === 0, `tilled=${tilled} azada=${n}`)
+}
+await snap(`${OUT}/05-comido-y-herramientas.png`)
+
+// ---------- persistencia: granja y durabilidad tras recargar ----------
+await page(`(async () => {
+  const G = await import('/assets/js/graphics/game_assets.js')
+  window.__A.inv.add_item(G.ITEMS['semilla-trigo'], 1)
+  window.__A.shell.farms.save()
+  window.__A.shell.survival.inventoryHandle.save()
+  return true })()`)
+{
+  // Re-plantar sobre la parcela A ya labrada (queda registro para la recarga).
+  await walkToX(soilA.x - 1, 25000)
+  await page(`window.__A.selectId('semilla-trigo')`)
+  await rightClickTile(soilA)
+  await sleep(400)
+  console.log(`DIAG replantar pre-recarga: at=${idName(await page(`window.__A.idAt(${plantA.x}, ${plantA.y})`))}`)
+  await page(`(() => { window.__A.shell.farms.save(); window.__A.shell.survival.inventoryHandle.save(); return true })()`)
+}
+await sleep(900)
+const farmsRawBefore = await page(`(() => {
+  const raw = JSON.parse(localStorage.getItem('mcp.world.farms.${''}' + window.__A.shell.worldId) ?? 'null')
+  return raw })()`)
+check('farms persiste en mcp.world.farms.<mundo> con clock y registro',
+  farmsRawBefore && farmsRawBefore.clock > 0 &&
+  farmsRawBefore.farms?.[`${plantA.x},${plantA.y}`]?.crop === 'trigo',
+  JSON.stringify(farmsRawBefore))
+
+await navigate(`${BASE}/game.html?world=${WORLD_ID}`)
+await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
+await sleep(900)
+const reloaded = await page(`(async () => {
+  const shell = globalThis.__game.shell
+  if (!shell.farms) {
+    const { installFarms } = await import('/assets/js/shell/farms.js')
+    shell.farms = installFarms({ map: shell.map, player: shell.player, camera: shell.camera, world: shell.world, worldId: shell.worldId })
+  }
+  const invRaw = JSON.parse(localStorage.getItem('mcp.world.inventory.${''}' + shell.worldId) ?? 'null')
+  let picoCell = null
+  for (const row of invRaw?.data ?? []) for (const c of row ?? []) if (c?.id === 'pico-hierro') picoCell = c
+  const inv = shell.player.inventory
+  const idOf = t => (t?.name ?? t?.id ?? null)
+  let picoEntry = null
+  for (const r of inv.data) for (const e of r) if (idOf(e.type) === 'pico-hierro' && e.amount > 0)
+    picoEntry = { durability: e.durability ?? null, amount: e.amount }
+  return {
+    worldId: shell.worldId,
+    farmsRecord: shell.farms.get(${plantA.x}, ${plantA.y}),
+    clock: shell.farms.clock,
+    soil: shell.map.getXY(${soilA.x}, ${soilA.y})?.name,
+    picoCell, picoEntry,
+  }
+})()`)
+check('recarga: el registro de cultivo se restaura (clock del blob, sin crash)',
+  reloaded.worldId === WORLD_ID && reloaded.farmsRecord?.crop === 'trigo' && reloaded.clock >= farmsRawBefore.clock,
+  JSON.stringify(reloaded))
+check('recarga: durabilidad del pico-hierro persiste en la bolsa (249)',
+  reloaded.picoCell?.durability === 249 && reloaded.picoEntry?.durability === 249,
+  JSON.stringify(reloaded))
+await snap(`${OUT}/06-recarga.png`)
+
+const failed = results.filter(r => !r.pass)
+console.log(`\nTOTAL: ${results.length - failed.length}/${results.length} PASS · FAIL=${failed.length}`)
+await close()
+process.exit(failed.length ? 1 : 0)

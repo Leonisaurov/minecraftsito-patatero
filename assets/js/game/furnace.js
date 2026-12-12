@@ -45,6 +45,10 @@ export function resolveGraphic(spec) {
 export const SMELT = new Map([
     ["trigo-4", { inputCount: 2, output: BLOCKS.empanadillas, count: 1, time: COOK_TIME }],
     ["tronco", { inputCount: 1, output: ITEMS.carbon, count: 1, time: COOK_TIME }],
+    // Etapa III-B: cocina de alimentos y fundición de hierro.
+    ["papa", { inputCount: 1, output: ITEMS['papa-cocida'], count: 1, time: COOK_TIME }],
+    ["huevo", { inputCount: 1, output: ITEMS['huevo-cocido'], count: 1, time: COOK_TIME }],
+    ["hierro-crudo", { inputCount: 1, output: ITEMS['lingote-hierro'], count: 1, time: COOK_TIME }],
 ])
 
 const positive = (value, fallback) => {

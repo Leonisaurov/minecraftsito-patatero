@@ -14,6 +14,14 @@ const PASSABLE = new Set([
     'trigo-2',
     'trigo-3',
     'trigo-4',
+    // Etapas de cultivo de Etapa III (papa/zanahoria): plantas atravesables;
+    // el registro con recordatorio de crecimiento vive en shell/farms.js.
+    'papa-1',
+    'papa-2',
+    'papa-3',
+    'zanahoria-1',
+    'zanahoria-2',
+    'zanahoria-3',
 ])
 
 export const idOf = graphic => graphic?.id ?? graphic?.name
@@ -52,10 +60,14 @@ export function isSolidAt(map, x, y) {
 export const HARDNESS = Object.freeze({
     'hojas': 0.15, 'flor': 0.15, 'cat-flower': 0.15,
     'trigo': 0.15, 'trigo-2': 0.15, 'trigo-3': 0.15, 'trigo-4': 0.15,
+    'papa-1': 0.15, 'papa-2': 0.15, 'papa-3': 0.15,
+    'zanahoria-1': 0.15, 'zanahoria-2': 0.15, 'zanahoria-3': 0.15,
     'agua': Infinity, 'air': Infinity,
     'tierra': 0.4, 'pasto': 0.4, 'grass': 0.4,
+    'labrada': 0.4, 'labrada-humeda': 0.4,
     'tronco': 0.9, 'wood': 0.8, 'trabajo': 0.9, 'cofre': 0.9,
     'cobblestone': 2.4, 'horno': 1.8, 'empanadillas': 1.8, 'Empanadillas': 1.8,
+    'carbon-mineral': 2.4, 'hierro-mineral': 3.2,
     'ladder': 0.3, 'tnt': 0.2, 'tnt-1': 0.2, 'tnt-2': 0.2, 'tienda': 0.8,
     'command': Infinity, 'bedrock': Infinity, 'bloque-comandos': Infinity,
 })
@@ -90,19 +102,123 @@ export function toolSpeedFor(heldId, blockId) {
                 return Number(meta.speed)
         }
     } catch {}
+    const stoneLike = ['cobblestone', 'horno', 'tierra', 'pasto', 'grass',
+        'labrada', 'labrada-humeda', 'carbon-mineral', 'hierro-mineral', 'empanadillas']
     switch (held) {
         case 'pico':
-            return ['cobblestone', 'horno', 'tierra', 'pasto', 'grass'].includes(block) ? 3 : 1
+            return stoneLike.includes(block) ? 3 : 1
         case 'pico-piedra':
-            return ['cobblestone', 'horno', 'tierra', 'pasto', 'grass'].includes(block) ? 4.5 : 1
+            return stoneLike.includes(block) ? 4.5 : 1
+        case 'pico-hierro':
+            return stoneLike.includes(block) ? 6 : 1
         case 'pala':
-            return ['tierra', 'pasto', 'grass'].includes(block) ? 3 : 1
+            return ['tierra', 'pasto', 'grass', 'labrada', 'labrada-humeda'].includes(block) ? 3 : 1
+        case 'azada':
+            // Labrar en sí es INTERACT instantáneo (player.js + farms.js);
+            // si la azada se usa para romper a mano, vale ×3 en suelo.
+            return ['tierra', 'pasto', 'grass', 'labrada', 'labrada-humeda'].includes(block) ? 3 : 1
         case 'hacha':
             return ['tronco', 'wood', 'trabajo', 'cofre', 'hojas'].includes(block) ? 3 : 1
         default:
             return 1
     }
 }
+
+/**
+ * Durabilidad en usos (Etapa III-B): solo herramientas. Cifras justificadas
+ * por material y ritmo de uso medido en la progresión: la madera rinde para
+ * la fase inicial (~60 bloques), la piedra cubre la fase media (~2×) y el
+ * hierro (~4×) la construcción larga; la azada solo se gasta labrando (uso
+ * esporádico) y las espadas aguantan más golpes que bloques porque el
+ * combate es intermitente frente a la minería continua.
+ */
+export const TOOL_DURABILITY = Object.freeze({
+    pico: 60,
+    'pico-piedra': 130,
+    'pico-hierro': 250,
+    pala: 60,
+    hacha: 60,
+    azada: 90,
+    espada: 200,
+    'espada-piedra': 300,
+    'espada-hierro': 450,
+})
+
+/** Daño por golpe en metadato para el combate de A (Etapa III): puño = 1. */
+export const TOOL_DAMAGE = Object.freeze({
+    espada: 2,
+    'espada-piedra': 3,
+    'espada-hierro': 5,
+})
+
+const idStr = value => typeof value === 'string' ? value : idOf(value)
+
+export const isToolId = id => {
+    const key = idStr(id)
+    if (key == null)
+        return false
+    if (Object.prototype.hasOwnProperty.call(TOOL_DURABILITY, key))
+        return true
+    try {
+        return getRegistries()?.items?.[key]?.tool != null
+    } catch {
+        return false
+    }
+}
+
+/** Usos plenos del tipo (una entrada sin `durability` = herramienta nueva). */
+export const maxDurabilityFor = id => {
+    const key = idStr(id)
+    if (key == null)
+        return null
+    if (Object.prototype.hasOwnProperty.call(TOOL_DURABILITY, key))
+        return TOOL_DURABILITY[key]
+    try {
+        const meta = getRegistries()?.items?.[key]?.tool
+        const uses = Number(meta?.durability ?? meta?.uses)
+        return Number.isFinite(uses) && uses > 0 ? Math.floor(uses) : null
+    } catch {
+        return null
+    }
+}
+
+export const toolDamageFor = id => {
+    const key = idStr(id)
+    if (key == null)
+        return null
+    if (Object.prototype.hasOwnProperty.call(TOOL_DAMAGE, key))
+        return TOOL_DAMAGE[key]
+    try {
+        const dmg = Number(getRegistries()?.items?.[key]?.damage)
+        return Number.isFinite(dmg) && dmg > 0 ? dmg : null
+    } catch {
+        return null
+    }
+}
+
+/** Tope de pila por id: 1 en herramientas y en el cubo reutilizable, 64 en el resto. */
+export function stackLimitFor(id) {
+    const key = idStr(id)
+    if (key === 'cubo')
+        return 1
+    return isToolId(key) ? 1 : 64
+}
+
+/**
+ * Tabla de alimentos core (Etapa III-B), consultada por Survival vía su
+ * `registerFood` (un mod puede sobrescribir cualquier valor). El trigo en
+ * grano (`trigo-4`) NO se come: solo se cocina en el horno (empanadillas);
+ * la leche limpia los efectos negativos si la fachada de efectos existe.
+ */
+export const FOODS = Object.freeze({
+    empanadillas: Object.freeze({ hunger: 8 }),
+    papa: Object.freeze({ hunger: 3 }),
+    'papa-cocida': Object.freeze({ hunger: 7 }),
+    zanahoria: Object.freeze({ hunger: 4 }),
+    huevo: Object.freeze({ hunger: 2 }),
+    'huevo-cocido': Object.freeze({ hunger: 5 }),
+    leche: Object.freeze({ hunger: 2 }),
+})
 
 /**
  * Botín al romper un bloque: identidad salvo las excepciones documentadas.
@@ -115,10 +231,29 @@ export function dropFor(block) {
     const id = idOrNull(block)
     if (id == null)
         return null
-    if (id === 'trigo' || id === 'trigo-2' || id === 'trigo-3' || id === 'hojas')
+    // Etapas inmaduras de cultivo: sin botín (igual que el trigo verde).
+    // La etapa final de un cultivo CON registro la cosecha farms.js con su
+    // tabla de drops; sin registro (planta salvaje/creativo) cae aquí.
+    if (id === 'trigo' || id === 'trigo-2' || id === 'trigo-3' || id === 'hojas' ||
+        id === 'papa-1' || id === 'papa-2' ||
+        id === 'zanahoria-1' || id === 'zanahoria-2')
         return null
     if (!isMineableId(id))
         return null
+    // Menas de Etapa III: carbón ×1 (player.js suma el segundo ×1-2
+    // determinista por coordenada) e hierro crudo fundible.
+    if (id === 'carbon-mineral')
+        return ITEMS.carbon ? { type: ITEMS.carbon, amount: 1 } : null
+    if (id === 'hierro-mineral')
+        return ITEMS['hierro-crudo'] ? { type: ITEMS['hierro-crudo'], amount: 1 } : null
+    if (id === 'papa-3')
+        return ITEMS.papa ? { type: ITEMS.papa, amount: 1 } : null
+    if (id === 'zanahoria-3')
+        return ITEMS.zanahoria ? { type: ITEMS.zanahoria, amount: 1 } : null
+    // El suelo labrado vuelve a ser tierra al romperse (no se apila labrada:
+    // se labra con la azada).
+    if (id === 'labrada' || id === 'labrada-humeda')
+        return BLOCKS.tierra ? { type: BLOCKS.tierra, amount: 1 } : null
     const type = BLOCKS[id] ?? BLOCKS[id.toLowerCase()] ?? ITEMS[id] ??
         (typeof block === 'object' ? block : null)
     return type ? { type, amount: 1 } : null
