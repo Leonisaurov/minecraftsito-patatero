@@ -38,7 +38,10 @@ await page(`(async () => {
   const shell = globalThis.__game.shell
   const { installChest } = await import('/assets/js/shell/chest.js')
   const { installWorkbench } = await import('/assets/js/shell/workbench.js')
-  shell.chest ??= installChest(null, { overlay: shell.overlay, player: shell.player, map: shell.map, camera: shell.camera, worldId: '${REAL_WORLD_ID}' })
+  // El cofre del arnés persiste bajo REAL_WORLD_ID incluso en la página
+  // debug (la facade real es efímera ahí): sustituir, no coexistir. La mesa
+  // NO se sustituye (doble hook = artefacto del 47/48 de cons1).
+  shell.chest = installChest(null, { overlay: shell.overlay, player: shell.player, map: shell.map, camera: shell.camera, worldId: '${REAL_WORLD_ID}' })
   shell.workbench ??= installWorkbench(null, { overlay: shell.overlay, player: shell.player, map: shell.map, camera: shell.camera, worldId: 'debug' })
   shell.survival.setMode('survival')
   return { chest: Boolean(shell.chest), workbench: Boolean(shell.workbench), mode: shell.survival.mode }
