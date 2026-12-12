@@ -16,6 +16,9 @@ import { installEntities } from './entities.js'
 import { registerVanillaAnimals } from '../game/vanilla-animals.js'
 import { installSpawner } from './spawn.js'
 import { installAudio } from '../game/audio.js'
+import { installTime } from './time.js'
+import { installLighting } from '../game/lighting.js'
+import { installParticles } from '../game/particles.js'
 import { installCommandBlock } from './command-block.js'
 import { ViewRoot } from '../ui/ViewRoot.js'
 import { api as modApi, getRegistries, onChange } from '../mods/api.js'
@@ -256,6 +259,9 @@ export async function installShell(options = {}) {
     const entities = installEntities({ map, world, camera, worldId, effects })
     const spawner = installSpawner({ map, world, camera, worldId, entities, effects })
     const audio = installAudio({ settingsFacade: settings })
+    const dayCycle = installTime({ worldId })
+    const lighting = installLighting({ map, camera })
+    const particles = installParticles({ map, camera, player })
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
     // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al
@@ -338,6 +344,9 @@ export async function installShell(options = {}) {
         entities,
         spawner,
         audio,
+        dayCycle,
+        lighting,
+        particles,
         time: timeFacade,
         getWorldTime,
         setWorldTime,
@@ -361,6 +370,9 @@ export async function installShell(options = {}) {
             effects.dispose()
             spawner.dispose()
             audio.dispose()
+            dayCycle.dispose()
+            lighting.dispose?.()
+            particles.dispose?.()
             unlinkModHuds()
             for (const rec of mountedHuds.values()) {
                 const index = Array.isArray(camera.ui) ? camera.ui.indexOf(rec.view) : -1
