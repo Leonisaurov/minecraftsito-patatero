@@ -22,6 +22,14 @@ const PASSABLE = new Set([
     'zanahoria-1',
     'zanahoria-2',
     'zanahoria-3',
+    // Decoración Etapa III (C): arbusto/flores/piedra suelta/papa silvestre
+    // y la antorcha son atravesables (sin pared ni suelo).
+    'arbusto',
+    'flor-azul',
+    'flor-amarilla',
+    'piedra-suelta',
+    'papa-silvestre',
+    'antorcha',
 ])
 
 export const idOf = graphic => graphic?.id ?? graphic?.name
@@ -62,6 +70,8 @@ export const HARDNESS = Object.freeze({
     'trigo': 0.15, 'trigo-2': 0.15, 'trigo-3': 0.15, 'trigo-4': 0.15,
     'papa-1': 0.15, 'papa-2': 0.15, 'papa-3': 0.15,
     'zanahoria-1': 0.15, 'zanahoria-2': 0.15, 'zanahoria-3': 0.15,
+    'arbusto': 0.15, 'flor-azul': 0.15, 'flor-amarilla': 0.15,
+    'piedra-suelta': 0.3, 'papa-silvestre': 0.15, 'antorcha': 0.15,
     'agua': Infinity, 'air': Infinity,
     'tierra': 0.4, 'pasto': 0.4, 'grass': 0.4,
     'labrada': 0.4, 'labrada-humeda': 0.4,
@@ -246,7 +256,7 @@ export function dropFor(block) {
         return ITEMS.carbon ? { type: ITEMS.carbon, amount: 1 } : null
     if (id === 'hierro-mineral')
         return ITEMS['hierro-crudo'] ? { type: ITEMS['hierro-crudo'], amount: 1 } : null
-    if (id === 'papa-3')
+    if (id === 'papa-3' || id === 'papa-silvestre')
         return ITEMS.papa ? { type: ITEMS.papa, amount: 1 } : null
     if (id === 'zanahoria-3')
         return ITEMS.zanahoria ? { type: ITEMS.zanahoria, amount: 1 } : null

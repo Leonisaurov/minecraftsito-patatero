@@ -51,7 +51,7 @@ const BASES = Object.freeze({
 
 const LONG_IDS = new Set([
     'stick', 'pico', 'pico-piedra', 'pico_piedra', 'pickaxe', 'stone-pickaxe',
-    'pala', 'shovel', 'hacha', 'axe', 'espada', 'sword',
+    'pala', 'shovel', 'hacha', 'axe', 'espada', 'sword', 'azada', 'hoe',
 ])
 const SMALL_IDS = new Set([
     'carbon', 'carbón', 'empanadillas', 'empanadilla',

@@ -76,6 +76,8 @@ const state = {
     lightBlockOwners: Object.create(null),
     effects: Object.create(null),
     effectOwners: Object.create(null),
+    crops: Object.create(null),
+    cropOwners: Object.create(null),
     commands: new Map(),
     commandOwners: new Map(),
     views: Object.create(null),
@@ -741,6 +743,51 @@ export function registerEffect(def = {}) {
 }
 
 /**
+ * Cultivo registrable por mods (Etapa III): {id, seedItem, stages,
+ * growSeconds, drops}. Este módulo no importa nada (orden de boot), así
+ * que el registro vive aquí y game/crops.js lo lee como fuente secundaria
+ * tras su registro core (los vanilla se registran directamente allí y se
+ * espejan en este mismo mapa). clearMod retira los del mod.
+ */
+export function registerCrop(def = {}) {
+    const context = 'registerCrop'
+    if (!def || typeof def !== 'object' || Array.isArray(def)) {
+        warn(`${context}: definición no válida`)
+        return null
+    }
+    if (!validId(def.id, context))
+        return null
+    if (state.crops[def.id]) {
+        warn(`${context}: ${def.id} ya existe`)
+        return null
+    }
+    if (typeof def.seedItem !== 'string' || !ID_PATTERN.test(def.seedItem)) {
+        warn(`${context} ${def.id}: seedItem no válido`)
+        return null
+    }
+    const stages = Array.isArray(def.stages)
+        ? def.stages.filter(s => typeof s === 'string' && s) : []
+    if (!stages.length) {
+        warn(`${context} ${def.id}: stages vacío`)
+        return null
+    }
+    const entry = {
+        id: def.id,
+        seedItem: def.seedItem,
+        seedAlternatives: Array.isArray(def.seedAlternatives)
+            ? def.seedAlternatives.filter(s => typeof s === 'string' && ID_PATTERN.test(s)) : [],
+        stages,
+        growSeconds: Array.isArray(def.growSeconds) ? def.growSeconds.slice() : [],
+        drops: Array.isArray(def.drops) ? def.drops.slice() : [],
+        mod: currentMod,
+    }
+    state.crops[def.id] = entry
+    state.cropOwners[def.id] = currentMod
+    emit()
+    return entry
+}
+
+/**
  * Comportamiento de entidad (Etapa III): registerBehavior(id, fn) donde
  * fn(ctx, dt) puede escribir ctx.entity.vx y mutar ctx.state (estado no
  * persistido si no se copia a data). También se admite {fn|behavior|update}.
@@ -1277,6 +1324,15 @@ export function clearMod(modId) {
         behaviors.push(id)
     }
 
+    const crops = []
+    for (const id of Object.keys(state.crops)) {
+        if (state.cropOwners[id] !== modId && state.crops[id]?.mod !== modId)
+            continue
+        delete state.crops[id]
+        delete state.cropOwners[id]
+        crops.push(id)
+    }
+
     const particleKinds = []
     for (const id of Object.keys(state.particleKinds)) {
         if (state.particleKindOwners[id] !== modId && state.particleKinds[id]?.mod !== modId)
@@ -1305,13 +1361,13 @@ export function clearMod(modId) {
         !commands.length && !generators.length && !biomes.length &&
         !views.length && !recipes.length && !smelts.length && !fuels.length &&
         !gamemodes.length && !huds.length && !entities.length && !effects.length &&
-        !behaviors.length && !particleKinds.length && !lightBlocks.length)
+        !behaviors.length && !particleKinds.length && !lightBlocks.length && !crops.length)
         return false
     emit({
         type: 'mod-disabled', mod: modId, blocks, items,
         overrides: [...overrides], hooks, commands, commandRuns, generators,
         biomes, recipes, views, smelts, fuels, gamemodes, huds, entities, effects,
-        behaviors, particleKinds, lightBlocks,
+        behaviors, particleKinds, lightBlocks, crops,
     })
     return true
 }
@@ -1339,6 +1395,7 @@ export const api = {
     registerBehavior,
     registerParticleKind,
     registerLightBlock,
+    registerCrop,
     registerTexture,
     getRegistries,
     clearMod,

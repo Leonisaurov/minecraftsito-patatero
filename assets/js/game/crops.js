@@ -118,12 +118,33 @@ export function registerCrop(def = {}, options = {}) {
     return entry
 }
 
+/** Retira un cultivo (rollback al desactivar su mod). Devuelve si existía. */
+export function unregisterCrop(id) {
+    if (typeof id !== 'string' || !state.crops[id])
+        return false
+    delete state.crops[id]
+    delete state.cropOwners[id]
+    try {
+        const registries = getRegistries()
+        if (registries.crops?.[id])
+            delete registries.crops[id]
+    } catch {}
+    return true
+}
+
+/** Cultivos core + de mods (registro central de api.js; el core manda). */
+function allCrops() {
+    let fromApi = {}
+    try { fromApi = getRegistries()?.crops ?? {} } catch {}
+    return { ...fromApi, ...state.crops }
+}
+
 export function getCrop(id) {
-    return (typeof id === 'string' && state.crops[id]) || null
+    return (typeof id === 'string' && (state.crops[id] ?? allCrops()[id])) || null
 }
 
 export function listCrops() {
-    return Object.values(state.crops)
+    return Object.values(allCrops())
 }
 
 /** Def del cultivo cuyo bloque-etapa es `blockId`, o null (salvaje no incluido). */
@@ -131,7 +152,7 @@ export function cropForStage(blockId) {
     const id = typeof blockId === 'string' ? blockId : idOf(blockId)
     if (!id)
         return null
-    for (const def of Object.values(state.crops)) {
+    for (const def of listCrops()) {
         const idx = def.stages.indexOf(id)
         if (idx >= 0)
             return { crop: def, stageIndex: idx, final: idx === def.stages.length - 1 }
@@ -144,7 +165,7 @@ export function cropForSeed(itemId) {
     const id = typeof itemId === 'string' ? itemId : idOf(itemId)
     if (!id)
         return null
-    for (const def of Object.values(state.crops)) {
+    for (const def of listCrops()) {
         if (def.seedItem === id || def.seedAlternatives.includes(id))
             return def
     }
