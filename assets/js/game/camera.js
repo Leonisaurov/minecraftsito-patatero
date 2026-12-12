@@ -21,6 +21,85 @@ let lastAttackAt = -Infinity
 let lastInteractAt = -Infinity
 const drawFailedViews = new WeakSet()
 
+// --- Fondos parallax (etapa III, C) -------------------------------------
+// Capas discretas pre-renderizadas a offscreen anchos (2048 px) que se
+// desplazan con offset modular según la x de cámara: coste por frame =
+// 3-4 drawImage. El tinte se regenera sólo al cambiar de banda horaria
+// (1000 ticks) o de bioma bajo el jugador. Sin DOM no se dibuja nada.
+const BG_W = 2048
+const SKY_STOPS = [
+    [0, [175, 238, 238]], [10000, [175, 238, 238]], [12000, [242, 177, 131]],
+    [13000, [20, 28, 51]], [23000, [20, 28, 51]], [24000, [175, 238, 238]],
+]
+const mix3 = (a, b, f) => a.map((c, i) => Math.round(c + (b[i] - c) * f))
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`
+const mulberry32 = seed => () => {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
+    return ((t ^ t >>> 14) >>> 0) / 4294967296
+}
+function skyRgbAt(t) {
+    const v = Math.min(24000, Math.max(0, Number(t) || 0))
+    for (let i = 1; i < SKY_STOPS.length; i++) {
+        const [t1, c1] = SKY_STOPS[i]
+        if (v <= t1) {
+            const [t0, c0] = SKY_STOPS[i - 1]
+            return mix3(c0, c1, t1 === t0 ? 0 : (v - t0) / (t1 - t0))
+        }
+    }
+    return SKY_STOPS[0][1]
+}
+function makeCanvas(w, h) {
+    try {
+        const c = globalThis.document?.createElement('canvas')
+        if (!c) return null
+        c.width = w; c.height = h
+        return c
+    } catch { return null }
+}
+function ridgeCanvas(seed, baseY, amp, color) {
+    const c = makeCanvas(BG_W, 420)
+    if (!c) return null
+    const g = c.getContext('2d')
+    const rnd = mulberry32(seed)
+    const pts = []
+    let y = baseY
+    for (let x = 0; x <= BG_W; x += 64) {
+        y = Math.max(40, Math.min(360, y + (rnd() - 0.5) * amp))
+        pts.push([x, y])
+    }
+    // Cerrar el bucle para que el wrap modular no muestre costura vertical:
+    // la última cresta vuelve hacia la primera.
+    g.fillStyle = color
+    g.beginPath()
+    g.moveTo(-64, 420)
+    for (const [x, py] of pts) g.lineTo(x, py)
+    g.lineTo(BG_W + 64, 420)
+    g.closePath()
+    g.fill()
+    return c
+}
+function cloudsCanvas(color) {
+    const c = makeCanvas(BG_W, 220)
+    if (!c) return null
+    const g = c.getContext('2d')
+    const rnd = mulberry32(0xC10D5)
+    g.fillStyle = color
+    for (let i = 0; i < 16; i++) {
+        const cx = rnd() * BG_W, cy = 20 + rnd() * 130
+        const w = 90 + rnd() * 170, h = 14 + rnd() * 16
+        g.fillRect(cx, cy, w, h)
+        g.fillRect(cx + w * 0.2, cy - h * 0.7, w * 0.45, h * 0.8)
+        g.fillRect(cx + w * 0.55, cy + h * 0.4, w * 0.35, h * 0.7)
+        // Copia envuelta a la izquierda para el desplazamiento modular.
+        g.fillRect(cx - BG_W, cy, w, h)
+        g.fillRect(cx - BG_W + w * 0.2, cy - h * 0.7, w * 0.45, h * 0.8)
+        g.fillRect(cx - BG_W + w * 0.55, cy + h * 0.4, w * 0.35, h * 0.7)
+    }
+    return c
+}
+
 /**
  * Único punto de ataque: comparten cooldown el clic izquierdo (camera.click) y
  * el teclado/táctil (game.js). Así no hace falta tocar player.js ni duplicar
@@ -63,6 +142,14 @@ export class Camera extends Entity {
         this.follow_tau = 0.14
         this.snap_distance = 0.02
 
+        // Seams opcionales de etapa III (los instala el orquestador vía
+        // shell.particles / shell.lighting; si faltan, se resuelven del
+        // shell en cada draw sin coste apreciable).
+        this.particles = null
+        this.lighting = null
+        this._bgCache = null
+        this._bgKey = ''
+
         this.ui = []
         const position_layout = new LinearLayout({
             size: new Cord(
@@ -99,6 +186,10 @@ export class Camera extends Entity {
         ctx.beginPath()
         ctx.rect(this.offset.x, this.offset.y, this.size, this.size)
         ctx.clip()
+
+        // Fondo parallax (cielo degradado por hora, nubes y siluetas) bajo
+        // el terreno jugable: nunca tapa las teselas.
+        try { this.#drawBackground() } catch {}
 
         normalize(this.offset.x, this.offset.y, this.tile_size, this.tile_size)
         ctx.save()
@@ -142,6 +233,17 @@ export class Camera extends Entity {
             ctx.translate(-px, -py)
         }
 
+        // Etapa III: partículas tras las entidades y luz tras ellas, ambas
+        // antes de la UI (que se dibuja ya fuera de este clip/transform).
+        try {
+            const parts = this.particles ?? globalThis.__game?.shell?.particles
+            parts?.draw?.(this)
+        } catch {}
+        try {
+            const lighting = this.lighting ?? globalThis.__game?.shell?.lighting
+            lighting?.draw?.(this)
+        } catch {}
+
         ctx.restore()
 
         this.position_ui.set_text(this.player.position.toString(2))
@@ -157,6 +259,78 @@ export class Camera extends Entity {
                 }
             }
         }
+    }
+
+    /**
+     * Fondo parallax en píxeles de pantalla (dentro del clip del viewport,
+     * antes del transform de teselas). Cielo con gradiente por hora, nubes
+     * a la deriva y dos capas de siluetas (colinas/montañas) con tinte por
+     * hora y bioma. Todo pre-renderizado por bandas: por frame sólo hay
+     * offsets modulares y drawImage.
+     */
+    #drawBackground() {
+        const size = this.size
+        if (!size || !this.offset) return
+        let time = 0
+        try { time = Number(globalThis.__game?.shell?.time?.value) || 0 } catch {}
+        let biome = ''
+        try { biome = this.map?.biomeAt?.(Math.floor(this.player?.position?.x ?? 0)) ?? '' } catch {}
+        const band = Math.floor(time / 1000)
+        const key = `${band}|${biome}`
+        if (this._bgKey !== key || !this._bgCache) {
+            const sky = skyRgbAt(time)
+            const dayF = Math.min(1, Math.max(0, (sky[0] + sky[1] + sky[2]) / 560))
+            // Tinte por bioma: montaña = gris azulado, seco = cálido,
+            // húmedo/bosque = verde más profundo, resto = neutro.
+            let far = mix3(sky, [88, 122, 110], 0.55)
+            let near = mix3(sky, [52, 84, 66], 0.72)
+            if (biome === 'montana') {
+                far = mix3(sky, [110, 124, 140], 0.62)
+                near = mix3(sky, [76, 90, 108], 0.78)
+            } else if (biome === 'seco') {
+                far = mix3(sky, [168, 132, 84], 0.5)
+                near = mix3(sky, [120, 92, 56], 0.66)
+            }
+            // De noche las siluetas se fusionan casi con el cielo.
+            far = mix3(far, sky, (1 - dayF) * 0.35)
+            near = mix3(near, sky, (1 - dayF) * 0.25)
+            const cloudColor = dayF > 0.4 ? 'rgba(255,255,255,0.85)' : 'rgba(90,104,140,0.55)'
+            this._bgCache = {
+                sky,
+                far: ridgeCanvas(1234, 190, 130, rgb(far)),
+                near: ridgeCanvas(987, 230, 90, rgb(near)),
+                clouds: cloudsCanvas(cloudColor),
+            }
+            this._bgKey = key
+        }
+        const bg = this._bgCache
+        const ox = this.offset.x, oy = this.offset.y
+        // Cielo degradado: cenit = color de hora, horizonte más claro.
+        const horizon = mix3(bg.sky, [255, 255, 255], 0.22)
+        const gradient = ctx.createLinearGradient(0, oy, 0, oy + size)
+        gradient.addColorStop(0, rgb(bg.sky))
+        gradient.addColorStop(0.65, rgb(horizon))
+        gradient.addColorStop(1, rgb(mix3(horizon, bg.sky, 0.5)))
+        ctx.fillStyle = gradient
+        ctx.fillRect(ox, oy, size, size)
+
+        const tilePx = this.tile_size || size / (this.tiles || 7)
+        const camX = this.position?.x ?? 0
+        const drift = (typeof performance !== 'undefined' ? performance.now() : 0) / 1000
+        const drawLayer = (img, factor, baseYFrac, heightFrac, extraDrift = 0) => {
+            if (!img) return
+            const patW = size * 1.6
+            const patH = size * heightFrac
+            const off = -(((camX * factor * tilePx) + extraDrift * tilePx) % patW + patW) % patW
+            const y = oy + size * baseYFrac
+            ctx.drawImage(img, ox + off - patW, y, patW, patH)
+            ctx.drawImage(img, ox + off, y, patW, patH)
+            ctx.drawImage(img, ox + off + patW, y, patW, patH)
+        }
+        // Nubes: capa alta, deriva lenta propia además de la cámara.
+        drawLayer(bg.clouds, 0.12, 0.04, 0.22, drift * 0.02)
+        drawLayer(bg.far, 0.35, 0.34, 0.34)
+        drawLayer(bg.near, 0.6, 0.46, 0.36)
     }
 
     /**

@@ -153,6 +153,10 @@ export class Map {
         this.nCueva = noise('cueva')
         this.nMena = noise('mena')
         this.nDirt = noise('dirt')
+        // Etapa III (C): capa de parches del bioma `patatero`. Capa NUEVA
+        // (`alea(seed:'patch-biome')`): no desplaza ninguna semilla de las
+        // capas anteriores, así el ruido histórico no cambia.
+        this.nPatch = noise('patch-biome')
 
         this.clearGenerated()
         return this.seed
@@ -171,21 +175,45 @@ export class Map {
         return value
     }
 
-    /** 'llano', 'bosque', 'seco' o 'húmedo', según humedad y temperatura. */
+    /**
+     * Bioma por columna. Históricos: 'llano', 'bosque', 'seco', 'húmedo'
+     * (humedad/temperatura continuas). Etapa III añade dos ids por UMBRALES
+     * sobre las mismas funciones continuas, sin tocar `heightAt`:
+     *
+     * - `montana`: `heightAt(x) >= 18` (la altura histórica oscila 4..20
+     *   según la semilla; ≥18 es el ~1-4 % de columnas más altas: los
+     *   picos). SOLAPE DOCUMENTADO: gana a cualquier bioma histórico en
+     *   esas columnas (superficie pasa a piedra/nieve, árboles escasos).
+     *   Es la única banda que reclasifica columnas antes
+     *   llano/bosque/seco/húmedo; las ediciones guardadas (`cords`) de
+     *   mundos existentes se conservan tal cual (manda la edición).
+     * - `patatero`: sólo donde antes salía `llano` (hum ∈ [-0.4, 0.3],
+     *   temp ≥ 0.05), con altura suave 10..17 y parche `nPatch > 0.30`.
+     *   Fuera de ese parche la salida histórica no cambia.
+     *
+     * Todo sigue siendo función pura de (seed, x): sin orden de visita.
+     */
     biomeAt(x) {
         const xi = Math.round(x)
         let value = this.biomeCache.get(xi)
         if (value === undefined) {
-            const hum = this.nHum(xi / 70, 0)
-            const temp = this.nTemp(xi / 90, 0)
-            if (hum < -0.4 && temp > 0.35)
-                value = 'seco'
-            else if (hum > 0.3)
-                value = 'húmedo'
-            else if (temp < 0.05)
-                value = 'bosque'
-            else
-                value = 'llano'
+            const h = this.heightAt(xi)
+            if (h >= 18)
+                value = 'montana'
+            else {
+                const hum = this.nHum(xi / 70, 0)
+                const temp = this.nTemp(xi / 90, 0)
+                if (hum < -0.4 && temp > 0.35)
+                    value = 'seco'
+                else if (hum > 0.3)
+                    value = 'húmedo'
+                else if (temp < 0.05)
+                    value = 'bosque'
+                else if (h >= 10 && h <= 17 && this.nPatch(xi / 48, 0) > 0.30)
+                    value = 'patatero'
+                else
+                    value = 'llano'
+            }
         }
         this.#remember(this.biomeCache, xi, value)
         return value
@@ -291,6 +319,10 @@ export class Map {
             chance += 0.05
         else if (biome === 'seco')
             chance -= 0.06
+        else if (biome === 'montana')
+            chance *= 0.18 // etapa III: árboles escasos en altura
+        else if (biome === 'patatero')
+            chance *= 0.6 // colinas abiertas, menos arbolado que el llano
         return chance > 0 && this.#flatForTree(x) &&
             alea(`${this.seed}:tree:${x}`)() < chance
     }
@@ -334,8 +366,43 @@ export class Map {
                 // Fase determinista por columna: las cuatro etapas conviven.
                 const stage = Math.floor(alea(`${this.seed}:wheat:${x}`)() * WHEAT_STAGES.length)
                 value = WHEAT_STAGES[stage]
-            } else
-                value = BLOCKS.flor
+            } else {
+                // Etapa III: reparto de decoración por bioma. La PRESENCIA
+                // (`placed`, arriba) no cambia: sólo cambia qué planta se
+                // dibuja, para no alterar la densidad histórica. Los ids
+                // nuevos (`papa-silvestre`, `arbusto`, `flor-azul`,
+                // `flor-amarilla`, `piedra-suelta`) son entradas visuales de
+                // graphics/game_assets.js; su metadata de paso/drop es de B
+                // en game/blocks.js (contrato: papa-silvestre pasable con
+                // drop `papa`). Fallback defensivo a `flor` si la textura
+                // aún no estuviera enlazada.
+                const biome = this.biomeAt(x)
+                const pick = alea(`${this.seed}:deco-kind:${x}`)()
+                const named = (id, fallback = BLOCKS.flor) => BLOCKS[id] ?? fallback
+                if (biome === 'montana')
+                    value = pick < 0.45 ? named('piedra-suelta', BLOCKS.cobblestone)
+                        : pick < 0.65 ? named('arbusto')
+                        : pick < 0.8 ? named('flor-azul')
+                        : null
+                else if (biome === 'patatero')
+                    value = pick < 0.55 ? named('papa-silvestre')
+                        : pick < 0.8 ? named('flor-amarilla')
+                        : named('arbusto')
+                else if (biome === 'húmedo')
+                    value = pick < 0.5 ? named('flor-azul')
+                        : pick < 0.8 ? BLOCKS.flor
+                        : named('arbusto')
+                else if (biome === 'bosque')
+                    value = pick < 0.4 ? BLOCKS.flor
+                        : pick < 0.6 ? named('flor-azul')
+                        : pick < 0.8 ? named('flor-amarilla')
+                        : named('arbusto')
+                else
+                    value = pick < 0.5 ? BLOCKS.flor
+                        : pick < 0.75 ? named('flor-amarilla')
+                        : pick < 0.9 ? named('flor-azul')
+                        : named('arbusto')
+            }
         }
         this.#remember(this.decoCache, x, value)
         return value
@@ -428,15 +495,25 @@ export class Map {
         }
         if (y <= 0)
             return BLOCKS.command
-        if (y === h)
-            return this.biomeAt(x) === 'seco' ? BLOCKS.tierra : BLOCKS.grass
+        if (y === h) {
+            const biome = this.biomeAt(x)
+            if (biome === 'seco')
+                return BLOCKS.tierra
+            // Etapa III `montana`: piedra aflorando y nieve ligera en los
+            // picos (bloque visual `nieve` de game_assets; sólido).
+            if (biome === 'montana')
+                return h >= 19 ? (BLOCKS.nieve ?? BLOCKS.grass) : BLOCKS.cobblestone
+            return BLOCKS.grass
+        }
         // Boca de cueva y menas en la franja que realmente ve la cámara de
         // 5 teselas (y ∈ [h-4, h-1]); antes quedaban enterradas y nunca se veían.
         if (y < h && y >= h - 4 && y > 2 && this.nCueva(x / 13, y / 11) > 0.72)
             return BLOCKS.air
         if (y < h && y >= h - 4 && this.nMena(x / 5, y / 5) > 0.86)
             return BLOCKS.empanadillas
-        const dirt = clamp(3 + Math.floor((this.nDirt(x / 9, 0) + 1) * 1.5), 3, 5)
+        let dirt = clamp(3 + Math.floor((this.nDirt(x / 9, 0) + 1) * 1.5), 3, 5)
+        if (this.biomeAt(x) === 'montana')
+            dirt = Math.min(dirt, 2) // piedra aflorando casi en superficie
         if (y > h - dirt)
             return BLOCKS.tierra
         return BLOCKS.cobblestone

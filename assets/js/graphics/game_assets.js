@@ -39,6 +39,28 @@ export const BLOCKS = {
     wood: dry('wood'),
     'cat-flower': dry('cat-flower'),
     cofre: dry('cofre'),
+    // Etapa III (C): entradas VISUALES aditivas. La metadata (pasable/
+    // drop/dureza) es del frente B en game/blocks.js: nieve (sólida),
+    // arbusto/flor-azul/flor-amarilla/piedra-suelta/papa-silvestre
+    // (pasables; papa-silvestre con drop `papa`), labrada(-humeda),
+    // antorcha (emisor de luz radio 4), menas y etapas de cultivo.
+    nieve: dry('nieve'),
+    arbusto: dry('arbusto'),
+    'flor-azul': dry('flor-azul'),
+    'flor-amarilla': dry('flor-amarilla'),
+    'piedra-suelta': dry('piedra-suelta'),
+    'papa-silvestre': dry('papa-silvestre'),
+    labrada: dry('labrada'),
+    'labrada-humeda': dry('labrada-humeda'),
+    antorcha: dry('antorcha'),
+    'carbon-mineral': dry('carbon-mineral'),
+    'hierro-mineral': dry('hierro-mineral'),
+    'papa-1': dry('papa-1'),
+    'papa-2': dry('papa-2'),
+    'papa-3': dry('papa-3'),
+    'zanahoria-1': dry('zanahoria-1'),
+    'zanahoria-2': dry('zanahoria-2'),
+    'zanahoria-3': dry('zanahoria-3'),
 }
 
 /**
@@ -51,6 +73,39 @@ export const ITEMS = {
     pala: dry('pala'),
     hacha: dry('hacha'),
     carbon: dry('carbon'),
+    // Etapa III (C): ítems visuales (metadata en game/blocks.js de B).
+    azada: dry('azada'),
+    'pico-hierro': dry('pico-hierro'),
+    espada: dry('espada'),
+    'espada-piedra': dry('espada-piedra'),
+    'espada-hierro': dry('espada-hierro'),
+    'lingote-hierro': dry('lingote-hierro'),
+    'hierro-crudo': dry('hierro-crudo'),
+    'semilla-trigo': dry('semilla-trigo'),
+    'semilla-papa': dry('semilla-papa'),
+    papa: dry('papa'),
+    'papa-cocida': dry('papa-cocida'),
+    zanahoria: dry('zanahoria'),
+    huevo: dry('huevo'),
+    'huevo-cocido': dry('huevo-cocido'),
+    leche: dry('leche'),
+    cubo: dry('cubo'),
+    lana: dry('lana'),
+}
+
+/**
+ * Texturas de entidades vanilla (etapa III): 2 frames (idle/caminar) por
+ * especie. El frente A las consume por nombre de fichero al registrar las
+ * entidades (`texture: 'gallina-0'`, frames); este mapa sólo fija el
+ * contrato de nombres y precarga las imágenes vía dry().
+ */
+export const ENTITY_GRAPHICS = {
+    gallina: [dry('gallina-0'), dry('gallina-1')],
+    cerdo: [dry('cerdo-0'), dry('cerdo-1')],
+    vaca: [dry('vaca-0'), dry('vaca-1')],
+    oveja: [dry('oveja-0'), dry('oveja-1')],
+    papaseta: [dry('papaseta-0'), dry('papaseta-1')],
+    acechador: [dry('acechador-0'), dry('acechador-1')],
 }
 
 /**

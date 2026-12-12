@@ -982,12 +982,16 @@ def coal():
     return g
 
 
-def sword():
+def sword(blade=None):
     """Espada (cons2): empuñadura y guarda SOLDADAS a la hoja.
 
     Antes el mango (6 pasos) quedaba corto y la guarda flotaba separada de
     la hoja en la mano. Ahora el mango llega a la guarda (8 pasos + pomo),
-    la guarda es gruesa (2 trazos) y la hoja nace de ella."""
+    la guarda es gruesa (2 trazos) y la hoja nace de ella.
+    `blade=(mid, light, edge, hi)` (etapa III): sin argumento, los tonos
+    históricos de acero (espada.png no cambia)."""
+    blade_mid, blade_light, blade_edge, blade_hi = blade or (
+        "#9aa19d", "#dde3da", "#8a9290", "#eef2ea")
     g = Grid(28, 28)
     # Empuñadura (abajo-izquierda) hasta tocar la guarda.
     for i in range(8):
@@ -1003,10 +1007,10 @@ def sword():
     g.set(9, 19, C(GOLD[4]))
     g.set(16, 12, C(GOLD[4]))
     # Hoja ancha naciendo de la guarda: dos filos convergentes a la punta.
-    g.poly([(14, 11), (22, 3), (26, 4), (26, 6), (18, 15), (15, 14)], C("#9aa19d"))
-    g.poly([(15, 12), (22, 5), (24, 5), (17, 14)], C("#dde3da"))
-    g.line(15, 13, 24, 5, C("#8a9290"))
-    g.line(16, 13, 24, 6, C("#eef2ea"))
+    g.poly([(14, 11), (22, 3), (26, 4), (26, 6), (18, 15), (15, 14)], C(blade_mid))
+    g.poly([(15, 12), (22, 5), (24, 5), (17, 14)], C(blade_light))
+    g.line(15, 13, 24, 5, C(blade_edge))
+    g.line(16, 13, 24, 6, C(blade_hi))
     return g
 
 
@@ -1094,6 +1098,336 @@ def chest_gui():
     return _parchment_panel(176, 166, slots, 103)
 
 
+# --------------------------------------------------------------------------- #
+# Etapa III (C): animales, cultivos, bloques nuevos e ítems. Todo pixel-art
+# original de este generador (rejillas pequeñas escaladas con vecino más
+# cercano, como el resto del arte). Los ids son el contrato con A/B:
+# animales gallina/cerdo/vaca/oveja/papaseta/acechador (frames -0/-1),
+# cultivos papa-1..3 y zanahoria-1..3, bloques labrada(-humeda), antorcha,
+# carbon-mineral, hierro-mineral, nieve, arbusto, flor-azul/amarilla,
+# piedra-suelta, papa-silvestre; ítems azada, pico-hierro, espada-piedra,
+# espada-hierro, lingote-hierro, hierro-crudo, semilla-trigo, semilla-papa,
+# papa, papa-cocida, zanahoria, huevo, huevo-cocido, leche, cubo, lana.
+# --------------------------------------------------------------------------- #
+
+def _legs(g, phase, xs, y0, y1, color, wdt=2):
+    """Dos patas en dos poses: fase 0/1 desplazan los apoyos (marcha)."""
+    for i, x in enumerate(xs):
+        dx = ((phase + i) % 2) * 2 - 1
+        g.rect(x + dx, y0, wdt, y1 - y0, color)
+        g.rect(x + dx, y1 - 1, wdt + 1, 1, color)
+
+
+def animal(kind, phase):
+    """Silueta lateral original por especie; fase 0/1 = patas (idle/walk)."""
+    g = Grid(32, 24)
+    if kind == "gallina":
+        white, shade = C("#f4efe2"), C("#d9d2bd")
+        g.ellipse(14, 13, 8, 5, white)
+        g.ellipse(13, 12, 6, 3, shade)
+        for i in range(3):  # cola hacia arriba a la izquierda
+            g.line(7, 11 - i, 3, 6 - i * 2, shade)
+        g.ellipse(22, 8, 3.4, 3.2, white)  # cabeza
+        g.poly([(25, 7), (29, 8), (25, 10)], C("#e8930c"))  # pico
+        g.set(23, 7, C("#c62f31")); g.set(24, 6, C("#c62f31")); g.set(22, 6, C("#c62f31"))
+        g.rect(24, 11, 2, 2, C("#c62f31"))  # barbilla
+        g.set(23, 8, C("#1c1c1c"))
+        _legs(g, phase, [11, 17], 17, 23, C("#e8930c"), 1)
+        return g
+    if kind == "cerdo":
+        pink, dark = C("#e8a0a8"), C("#c97e8c")
+        g.ellipse(15, 12, 9, 5, pink)
+        g.ellipse(14, 10, 6, 2, C("#f2bcc2"))
+        g.rect(8, 15, 3, 3, dark)
+        g.poly([(6, 9), (8, 6), (10, 9)], dark)  # oreja
+        g.rect(24, 9, 4, 5, C("#f2bcc2"))  # hocico
+        g.set(25, 11, dark); g.set(27, 11, dark)
+        g.set(24, 8, C("#1c1c1c"))
+        for dx, dy in [(0, 0), (1, 1), (0, 2), (-1, 1)]:  # cola rizada
+            g.set(5 + dx, 9 + dy, dark)
+        _legs(g, phase, [9, 20], 16, 22, dark, 3)
+        return g
+    if kind == "vaca":
+        brown, patch = C("#8a5c39"), C("#efe6d4")
+        g.ellipse(15, 12, 10, 5.5, brown)
+        g.rect(10, 10, 6, 4, patch); g.rect(19, 13, 5, 4, patch)
+        g.rect(25, 9, 5, 6, brown)  # cabeza larga hacia la derecha
+        g.rect(28, 14, 3, 2, C("#d9a0a8"))
+        g.set(27, 11, C("#1c1c1c"))
+        g.poly([(24, 8), (28, 6), (28, 9)], C("#e8dcc0"))  # cuerno
+        g.poly([(25, 13), (22, 15), (25, 16)], patch)  # oreja
+        g.rect(9, 16, 4, 3, C("#d9a0a8"))  # ubre
+        for yy in range(9, 17):  # cola con mechón
+            g.set(6, yy, brown)
+        g.ellipse(6, 18, 1.6, 2.2, C("#4b3320"))
+        _legs(g, phase, [9, 21], 16, 23, C("#6d4826"), 3)
+        return g
+    if kind == "oveja":
+        wool, face = C("#e9e2cf"), C("#5a5148")
+        for cx, cy, r in [(10, 11, 4), (15, 9, 5), (20, 11, 4), (13, 14, 4), (18, 14, 4)]:
+            g.ellipse(cx, cy, r, r * 0.8, wool)
+        g.ellipse(15, 11, 8, 4, wool)
+        g.rect(24, 9, 5, 5, face)
+        g.set(27, 11, C("#f4efe2"))
+        g.ellipse(26, 8, 3, 2.4, wool)  # lana de la cabeza
+        g.poly([(25, 12), (22, 13), (25, 14)], face)
+        _legs(g, phase, [10, 20], 16, 22, face, 2)
+        return g
+    if kind == "papaseta":
+        tan, dark = C("#bd8c56"), C("#8a5c39")
+        g.ellipse(15, 13, 9, 6, tan)
+        g.ellipse(13, 11, 5, 3, C("#d0a26d"))
+        for x, y in [(11, 12), (18, 14), (15, 16)]:
+            g.set(x, y, dark); g.set(x + 1, y, dark)  # ojos de la patata
+        g.line(15, 7, 16, 4, C(LEAF[2]))  # brote superior
+        g.poly([(16, 4), (20, 2), (19, 5)], C(LEAF[3]))
+        g.poly([(16, 4), (13, 2), (13, 5)], C(LEAF[1]))
+        g.set(22, 12, C("#1c1c1c"))
+        _legs(g, phase, [10, 20], 17, 22, dark, 3)
+        return g
+    # acechador: silueta alta y oscura, cuello largo, ojos pálidos
+    ink, deep = C("#33303e"), C("#211f2b")
+    g.ellipse(14, 11, 8, 4.5, ink)
+    g.rect(21, 5, 3, 7, ink)  # cuello
+    g.ellipse(24, 4, 3.6, 2.6, deep)
+    g.set(24, 4, C("#e8e4da")); g.set(26, 4, C("#e8e4da"))
+    g.poly([(21, 2), (23, 0), (24, 2)], ink)  # cresta
+    for x in (20, 24):  # patas delanteras largas (postura de acecho)
+        g.rect(x, 13, 2, 10, deep)
+    _legs(g, phase, [7, 12], 14, 23, deep, 2)
+    g.line(6, 10, 2, 15, deep); g.set(2, 15, deep)  # cola larga y fina
+    return g
+
+
+def _crop_grid(kind, stage):
+    g = Grid(24, 22)
+    _crop_leaves(g, stage, kind)
+    return g
+
+
+def _crop_leaves(g, stage, kind):
+    top = 16 - stage * 4
+    g.rect(12, top, 2, 22 - top, C(LEAF[1]))
+    g.poly([(12, 18), (7, 15), (5, 17), (9, 20)], C(LEAF[2]))
+    g.poly([(14, 17), (19, 14), (21, 16), (16, 20)], C(LEAF[3]))
+    if stage >= 1:
+        g.poly([(12, 13), (8, 10), (11, 13)], C(LEAF[3]))
+    if stage >= 2:
+        g.poly([(14, 11), (19, 8), (21, 11)], C(LEAF[2]))
+        g.ellipse(13, top + 2, 2.4, 2.0, C(LEAF[4]))
+    if kind == "zanahoria" and stage >= 2:
+        for cx in (8, 13, 17):
+            g.poly([(cx - 1, 19), (cx + 1, 19), (cx, 22)], C("#e07b2a"))
+    if kind == "papa" and stage >= 2:
+        for cx, cy in [(7, 20), (12, 21), (17, 20)]:
+            g.ellipse(cx, cy, 2.0, 1.6, C("#bd8c56"))
+
+
+def tilled_soil(wet):
+    g = Grid(24, 24)
+    rng = random.Random(31 if wet else 30)
+    base = ["#3d2c1e", "#4b3626", "#5a4230"] if wet else DIRT
+    for x in range(24):
+        for y in range(24):
+            g.set(x, y, C(rng.choice(base)))
+    row = "#241708" if wet else "#3a2718"
+    for y in (4, 10, 16, 21):
+        g.rect(0, y, 24, 2, C(row))
+        g.rect(0, y - 1, 24, 1, C("#8a6a48" if not wet else "#6d5238"))
+    return g
+
+
+def snow_block():
+    g = Grid(24, 24)
+    rng = random.Random(41)
+    for x in range(24):
+        for y in range(24):
+            g.set(x, y, C(rng.choice(["#f2f6f8", "#e2ecf2", "#ffffff", "#d4e4ee"])))
+    for x in range(0, 24, 5):
+        g.set(x, 12 + (x % 3), C("#b9d2e4"))
+    return g
+
+
+def mineral_block(ore_main, ore_second, spots):
+    g = Grid(24, 24)
+    rng = random.Random(51)
+    for x in range(24):
+        for y in range(24):
+            g.set(x, y, C(rng.choice(STONE)))
+    for cx, cy, r in spots:
+        g.ellipse(cx, cy, r, r * 0.85, C(ore_main))
+        g.ellipse(cx, cy - 1, r * 0.6, r * 0.5, C(ore_second))
+        g.set(cx - 1, cy - 1, C("#e8ede4"))
+    return g
+
+
+def torch_block():
+    g = Grid(24, 24)
+    for i in range(9):
+        x, y = 9 + i, 20 - i
+        g.rect(x, y, 3, 3, C(BARK[1] if i % 2 else BARK[2]))
+    g.ellipse(19, 7, 3.2, 4.2, C("#e07b2a"))
+    g.ellipse(19, 8, 2.0, 2.8, C("#f2b04a"))
+    g.ellipse(19, 9, 1.0, 1.6, C("#fff1bd"))
+    g.set(19, 3, C("#f2d484")); g.set(17, 5, C("#e07b2a"))
+    return g
+
+
+def colored_flower(petal, center):
+    g = Grid(24, 24)
+    stem = C(LEAF[1])
+    g.rect(12, 12, 2, 11, stem)
+    g.rect(12, 12, 1, 11, C(LEAF[0]))
+    g.poly([(12, 17), (8, 14), (4, 15), (7, 19), (12, 19)], C(LEAF[3]))
+    g.poly([(14, 19), (18, 16), (22, 17), (19, 21), (14, 21)], C(LEAF[2]))
+    for dx, dy in [(0, -5), (-5, -2), (5, -2), (-3, 3), (3, 3)]:
+        g.ellipse(12 + dx, 8 + dy, 3.0, 3.0, C(petal))
+    g.ellipse(12, 8, 3.0, 3.0, C(center))
+    return g
+
+
+def bush():
+    g = Grid(24, 24)
+    rng = random.Random(61)
+    for cx, cy, r in [(8, 15, 5), (15, 12, 6), (18, 17, 4), (11, 18, 5)]:
+        for yy in range(cy - r, cy + r + 1):
+            for xx in range(cx - r, cx + r + 1):
+                if (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r:
+                    g.set(xx, yy, C(rng.choice(LEAF)))
+    for x, y in [(9, 12), (15, 9), (18, 15), (12, 17)]:
+        g.set(x, y, C("#c62f31")); g.set(x + 1, y, C("#e35a4a"))
+    g.rect(11, 20, 2, 3, C(BARK[0]))
+    return g
+
+
+def loose_stone():
+    g = Grid(24, 24)
+    for cx, cy, r in [(7, 18, 4), (14, 16, 5), (20, 19, 3)]:
+        g.ellipse(cx, cy, r, r * 0.7, C("#7b847d"))
+        g.ellipse(cx, cy - 1, r * 0.6, r * 0.45, C("#969e95"))
+    return g
+
+
+def wild_potato_plant():
+    g = Grid(24, 24)
+    _crop_leaves(g, 2, "papa")
+    return g
+
+
+def hoe():
+    g = Grid(28, 28)
+    _handle(g, BARK[2], BARK[0])
+    # Hoja en L al final del mango: brazo horizontal y pala hacia abajo.
+    g.rect(13, 8, 11, 3, C("#7d8580"))
+    g.rect(13, 8, 11, 1, C("#aeb6ae"))
+    g.poly([(19, 11), (24, 11), (23, 17), (20, 17)], C("#9aa19d"))
+    g.line(21, 12, 21, 16, C("#dde3da"))
+    g.rect(16, 7, 4, 4, C(BARK[1]))
+    return g
+
+
+def bucket(filled=False):
+    g = Grid(28, 28)
+    g.poly([(6, 8), (22, 8), (20, 24), (8, 24)], C("#9aa19d"))
+    g.poly([(8, 11), (20, 11), (19, 22), (9, 22)], C("#c6ccc6"))
+    g.rect(5, 6, 18, 3, C("#7d8580"))
+    g.line(6, 7, 9, 2, C("#6d7276")); g.line(22, 7, 19, 2, C("#6d7276"))
+    g.line(9, 2, 19, 2, C("#8a9290"))
+    if filled:
+        g.rect(7, 9, 14, 2, C("#fbf7ee"))
+    g.rect(10, 14, 3, 8, C("#eef2ea"))
+    return g
+
+
+def potato_item(cooked):
+    g = Grid(24, 24)
+    body = "#bd8c56" if not cooked else "#9a6a38"
+    hi = "#d0a26d" if not cooked else "#bd8c56"
+    g.ellipse(12, 13, 8, 6, C(body))
+    g.ellipse(10, 11, 5, 3, C(hi))
+    for x, y in [(9, 12), (15, 15), (13, 10), (17, 12)]:
+        g.set(x, y, C("#8a5c39" if not cooked else "#6d4826"))
+    if cooked:
+        g.set(11, 9, C("#f2d484")); g.set(16, 13, C("#f2d484"))
+    return g
+
+
+def seed_potato():
+    """Patata de siembra: tubérculo pequeño con brote (distinto de `papa`)."""
+    g = Grid(24, 24)
+    g.ellipse(12, 15, 5, 4, C("#bd8c56"))
+    g.ellipse(11, 13, 3, 2, C("#d0a26d"))
+    g.set(10, 14, C("#8a5c39")); g.set(14, 16, C("#8a5c39"))
+    g.line(12, 11, 13, 7, C(LEAF[2]))
+    g.poly([(13, 7), (17, 5), (16, 8)], C(LEAF[3]))
+    return g
+
+
+def carrot_item():
+    g = Grid(24, 24)
+    g.poly([(8, 4), (10, 1), (11, 4)], C(LEAF[2]))
+    g.poly([(12, 4), (16, 2), (15, 5), (12, 6)], C(LEAF[3]))
+    g.poly([(9, 5), (15, 5), (13, 21), (11, 21)], C("#e07b2a"))
+    g.line(12, 6, 12, 19, C("#f29a44"))
+    for y in (9, 13, 17):
+        g.set(11, y, C("#b45a18")); g.set(13, y + 1, C("#b45a18"))
+    return g
+
+
+def egg_item(boiled):
+    g = Grid(24, 24)
+    if not boiled:
+        g.ellipse(12, 13, 7, 9, C("#f4efe2"))
+        g.ellipse(10, 10, 3.4, 4.4, C("#ffffff"))
+        g.set(14, 16, C("#d9d2bd"))
+        return g
+    g.ellipse(12, 14, 8, 7, C("#fbf7ee"))  # mitad cocida vista de frente
+    g.ellipse(12, 14, 4.6, 4.2, C("#f2b04a"))
+    g.set(11, 12, C("#fff1bd"))
+    g.rect(6, 18, 12, 3, C("#d9d2bd"))
+    return g
+
+
+def ingot():
+    g = Grid(28, 28)
+    g.poly([(4, 18), (8, 10), (20, 10), (24, 18)], C("#9aa19d"))
+    g.poly([(6, 17), (9, 12), (19, 12), (22, 17)], C("#c6ccc6"))
+    g.rect(4, 18, 20, 4, C("#7d8580"))
+    g.rect(8, 12, 12, 2, C("#eef2ea"))
+    return g
+
+
+def raw_iron():
+    g = Grid(24, 24)
+    rng = random.Random(71)
+    for cx, cy, r in [(8, 15, 5), (15, 11, 4), (16, 17, 4)]:
+        g.ellipse(cx, cy, r, r * 0.85, C("#b08a68"))
+        g.ellipse(cx, cy - 1, r * 0.6, r * 0.5, C("#c9a27e"))
+        for _ in range(2):
+            g.set(cx + rng.randrange(-2, 3), cy + rng.randrange(-2, 3), C("#8a6a48"))
+    return g
+
+
+def wheat_seeds():
+    g = Grid(24, 24)
+    rng = random.Random(81)
+    for i in range(9):
+        x, y = 7 + rng.randrange(10), 8 + rng.randrange(9)
+        g.ellipse(x, y, 1.8, 1.2, C(GOLD[2] if i % 2 else GOLD[3]))
+        g.set(x, y - 1, C(GOLD[4]))
+    g.poly([(6, 19), (12, 15), (18, 19), (15, 21), (9, 21)], C("#8a5c39"))
+    return g
+
+
+def wool_item():
+    g = Grid(24, 24)
+    for cx, cy, r in [(9, 13, 5), (15, 11, 6), (16, 17, 5), (10, 18, 5)]:
+        g.ellipse(cx, cy, r, r * 0.85, C("#f4efe2"))
+        g.ellipse(cx - 1, cy - 1, r * 0.6, r * 0.5, C("#ffffff"))
+    g.rect(8, 19, 10, 2, C("#d9d2bd"))
+    return g
+
+
 def main():
     os.makedirs(IMAGES, exist_ok=True)
     print("Generando arte original en", IMAGES)
@@ -1144,6 +1478,45 @@ def main():
     # Fondos pergamino mesa/cofre (cons2 C): geometría 1:1 con las vistas.
     save("workbench-gui", workbench_gui(), 352, 352)
     save("chest-gui", chest_gui(), 352, 332)
+
+    # Etapa III (C): animales (2 frames), cultivos, bloques e ítems nuevos.
+    # Contratos de ids con A (entidades/animales) y B (cultivos/tools/blocks):
+    # ver el bloque de funciones sobre main().
+    for _kind in ("gallina", "cerdo", "vaca", "oveja", "papaseta", "acechador"):
+        for _phase in (0, 1):
+            save(f"{_kind}-{_phase}", animal(_kind, _phase), 256, 192)
+    for _stage in range(3):
+        save(f"papa-{_stage + 1}", _crop_grid("papa", _stage), 256, 234)
+        save(f"zanahoria-{_stage + 1}", _crop_grid("zanahoria", _stage), 256, 234)
+    save("labrada", tilled_soil(False), 256)
+    save("labrada-humeda", tilled_soil(True), 256)
+    save("antorcha", torch_block(), 256)
+    save("carbon-mineral", mineral_block("#17181c", "#26282e",
+         [(7, 8, 3), (16, 6, 2), (12, 14, 3), (18, 17, 2), (6, 18, 2)]), 256)
+    save("hierro-mineral", mineral_block("#c9a27e", "#e3b95a",
+         [(8, 9, 3), (17, 7, 2), (13, 15, 3), (7, 19, 2), (19, 18, 2)]), 256)
+    save("nieve", snow_block(), 256)
+    save("arbusto", bush(), 256)
+    save("flor-azul", colored_flower("#5a7fd6", "#f2d484"), 256)
+    save("flor-amarilla", colored_flower("#f2d484", "#e07b2a"), 256)
+    save("piedra-suelta", loose_stone(), 256)
+    save("papa-silvestre", wild_potato_plant(), 256)
+    save("azada", hoe(), 256)
+    save("pico-hierro", pickaxe(["#8a9290", "#aeb6ae", "#dde3da", "#ffffff"]), 256)
+    save("espada-piedra", sword(blade=("#7b847d", "#b3b9af", "#626b66", "#d8ddd4")), 256)
+    save("espada-hierro", sword(blade=("#aeb6ae", "#eef2ea", "#8a9290", "#ffffff")), 256)
+    save("lingote-hierro", ingot(), 256)
+    save("hierro-crudo", raw_iron(), 256)
+    save("semilla-trigo", wheat_seeds(), 256)
+    save("semilla-papa", seed_potato(), 256)
+    save("papa", potato_item(False), 256)
+    save("papa-cocida", potato_item(True), 256)
+    save("zanahoria", carrot_item(), 256)
+    save("huevo", egg_item(False), 256)
+    save("huevo-cocido", egg_item(True), 256)
+    save("leche", bucket(True), 256)
+    save("cubo", bucket(False), 256)
+    save("lana", wool_item(), 256)
 
     # ICO con un único icono PNG de 256x256
     icon = favicon_grid().scale(16, 16)
