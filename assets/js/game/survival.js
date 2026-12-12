@@ -327,7 +327,11 @@ export class Survival {
             return false
         const hand = player?.hand
         const id = idOf(hand?.type)
-        const value = id ? this.foods.get(id) : null
+        // Precedencia: registro de la API de mods > facade registerFood >
+        // tabla core (sembrada en this.foods).
+        let apiFood = null
+        try { apiFood = id ? getRegistries()?.foods?.[id]?.hunger ?? null : null } catch {}
+        const value = apiFood ?? (id ? this.foods.get(id) : null)
         if (!value || hand.amount <= 0)
             return false
         if (!player.inventory?.consume?.(hand, 1))

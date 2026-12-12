@@ -78,6 +78,8 @@ const state = {
     effectOwners: Object.create(null),
     crops: Object.create(null),
     cropOwners: Object.create(null),
+    foods: Object.create(null),
+    foodOwners: Object.create(null),
     commands: new Map(),
     commandOwners: new Map(),
     views: Object.create(null),
@@ -749,6 +751,27 @@ export function registerEffect(def = {}) {
  * tras su registro core (los vanilla se registran directamente allí y se
  * espejan en este mismo mapa). clearMod retira los del mod.
  */
+/**
+ * Alimento registrable por mods (Etapa III): registerFood(id, hunger).
+ * Precedencia en survival.tryEat: este registro > facade registerFood >
+ * tabla core FOODS. clearMod retira los del mod.
+ */
+export function registerFood(id, hunger) {
+    const context = 'registerFood'
+    if (!validId(id, context))
+        return null
+    const value = Number(hunger)
+    if (!Number.isFinite(value) || value <= 0 || value > 20) {
+        warn(`${context} ${id}: hunger debe ser un número (0, 20]`)
+        return null
+    }
+    const entry = { id, hunger: value, mod: currentMod }
+    state.foods[id] = entry
+    state.foodOwners[id] = currentMod
+    emit()
+    return entry
+}
+
 export function registerCrop(def = {}) {
     const context = 'registerCrop'
     if (!def || typeof def !== 'object' || Array.isArray(def)) {
@@ -1333,6 +1356,15 @@ export function clearMod(modId) {
         crops.push(id)
     }
 
+    const foods = []
+    for (const id of Object.keys(state.foods)) {
+        if (state.foodOwners[id] !== modId && state.foods[id]?.mod !== modId)
+            continue
+        delete state.foods[id]
+        delete state.foodOwners[id]
+        foods.push(id)
+    }
+
     const particleKinds = []
     for (const id of Object.keys(state.particleKinds)) {
         if (state.particleKindOwners[id] !== modId && state.particleKinds[id]?.mod !== modId)
@@ -1361,13 +1393,14 @@ export function clearMod(modId) {
         !commands.length && !generators.length && !biomes.length &&
         !views.length && !recipes.length && !smelts.length && !fuels.length &&
         !gamemodes.length && !huds.length && !entities.length && !effects.length &&
-        !behaviors.length && !particleKinds.length && !lightBlocks.length && !crops.length)
+        !behaviors.length && !particleKinds.length && !lightBlocks.length && !crops.length &&
+        !foods.length)
         return false
     emit({
         type: 'mod-disabled', mod: modId, blocks, items,
         overrides: [...overrides], hooks, commands, commandRuns, generators,
         biomes, recipes, views, smelts, fuels, gamemodes, huds, entities, effects,
-        behaviors, particleKinds, lightBlocks, crops,
+        behaviors, particleKinds, lightBlocks, crops, foods,
     })
     return true
 }
@@ -1396,6 +1429,7 @@ export const api = {
     registerParticleKind,
     registerLightBlock,
     registerCrop,
+    registerFood,
     registerTexture,
     getRegistries,
     clearMod,
