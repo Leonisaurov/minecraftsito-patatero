@@ -13,6 +13,9 @@ import { installWorkbench } from './workbench.js'
 import { installChest } from './chest.js'
 import { installEffects } from '../game/effects.js'
 import { installEntities } from './entities.js'
+import { registerVanillaAnimals } from '../game/vanilla-animals.js'
+import { installSpawner } from './spawn.js'
+import { installAudio } from '../game/audio.js'
 import { installCommandBlock } from './command-block.js'
 import { ViewRoot } from '../ui/ViewRoot.js'
 import { api as modApi, getRegistries, onChange } from '../mods/api.js'
@@ -249,7 +252,10 @@ export async function installShell(options = {}) {
     const chest = installChest(world, { overlay, player, map, camera, worldId })
     const commandBlock = installCommandBlock({ map, player, camera, worldId, overlay, commands, world })
     const effects = installEffects()
+    registerVanillaAnimals()
     const entities = installEntities({ map, world, camera, worldId, effects })
+    const spawner = installSpawner({ map, world, camera, worldId, entities, effects })
+    const audio = installAudio({ settingsFacade: settings })
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
     // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al
@@ -330,6 +336,8 @@ export async function installShell(options = {}) {
         commandBlock,
         effects,
         entities,
+        spawner,
+        audio,
         time: timeFacade,
         getWorldTime,
         setWorldTime,
@@ -351,6 +359,8 @@ export async function installShell(options = {}) {
             commandBlock.dispose()
             entities.dispose()
             effects.dispose()
+            spawner.dispose()
+            audio.dispose()
             unlinkModHuds()
             for (const rec of mountedHuds.values()) {
                 const index = Array.isArray(camera.ui) ? camera.ui.indexOf(rec.view) : -1
