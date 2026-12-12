@@ -27,6 +27,8 @@ const SUITES = [
   ['probes', ['tests/browser/consolidation/c1-probe.mjs', BASE + '/']],
   ['probes', ['tests/browser/consolidation/hooks-probe.mjs', BASE + '/']],
   ['entities', ['tests/browser/consolidation/entities-probe.mjs', BASE + '/']],
+  ['animals', ['tests/browser/consolidation/animals-probe.mjs', BASE + '/']],
+  ['world', ['tests/browser/consolidation/world-probe.mjs', BASE + '/']],
   ['progression', ['tests/browser/consolidation/progression.mjs', BASE]],
 ]
 
