@@ -1,7 +1,7 @@
 "use strict"
 
 import {
-    registerBlock, registerCommand, registerEffect, registerEntity, registerGenerator,
+    registerBehavior, registerBlock, registerCommand, registerEffect, registerEntity, registerGenerator,
 } from '../../assets/js/mods/api.js'
 
 // El trigo conserva su textura: el mod de prueba no debe teñir la vegetación.
@@ -33,12 +33,35 @@ registerGenerator('test-mod-plano', context => {
     return context.registry.blocks.air
 })
 
+// Comportamiento demo de mod (Etapa III-A registerBehavior): si el jugador
+// se queda cerca (entre 1.5 y 6 teselas) durante 3 s seguidos, la patata se
+// queda quieta (marco) mirándolo — micro-vx hacia él solo para girar el
+// frente (la histéresis del host exige |vx|>0.15). El retardo evita que el
+// paseo heredado se congele al pasar junto al jugador.
+registerBehavior('patata-marco', ctx => {
+    const e = ctx.entity
+    const pp = ctx.ia.playerPos()
+    const dist = ctx.ia.distToPlayer()
+    const near = pp && dist >= 1.5 && dist < 6
+    ctx.state.nearFor = near ? (ctx.state.nearFor ?? 0) + (ctx.dt ?? 0.25) : 0
+    if (near && ctx.state.nearFor >= 3) {
+        ctx.data.marco = true
+        const dir = pp.x >= e.x + e.w / 2 ? 1 : -1
+        e.vx = e._facing === dir ? 0 : dir * 0.2
+    } else {
+        ctx.data.marco = false
+        e.vx = 0
+    }
+})
+
 // Entidad demo (cons2/A): camina en la dirección guardada en data.dir y
 // gira al chocar con una pared (hitWall lo fija el host tras el golpe) o
-// al quedarse sin suelo delante. Vida 6; data persiste por mundo.
+// al quedarse sin suelo delante. Vida 6; data persiste por mundo. Con el
+// comportamiento patata-marco activo cerca del jugador, onUpdate cede.
 registerEntity({
     id: 'patata-corredora',
     texture: 'flor',
+    frames: { idle: ['flor'], walk: ['flor'] },
     width: 0.8,
     height: 0.8,
     health: 6,
@@ -46,6 +69,7 @@ registerEntity({
     speed: 2,
     collide: true,
     persistent: true,
+    behavior: 'patata-marco',
     onSpawn(ctx) {
         if (ctx.data.dir !== 1 && ctx.data.dir !== -1)
             ctx.data.dir = 1
@@ -53,6 +77,8 @@ registerEntity({
     },
     onUpdate(ctx) {
         const e = ctx.entity
+        if (ctx.data.marco)
+            return
         if (e.hitWall)
             ctx.data.dir = ctx.data.dir === 1 ? -1 : 1
         e.vx = ctx.data.dir * 2

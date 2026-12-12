@@ -36,7 +36,7 @@ export function installEntities({ map, world, camera = null, worldId = null, eff
         return shell.entities
 
     const fx = effects ?? globalThis.__game?.shell?.effects ?? null
-    const host = new EntityHost({ map, world, effects: fx })
+    const host = new EntityHost({ map, world, effects: fx, player: world?.player ?? null })
     host.attachWorld(world)
 
     const persist = typeof worldId === 'string' && worldId !== '' && worldId !== 'debug'
@@ -123,6 +123,12 @@ export function installEntities({ map, world, camera = null, worldId = null, eff
             if (applied > 0)
                 scheduleSave()
             return applied
+        },
+        interact: (uid, extra) => {
+            const used = host.interact(uid, extra)
+            if (used)
+                scheduleSave()
+            return used
         },
         list: () => host.list(),
         get: uid => host.get(uid),

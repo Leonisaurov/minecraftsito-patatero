@@ -4,7 +4,8 @@ import { setUpdate, ctx, canvas, notify_resize, notify_click, rawDt, lastDt } fr
 import { keys, mouse, keyUp, keyDown } from './inputs.js'
 import { ACTIONS, ATTACK_KEY, is_pressed, axisX } from './shell/controls.js'
 import { BLOCKS } from './graphics/game_assets.js'
-import { isSolidBlock } from './game/blocks.js'
+import { isSolidBlock, idOf } from './game/blocks.js'
+import * as blocksModule from './game/blocks.js'
 import { api as modsApi } from './mods/api.js'
 import { Camera, tryAttack, tryInteract } from './game/camera.js'
 import { Map } from './game/map.js'
@@ -149,6 +150,140 @@ const isUiBlocking = () =>
     player.is_inventory_open === true ||
     hasBlockingOverlay()
 
+// --- Combate / interact sobre entidades (Etapa III-A, seam de game.js) ---
+// Con ataque mantenido o pulsado, si hay una entidad viva a ≤2.5 teselas en
+// el lado de la mira (o del jugador al no apuntar a un lado), se golpea a la
+// entidad EN VEZ de minar ese frame: cooldown 350 ms compartido con el swing
+// (player.lastSwingAt), daño por herramienta en mano (tabla de B defensiva:
+// blocksModule.toolDamageFor si existe → metadato del registro → tabla
+// corta de espadas → 1 a puño), retroceso vx += facing*3 si sobrevive y
+// llamada defensiva a consumeHeldUse (durabilidad de B) si existe. La muerte
+// entrega def.drops desde EntityHost.kill: el daño se aplica igual y cada
+// drop solo entra si cabe entero; si no cabe se pierde (documentado ahí).
+// Interact (clic derecho) sobre una entidad ejecuta su interact ANTES que
+// colocar y lo consume (no coloca bloque).
+const COMBAT_COOLDOWN_MS = 350
+const COMBAT_RANGE = 2.5
+let lastCombatAt = -Infinity
+
+const entitiesFacadeOf = () => {
+    try {
+        const f = globalThis.__game?.shell?.entities
+        if (f && typeof f.list === 'function')
+            return f
+        const h = f?.host
+        return h && typeof h.list === 'function' ? h : null
+    } catch { return null }
+}
+
+const heldIdNow = () => {
+    try { return idOf(player.hand?.type) ?? null } catch { return null }
+}
+
+const toolDamageForHeld = heldId => {
+    const held = typeof heldId === 'string' ? heldId : heldIdNow()
+    if (!held || held === 'air')
+        return 1
+    try {
+        const d = typeof blocksModule.toolDamageFor === 'function'
+            ? Number(blocksModule.toolDamageFor(held)) : NaN
+        if (Number.isFinite(d) && d > 0)
+            return d
+    } catch {}
+    try {
+        const meta = modsApi.getRegistries?.()?.items?.[held]
+        const raw = meta?.toolDamage ?? meta?.damage ?? meta?.tool?.damage
+        const d = typeof raw === 'object' && raw !== null ? Number(raw.damage) : Number(raw)
+        if (Number.isFinite(d) && d > 0)
+            return d
+    } catch {}
+    const table = { 'espada-hierro': 5, espada: 4, 'espada-piedra': 3, pico: 2, 'pico-piedra': 2, hacha: 2 }
+    return table[held] ?? 1
+}
+
+const playerCenterNow = () => ({
+    x: player.position.x + (player.size?.x ?? 0) / 2,
+    y: player.position.y + (player.size?.y ?? 0) / 2,
+})
+
+const facingDirNow = () => {
+    try {
+        const pc = playerCenterNow()
+        const dx = (camera.selected_tile?.x ?? pc.x) + 0.5 - pc.x
+        if (Math.abs(dx) > 0.25)
+            return dx > 0 ? 1 : -1
+    } catch {}
+    return player.look_left ? -1 : 1
+}
+
+const entityInReach = () => {
+    const facade = entitiesFacadeOf()
+    if (!facade)
+        return null
+    let list = []
+    try { list = facade.list() ?? [] } catch { return null }
+    const pc = playerCenterNow()
+    const facing = facingDirNow()
+    let best = null
+    for (const inst of list) {
+        if (!inst || !(inst.health > 0))
+            continue
+        const cx = inst.x + (inst.w ?? 1) / 2
+        const cy = inst.y + (inst.h ?? 1) / 2
+        const dist = Math.hypot(cx - pc.x, cy - pc.y)
+        if (dist > COMBAT_RANGE)
+            continue
+        const side = Math.sign(cx - pc.x)
+        if (side !== 0 && side !== facing && Math.abs(cx - pc.x) > 0.6)
+            continue
+        if (!best || dist < best.dist)
+            best = { inst, cx, cy, dist, facing }
+    }
+    return best
+}
+
+const audioPlay = name => {
+    try { globalThis.__game?.shell?.audio?.play?.(name) } catch {}
+}
+
+const tryCombat = () => {
+    const now = performance.now()
+    if (now - lastCombatAt < COMBAT_COOLDOWN_MS)
+        return false
+    const target = entityInReach()
+    if (!target)
+        return false
+    lastCombatAt = now
+    player.lastSwingAt = now
+    const facade = entitiesFacadeOf()
+    const damageAmount = toolDamageForHeld()
+    const applied = facade.damage(target.inst.uid, damageAmount, 'player')
+    try { player.consumeHeldUse?.() } catch {}
+    audioPlay(applied > 0 ? 'hitEntity' : 'swing')
+    if (applied > 0) {
+        const alive = (typeof facade.get === 'function' ? facade.get(target.inst.uid) : target.inst)
+        if (alive)
+            alive.vx += target.facing * 3
+    }
+    return true
+}
+
+const tryInteractEntity = () => {
+    const target = entityInReach()
+    if (!target)
+        return false
+    const facade = entitiesFacadeOf()
+    if (!facade || typeof facade.interact !== 'function')
+        return false
+    let used = false
+    try {
+        used = facade.interact(target.inst.uid, { player, heldId: heldIdNow() })
+    } catch { return false }
+    if (used)
+        player.lastSwingAt = performance.now()
+    return used === true
+}
+
 const update = dt => {
     const perfT0 = performance.now()
     frameCtx.dt = dt
@@ -203,7 +338,12 @@ const update = dt => {
         const attackHeld = !suppressHeld &&
             ((!overUi && keys.mouseLeft) || is_pressed(ATTACK_KEY))
         const modeDef = survival.modeDef?.() ?? null
-        if (modeDef?.instantBreak) {
+        // Entidad en alcance manda sobre la minería este frame (y comparte
+        // el swing/cooldown del golpe). Sin objetivo, minería como hasta hoy.
+        const combatHit = attackHeld && tryCombat()
+        if (combatHit) {
+            resetMining(miningState)
+        } else if (modeDef?.instantBreak) {
             if (attackHeld)
                 tryAttack(player, camera.selected_tile)
         } else if (attackHeld || miningState.key) {
@@ -218,7 +358,8 @@ const update = dt => {
             if (completed)
                 player.do(Player.Action.ATTACK, camera.selected_tile, { mined: true })
         }
-        if (!suppressHeld && !overUi && keys.mouseRight && !survival.tryEat(player))
+        if (!suppressHeld && !overUi && keys.mouseRight &&
+            !tryInteractEntity() && !survival.tryEat(player))
             tryInteract(player, camera.selected_tile)
     }
     world.update(dt)
@@ -274,6 +415,14 @@ const GAME_OWNER = Symbol('mcp.game.globals')
 // No se congela porque el shell necesita publicar su facade aquí.
 const hook = {
     shell: null,
+    // Etapa III-A: helpers del seam de combate/interact (mismos que usa el
+    // bucle; la sonda los ejerce sin esperas de ratón sintético).
+    combat: {
+        strike: tryCombat,
+        interact: tryInteractEntity,
+        target: entityInReach,
+        damageFor: toolDamageForHeld,
+    },
     isUiBlocking,
     // Mismo objeto que reciben los hooks: observable sin asignar por frame.
     frame: frameCtx,

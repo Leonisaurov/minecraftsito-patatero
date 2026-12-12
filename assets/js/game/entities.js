@@ -25,11 +25,39 @@ import { isSolidAt } from './blocks.js'
 import { getRegistries } from '../mods/api.js'
 
 const EPS = 1e-4
-const MAX_ENTITIES = 200
+const MAX_ENTITIES = 400
+const IA_INTERVAL = 0.25
+const FACE_HYSTERESIS = 0.15
+const WALK_STRIDE = 0.55
 
 const defaultTypes = () => {
     try { return getRegistries()?.entities ?? {} } catch { return {} }
 }
+const defaultBehaviors = () => {
+    try { return getRegistries()?.behaviors ?? {} } catch { return {} }
+}
+// Texturas aún no generadas (C): stub con el mismo nombre para que el
+// inventario resuelva el id; al integrarse la textura real manda BLOCKS/ITEMS.
+const stubGraphics = new Map()
+export function materialForId(id) {
+    const real = BLOCKS[id] ?? ITEMS[id]
+    if (real)
+        return real
+    let stub = stubGraphics.get(id)
+    if (!stub) {
+        stub = { name: id, img: null }
+        stubGraphics.set(id, stub)
+    }
+    return stub
+}
+function worldTimeValue(host) {
+    try {
+        const v = host?.getTime?.() ?? globalThis.__game?.shell?.time?.value ??
+            globalThis.__game?.shell?.time?.get?.() ?? globalThis.__game?.shell?.getWorldTime?.()
+        return Number.isFinite(Number(v)) ? Number(v) : 6000
+    } catch { return 6000 }
+}
+const isNightValue = v => Number.isFinite(v) && v >= 13000 && v < 24000
 const finiteOr = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback
 
 // w/h de instancia acotados SIEMPRE (spawn, setters, restore): un tamaño
@@ -85,6 +113,13 @@ function makeInstance(host, def, opts) {
         age: 0,
         on_ground: false,
         hitWall: false,
+        hurtTimer: 0,
+        behaviorState: {},
+        _animDist: 0,
+        _facing: 1,
+        _iaAcc: ((Math.max(1, Math.floor(opts.uid) || 1) * 37) % 250) / 1000,
+        _hostileReadyAt: 0,
+        _dropsGiven: false,
         position,
         velocity,
         size,
@@ -99,25 +134,50 @@ function makeInstance(host, def, opts) {
     access('w', () => size.x, v => { size.x = clampSize(v, size.x) })
     access('h', () => size.y, v => { size.y = clampSize(v, size.y) })
 
-    const graphic = graphicFor(def.texture)
     let warned = false
+    const frameTexture = () => {
+        const frames = def.frames
+        if (inst.hurtTimer > 0 && frames?.hurt?.length)
+            return frames.hurt[0]
+        if (!frames)
+            return def.texture
+        const moving = Math.abs(velocity.x) > 0.2 || inst._moving === true
+        const list = moving && frames.walk?.length ? frames.walk : frames.idle
+        if (!list?.length)
+            return def.texture
+        // Sin deslizamiento: el índice avanza con la distancia recorrida.
+        const stride = WALK_STRIDE * Math.max(0.2, size.x || 1)
+        return list[Math.floor(inst._animDist / stride) % list.length]
+    }
     inst.draw = () => {
         try {
+            const graphic = graphicFor(frameTexture())
+            const hurt = inst.hurtTimer > 0
             if (graphic && (graphic.img ?? graphic)?.width) {
-                const face = velocity.x < 0 ? -1 : 1
-                if (face < 0) {
+                if (inst._facing < 0) {
                     ctx.save()
                     ctx.translate(size.x, 0)
                     ctx.scale(-1, 1)
                     draw_image(graphic, 0, 0, size.x, size.y)
+                    if (hurt) {
+                        ctx.fillStyle = 'rgba(255,64,48,0.45)'
+                        ctx.fillRect(0, 0, size.x, size.y)
+                    }
                     ctx.restore()
                 } else {
                     draw_image(graphic, 0, 0, size.x, size.y)
+                    if (hurt) {
+                        ctx.save()
+                        ctx.fillStyle = 'rgba(255,64,48,0.45)'
+                        ctx.fillRect(0, 0, size.x, size.y)
+                        ctx.restore()
+                    }
                 }
                 return
             }
-            // Sin textura cargable: rectángulo visible (nunca rompe el frame).
-            ctx.fillStyle = '#c9a227'
+            // Sin textura cargable (404 de C aún no integrado): rectángulo
+            // visible (rojo si acaba de recibir daño). Nunca rompe el frame.
+            ctx.fillStyle = hurt ? '#d64541' : '#c9a227'
             ctx.fillRect(0, 0, size.x, size.y)
         } catch (error) {
             if (!warned) {
@@ -130,10 +190,14 @@ function makeInstance(host, def, opts) {
 }
 
 export class EntityHost {
-    constructor({ map = null, world = null, effects = null, getTypes = defaultTypes, maxEntities = MAX_ENTITIES } = {}) {
+    constructor({ map = null, world = null, effects = null, getTypes = defaultTypes, getBehaviors = defaultBehaviors, player = null, getPlayer = null, getTime = null, maxEntities = MAX_ENTITIES } = {}) {
         this.map = map
         this.world = world
         this.effects = effects
+        this.player = player
+        this.getPlayer = typeof getPlayer === 'function' ? getPlayer : null
+        this.getTime = typeof getTime === 'function' ? getTime : null
+        this.getBehaviors = typeof getBehaviors === 'function' ? getBehaviors : defaultBehaviors
         this.getTypes = typeof getTypes === 'function' ? getTypes : defaultTypes
         this.maxEntities = Number.isInteger(maxEntities) && maxEntities > 0 ? maxEntities : MAX_ENTITIES
         this.byUid = new Map()
@@ -155,12 +219,119 @@ export class EntityHost {
         }
     }
 
+    playerOf() {
+        try {
+            return this.getPlayer?.() ?? this.player ?? this.world?.player ??
+                globalThis.__game?.frame?.player ?? globalThis.__game?.shell?.player ?? null
+        } catch { return this.player ?? null }
+    }
+
+    /**
+     * Helpers de IA baratos (sin pathfinding ni escaneos lejanos): lecturas
+     * de 1-3 teselas con isSolidAt. dir por defecto = facing suavizado de la
+     * instancia y puede pasarse como segundo argumento (±1).
+     * - groundAhead(tiles=1, dir?): ¿hay suelo bajo la tesela a `tiles`
+     *   delante del borde frontal (fila bajo los pies)?
+     * - wallAhead(dir?): ¿hay sólido a la altura del cuerpo justo delante?
+     * - dropAhead(tiles=2, dir?): ¿hay un vacío (sin suelo ni escalón de
+     * 1) en las próximas `tiles` columnas? true = borde/caída cercana.
+     * - playerPos(): {x,y} del centro del jugador o null.
+     * - isNight(): hora del mundo en [13000,24000).
+     * - random: función () => [0,1).
+     */
+    iaFor(inst) {
+        const host = this
+        const dirOf = dir => dir === -1 || dir === 1 ? dir
+            : (inst._facing < 0 ? -1 : 1)
+        const feetRow = () => Math.floor(inst.position.y + EPS)
+        const belowRow = () => feetRow() - 1
+        const frontCol = dir => dir > 0
+            ? Math.floor(inst.position.x + inst.size.x + EPS)
+            : Math.floor(inst.position.x - EPS)
+        const groundAtCol = col => !!host.map &&
+            (isSolidAt(host.map, col, belowRow()) || isSolidAt(host.map, col, belowRow() - 1))
+        return {
+            groundAhead(tiles = 1, dir) {
+                if (!host.map)
+                    return false
+                const d = dirOf(dir)
+                const n = Math.max(0, Math.floor(Number(tiles) || 0))
+                const base = frontCol(d)
+                const col = d > 0 ? base + n : base - n
+                return groundAtCol(col)
+            },
+            wallAhead(dir) {
+                if (!host.map)
+                    return false
+                const col = frontCol(dirOf(dir))
+                return isSolidAt(host.map, col, feetRow()) ||
+                    isSolidAt(host.map, col, Math.floor(inst.position.y + inst.size.y - EPS))
+            },
+            dropAhead(tiles = 2, dir) {
+                if (!host.map)
+                    return false
+                const d = dirOf(dir)
+                const n = Math.max(1, Math.floor(Number(tiles) || 1))
+                const base = frontCol(d)
+                for (let i = 0; i <= n; i++) {
+                    const col = d > 0 ? base + i : base - i
+                    if (!groundAtCol(col))
+                        return true
+                }
+                return false
+            },
+            playerPos() {
+                let p = null
+                try { p = host.playerOf() } catch {}
+                if (!p?.position)
+                    return null
+                return {
+                    x: p.position.x + (p.size?.x ?? 0) / 2,
+                    y: p.position.y + (p.size?.y ?? 0) / 2,
+                }
+            },
+            distToPlayer() {
+                const pp = this.playerPos()
+                if (!pp)
+                    return Infinity
+                const dx = pp.x - (inst.position.x + inst.size.x / 2)
+                const dy = pp.y - (inst.position.y + inst.size.y / 2)
+                return Math.hypot(dx, dy)
+            },
+            isNight: () => isNightValue(worldTimeValue(host)),
+            time: () => worldTimeValue(host),
+            random: () => Math.random(),
+        }
+    }
+
+    behaviorFnOf(def) {
+        if (!def)
+            return null
+        if (typeof def.behavior === 'function')
+            return def.behavior
+        if (typeof def.behavior === 'string') {
+            try {
+                const entry = this.getBehaviors()?.[def.behavior]
+                return typeof entry === 'function' ? entry : entry?.fn ?? null
+            } catch { return null }
+        }
+        return null
+    }
+
     ctxFor(inst, extra = {}) {
+        const def = this.typeOf(inst.typeId)
+        inst.behaviorState ??= {}
         return {
             entity: inst,
             host: this,
             data: inst.data,
+            state: inst.behaviorState,
+            def,
+            behaviorParams: def?.behaviorParams ?? {},
+            params: def?.behaviorParams ?? {},
             map: this.map,
+            player: this.playerOf(),
+            ia: this.iaFor(inst),
             ...extra,
             damage: (n, src) => this.damage(inst.uid, n, src),
             despawn: reason => this.despawn(inst.uid, reason),
@@ -260,9 +431,76 @@ export class EntityHost {
             return 0
         const applied = Math.min(n * mul, inst.health)
         inst.health -= applied
+        if (applied > 0)
+            inst.hurtTimer = 0.35
         if (inst.health <= 0)
-            this.despawn(inst.uid, 'death')
+            this.kill(inst, source)
         return applied
+    }
+
+    /**
+     * Muerte por daño: entrega def.drops al jugador SOLO si cada drop cabe
+     * entero (canFit); si no cabe, ese drop se pierde (decisión Etapa III:
+     * el daño/muerte ya se aplicó). Una sola vez por instancia. Después,
+     * despawn('death') dispara onDeath como hasta ahora.
+     */
+    /**
+     * Interact sobre la instancia: def.interact(ctx) manda; si falta, se
+     * prueba fn.interact del comportamiento registrado. Devuelve el valor
+     * del handler (truthy = consumido) o false.
+     */
+    interact(uid, extra = {}) {
+        const inst = uid && typeof uid === 'object' ? uid : this.get(uid)
+        if (!inst)
+            return false
+        const def = this.typeOf(inst.typeId)
+        if (!def)
+            return false
+        const bf = this.behaviorFnOf(def)
+        const handler = typeof def.interact === 'function' ? def.interact
+            : (typeof bf?.interact === 'function' ? bf.interact : null)
+        if (!handler)
+            return false
+        try {
+            return handler(this.ctxFor(inst, extra))
+        } catch (error) {
+            if (!this.warnedTypes.has(`${def.id}:interact`)) {
+                this.warnedTypes.add(`${def.id}:interact`)
+                console.warn(`[entities] ${def.id} interact:`, error?.message ?? error)
+            }
+            return false
+        }
+    }
+
+    kill(inst, _source = null) {
+        if (!inst || inst._dropsGiven)
+            return false
+        inst._dropsGiven = true
+        const def = this.typeOf(inst.typeId)
+        const drops = Array.isArray(def?.drops) ? def.drops : []
+        if (drops.length) {
+            let player = null
+            try { player = this.playerOf() } catch {}
+            const inv = player?.inventory
+            if (inv && typeof inv.add_item === 'function') {
+                for (const drop of drops) {
+                    const item = drop.item ?? drop.id
+                    if (typeof item !== 'string' || !item)
+                        continue
+                    const amount = Math.max(1, Math.floor(Number(drop.amount) || 1))
+                    const chance = Number.isFinite(Number(drop.chance)) ? Number(drop.chance) : 1
+                    if (Math.random() > chance)
+                        continue
+                    const type = materialForId(item)
+                    let fits = true
+                    try { fits = typeof inv.canFit === 'function' ? inv.canFit(type, amount) : true } catch {}
+                    if (!fits)
+                        continue
+                    try { inv.add_item(type, amount) } catch {}
+                }
+            }
+        }
+        return this.despawn(inst.uid, 'death')
     }
 
     update(dt) {
@@ -289,6 +527,9 @@ export class EntityHost {
             inst.age += h
             inst._dt = h
             inst.hitWall = false
+            const prevX = inst.position.x
+            if (inst.hurtTimer > 0)
+                inst.hurtTimer = Math.max(0, inst.hurtTimer - h)
             let gravityMul = 1
             try {
                 const m = this.effects?.gravityOf?.(String(inst.uid))
@@ -296,6 +537,25 @@ export class EntityHost {
                     gravityMul = m
             } catch {}
             inst.velocity.y -= finiteOr(def.gravity, 22) * gravityMul * h
+            // Comportamiento registrado: IA a 4 Hz escalonada por uid (la
+            // física sigue cada frame; entre ticks manda el vx escrito).
+            inst._iaAcc = (inst._iaAcc ?? 0) + h
+            const behaviorFn = this.behaviorFnOf(def)
+            if (behaviorFn && inst._iaAcc >= IA_INTERVAL) {
+                const iaDt = Math.min(0.5, inst._iaAcc)
+                inst._iaAcc = 0
+                try {
+                    const bctx = this.ctxFor(inst, { dt: iaDt })
+                    behaviorFn(bctx, iaDt)
+                } catch (error) {
+                    if (!this.warnedTypes.has(`${def.id}:behavior`)) {
+                        this.warnedTypes.add(`${def.id}:behavior`)
+                        console.warn(`[entities] ${def.id} behavior:`, error?.message ?? error)
+                    }
+                }
+                if (this.byUid.get(inst.uid) !== inst)
+                    continue
+            }
             this.callHandler(def, 'onUpdate', inst, { dt: h })
             if (this.byUid.get(inst.uid) !== inst)
                 continue
@@ -343,13 +603,51 @@ export class EntityHost {
                         inst.on_ground = false
                     }
                 }
+                // En reposo exacto sobre el suelo el AABB no penetra y el
+                // bucle anterior alternaba on_ground a cada sub-step: el
+                // estado asentado es "sólido justo bajo los pies".
+                inst.on_ground = bodyBlocked(this.map, inst.position.x, inst.position.y - 0.02, inst.size.x, inst.size.y)
             } else {
                 inst.position.x += inst.velocity.x * h
                 inst.position.y += inst.velocity.y * h
                 inst.on_ground = false
             }
+            const movedX = inst.position.x - prevX
+            inst._animDist += Math.abs(movedX)
+            inst._moving = Math.abs(inst.velocity.x) > 0.2
+            if (inst.velocity.x > FACE_HYSTERESIS)
+                inst._facing = 1
+            else if (inst.velocity.x < -FACE_HYSTERESIS)
+                inst._facing = -1
+            // Daño por contacto de hostiles (def.hostile): cooldown propio
+            // por instancia; survival.damage ya es inerte en creativo.
+            const hostile = def.hostile
+            if (hostile && inst.age >= (inst._hostileReadyAt ?? 0)) {
+                let player = null
+                try { player = this.playerOf() } catch {}
+                const pp = player?.position
+                if (pp && player) {
+                    const cx = inst.position.x + inst.size.x / 2
+                    const cy = inst.position.y + inst.size.y / 2
+                    const px = pp.x + (player.size?.x ?? 0) / 2
+                    const py = pp.y + (player.size?.y ?? 0) / 2
+                    const contact = Math.abs(px - cx) <= (inst.size.x + (player.size?.x ?? 0)) / 2 + 0.35 &&
+                        Math.abs(py - cy) <= (inst.size.y + (player.size?.y ?? 0)) / 2 + 0.35
+                    if (contact) {
+                        let survival = null
+                        try { survival = globalThis.__game?.shell?.survival ?? null } catch {}
+                        if (typeof survival?.damage === 'function') {
+                            const dealt = survival.damage(Math.max(0, Number(hostile.damage) || 0), 'entity')
+                            if (dealt > 0) {
+                                inst._hostileReadyAt = inst.age +
+                                    Math.max(0, Number(hostile.cooldownMs) || 1000) / 1000
+                            }
+                        }
+                    }
+                }
+            }
             if (inst.health <= 0)
-                this.despawn(inst.uid, 'death')
+                this.kill(inst)
         }
     }
 

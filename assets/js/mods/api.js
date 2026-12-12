@@ -68,6 +68,12 @@ const state = {
     hudOwners: Object.create(null),
     entities: Object.create(null),
     entityOwners: Object.create(null),
+    behaviors: Object.create(null),
+    behaviorOwners: Object.create(null),
+    particleKinds: Object.create(null),
+    particleKindOwners: Object.create(null),
+    lightBlocks: Object.create(null),
+    lightBlockOwners: Object.create(null),
     effects: Object.create(null),
     effectOwners: Object.create(null),
     commands: new Map(),
@@ -470,12 +476,139 @@ function boundedNumber(value, fallback, min, max, context) {
     return value
 }
 
+function sanitizeFrames(raw, context) {
+    if (raw == null)
+        return undefined
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        warn(`${context}: frames debe ser un objeto {idle, walk, hurt?}`)
+        return null
+    }
+    const texList = (value, key, required) => {
+        if (value == null) {
+            if (required) {
+                warn(`${context}: frames.${key} es obligatorio`)
+                return null
+            }
+            return undefined
+        }
+        const list = Array.isArray(value) ? value : [value]
+        if (!list.length || list.length > 8 ||
+            list.some(t => typeof t !== 'string' || !TEXTURE_FILE_PATTERN.test(t))) {
+            warn(`${context}: frames.${key} debe ser 1..8 nombres de fichero planos`)
+            return null
+        }
+        return [...list]
+    }
+    const idle = texList(raw.idle, 'idle', true)
+    const walk = texList(raw.walk, 'walk', true)
+    const hurt = texList(raw.hurt, 'hurt', false)
+    if (idle == null || walk == null || hurt === null)
+        return null
+    const out = { idle, walk }
+    if (hurt)
+        out.hurt = hurt
+    return out
+}
+
+function sanitizeDrops(raw, context) {
+    if (raw == null)
+        return undefined
+    if (!Array.isArray(raw)) {
+        warn(`${context}: drops debe ser un array [{item, amount, chance}]`)
+        return null
+    }
+    const out = []
+    for (const drop of raw) {
+        if (!drop || typeof drop !== 'object' || Array.isArray(drop)) {
+            warn(`${context}: drop no válido`)
+            return null
+        }
+        const item = drop.item ?? drop.id
+        if (typeof item !== 'string' || !ID_PATTERN.test(item)) {
+            warn(`${context}: drop.item no válido (${String(item)})`)
+            return null
+        }
+        const amount = strictInt(drop.amount, 1, `${context} drop.amount`, 64)
+        if (amount == null)
+            return null
+        let chance = 1
+        if (drop.chance !== undefined) {
+            chance = boundedNumber(drop.chance, 1, 0, 1, `${context} drop.chance`)
+            if (chance == null)
+                return null
+        }
+        out.push({ item, amount, chance })
+    }
+    return out
+}
+
+function sanitizeNatural(raw, context) {
+    if (raw == null)
+        return undefined
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        warn(`${context}: natural debe ser un objeto`)
+        return null
+    }
+    let biomes
+    if (raw.biomes !== undefined) {
+        if (!Array.isArray(raw.biomes) ||
+            raw.biomes.some(b => typeof b !== 'string' || !ID_PATTERN.test(b) && b !== 'húmedo')) {
+            warn(`${context}: natural.biomes debe ser un array de ids`)
+            return null
+        }
+        biomes = [...raw.biomes]
+    }
+    const weight = boundedNumber(raw.weight, 1, 0.01, 1000, `${context} natural.weight`)
+    if (weight == null)
+        return null
+    let maxNearby
+    if (raw.maxNearby !== undefined) {
+        maxNearby = strictInt(raw.maxNearby, 4, `${context} natural.maxNearby`, 400)
+        if (maxNearby == null)
+            return null
+    }
+    let hours
+    if (raw.hours !== undefined) {
+        if (raw.hours === 'day' || raw.hours === 'night')
+            hours = raw.hours
+        else if (Array.isArray(raw.hours) && raw.hours.length === 2 &&
+            raw.hours.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 24000))
+            hours = [raw.hours[0], raw.hours[1]]
+        else {
+            warn(`${context}: natural.hours debe ser 'day'|'night'|[from,to] en 0..24000`)
+            return null
+        }
+    }
+    const out = { biomes, weight, maxNearby, hours }
+    return out
+}
+
+function sanitizeHostile(raw, context) {
+    if (raw == null)
+        return undefined
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        warn(`${context}: hostile debe ser un objeto`)
+        return null
+    }
+    const damage = boundedNumber(raw.damage, 1, 0, 1000, `${context} hostile.damage`)
+    const range = boundedNumber(raw.range, 8, 0.1, 100, `${context} hostile.range`)
+    const cooldownMs = boundedNumber(raw.cooldownMs, 1000, 0, 60000, `${context} hostile.cooldownMs`)
+    if (damage == null || range == null || cooldownMs == null)
+        return null
+    return { damage, range, cooldownMs }
+}
+
 /**
  * Tipo de entidad de mod para game/entities.js (EntityHost): {id, texture,
  * width=1, height=1, health=10, gravity=22, speed=2, collide=true,
- * persistent=true, onSpawn, onUpdate, onDamage, onDeath}. La textura es un
- * nombre de fichero plano (mismo patrón que las texturas de bloque). Toda
- * validación fallida avisa y devuelve null sin registrar nada.
+ * persistent=true, onSpawn, onUpdate, onDamage, onDeath,
+ * frames:{idle:[tex],walk:[texA,texB],hurt?:tex},
+ * behavior:'wander' (id de registerBehavior) | función,
+ * behaviorParams:{...} por especie, drops:[{item,amount,chance}],
+ * natural:{biomes,weight,maxNearby,hours}, hostile:{damage,range,cooldownMs},
+ * interact?(ctx)}. La textura es un nombre de fichero plano (mismo patrón
+ * que las texturas de bloque). Toda validación fallida avisa y devuelve
+ * null sin registrar nada.
  */
 export function registerEntity(def = {}) {
     const context = 'registerEntity'
@@ -489,7 +622,11 @@ export function registerEntity(def = {}) {
         warn(`${context}: ${def.id} ya existe`)
         return null
     }
-    const texture = def.texture === undefined ? def.id : def.texture
+    const frames = sanitizeFrames(def.frames, `${context} ${def.id} frames`)
+    if (frames === null)
+        return null
+    const texture = def.texture === undefined
+        ? (frames?.idle?.[0] ?? def.id) : def.texture
     if (typeof texture !== 'string' || !TEXTURE_FILE_PATTERN.test(texture)) {
         warn(`${context}: textura no válida (${String(texture)}); debe ser un nombre de fichero plano`)
         return null
@@ -501,18 +638,47 @@ export function registerEntity(def = {}) {
     const speed = boundedNumber(def.speed, 2, 0, 50, `${context} ${def.id} speed`)
     if (width == null || height == null || health == null || gravity == null || speed == null)
         return null
-    for (const handler of ['onSpawn', 'onUpdate', 'onDamage', 'onDeath']) {
+    for (const handler of ['onSpawn', 'onUpdate', 'onDamage', 'onDeath', 'interact']) {
         if (def[handler] !== undefined && typeof def[handler] !== 'function') {
             warn(`${context} ${def.id}: ${handler} debe ser una función`)
             return null
         }
     }
+    let behavior = def.behavior
+    if (behavior !== undefined && typeof behavior === 'string') {
+        if (!ID_PATTERN.test(behavior)) {
+            warn(`${context} ${def.id}: behavior no válido (${behavior})`)
+            return null
+        }
+    } else if (behavior !== undefined && typeof behavior !== 'function') {
+        warn(`${context} ${def.id}: behavior debe ser un id de registro o una función`)
+        return null
+    }
+    const behaviorParams = def.behaviorParams ?? def.params ?? def.behaviorOptions
+    if (behaviorParams !== undefined &&
+        (!behaviorParams || typeof behaviorParams !== 'object' || Array.isArray(behaviorParams))) {
+        warn(`${context} ${def.id}: behaviorParams debe ser un objeto`)
+        return null
+    }
+    const drops = sanitizeDrops(def.drops, `${context} ${def.id} drops`)
+    if (drops === null)
+        return null
+    const natural = sanitizeNatural(def.natural, `${context} ${def.id} natural`)
+    if (natural === null)
+        return null
+    const hostile = sanitizeHostile(def.hostile, `${context} ${def.id} hostile`)
+    if (hostile === null)
+        return null
     const entry = {
         id: def.id, texture, width, height, health, gravity, speed,
         collide: def.collide !== false,
         persistent: def.persistent !== false,
+        frames, behavior,
+        behaviorParams: behaviorParams ? { ...behaviorParams } : undefined,
+        drops, natural, hostile,
         onSpawn: def.onSpawn, onUpdate: def.onUpdate,
         onDamage: def.onDamage, onDeath: def.onDeath,
+        interact: def.interact,
         mod: currentMod,
     }
     state.entities[def.id] = entry
@@ -570,6 +736,102 @@ export function registerEffect(def = {}) {
     const entry = { id: def.id, name, duration, maxLevel, modifiers, mod: currentMod }
     state.effects[def.id] = entry
     state.effectOwners[def.id] = currentMod
+    emit()
+    return entry
+}
+
+/**
+ * Comportamiento de entidad (Etapa III): registerBehavior(id, fn) donde
+ * fn(ctx, dt) puede escribir ctx.entity.vx y mutar ctx.state (estado no
+ * persistido si no se copia a data). También se admite {fn|behavior|update}.
+ * Rollback por clearMod como el resto de registros.
+ */
+export function registerBehavior(id, fn) {
+    const context = 'registerBehavior'
+    const handler = typeof fn === 'function' ? fn
+        : (fn && typeof fn === 'object' ? (fn.fn ?? fn.behavior ?? fn.update ?? fn.onUpdate) : null)
+    if (!validId(id, context))
+        return null
+    if (state.behaviors[id]) {
+        warn(`${context}: ${id} ya existe`)
+        return null
+    }
+    if (typeof handler !== 'function') {
+        warn(`${context}: ${id} debe ser una función fn(ctx, dt)`)
+        return null
+    }
+    const entry = { id, fn: handler, behavior: handler, update: handler, mod: currentMod }
+    state.behaviors[id] = entry
+    state.behaviorOwners[id] = currentMod
+    emit()
+    return entry
+}
+
+/**
+ * Kind de partícula para game/particles.js (C): {id, color?, size?,
+ * gravity?, life?, speed?, texture?}. Se conserva una copia saneada de los
+ * campos numéricos conocidos; campos extra conservan su valor plano.
+ */
+export function registerParticleKind(id, def = {}) {
+    const context = 'registerParticleKind'
+    if (!validId(id, context))
+        return null
+    if (state.particleKinds[id]) {
+        warn(`${context}: ${id} ya existe`)
+        return null
+    }
+    if (!def || typeof def !== 'object' || Array.isArray(def)) {
+        warn(`${context}: ${id} definición no válida`)
+        return null
+    }
+    const entry = { id, mod: currentMod }
+    for (const key of ['size', 'gravity', 'life', 'speed', 'count', 'spread']) {
+        if (def[key] !== undefined) {
+            const n = boundedNumber(def[key], 0, -1000, 1000, `${context} ${id} ${key}`)
+            if (n == null)
+                return null
+            entry[key] = n
+        }
+    }
+    if (def.color !== undefined) {
+        if (typeof def.color !== 'string' || def.color.length > 32) {
+            warn(`${context}: ${id} color no válido`)
+            return null
+        }
+        entry.color = def.color
+    }
+    if (def.texture !== undefined) {
+        if (typeof def.texture !== 'string' || !TEXTURE_FILE_PATTERN.test(def.texture)) {
+            warn(`${context}: ${id} texture no válida`)
+            return null
+        }
+        entry.texture = def.texture
+    }
+    state.particleKinds[id] = entry
+    state.particleKindOwners[id] = currentMod
+    emit()
+    return entry
+}
+
+/**
+ * Bloque emisor de luz para game/lighting.js (C): registerLightBlock(id,
+ * radius) o registerLightBlock(id, {radius}). radius en teselas, 0..32.
+ */
+export function registerLightBlock(id, def = 4) {
+    const context = 'registerLightBlock'
+    if (!validId(id, context))
+        return null
+    if (state.lightBlocks[id]) {
+        warn(`${context}: ${id} ya existe`)
+        return null
+    }
+    const raw = def && typeof def === 'object' ? def.radius : def
+    const radius = boundedNumber(raw, 4, 0, 32, `${context} ${id} radius`)
+    if (radius == null)
+        return null
+    const entry = { id, radius, mod: currentMod }
+    state.lightBlocks[id] = entry
+    state.lightBlockOwners[id] = currentMod
     emit()
     return entry
 }
@@ -1006,6 +1268,33 @@ export function clearMod(modId) {
         effects.push(id)
     }
 
+    const behaviors = []
+    for (const id of Object.keys(state.behaviors)) {
+        if (state.behaviorOwners[id] !== modId && state.behaviors[id]?.mod !== modId)
+            continue
+        delete state.behaviors[id]
+        delete state.behaviorOwners[id]
+        behaviors.push(id)
+    }
+
+    const particleKinds = []
+    for (const id of Object.keys(state.particleKinds)) {
+        if (state.particleKindOwners[id] !== modId && state.particleKinds[id]?.mod !== modId)
+            continue
+        delete state.particleKinds[id]
+        delete state.particleKindOwners[id]
+        particleKinds.push(id)
+    }
+
+    const lightBlocks = []
+    for (const id of Object.keys(state.lightBlocks)) {
+        if (state.lightBlockOwners[id] !== modId && state.lightBlocks[id]?.mod !== modId)
+            continue
+        delete state.lightBlocks[id]
+        delete state.lightBlockOwners[id]
+        lightBlocks.push(id)
+    }
+
     // Retirar los listeners que este mod registró: si no, al reactivar se
     // vuelve a importar el módulo y nhau muchos listeners para el mismo evento.
     for (const dispose of state.listenerOwners?.get(modId) ?? [])
@@ -1015,12 +1304,14 @@ export function clearMod(modId) {
     if (!blocks.length && !items.length && !overrides.size && !hooks.length &&
         !commands.length && !generators.length && !biomes.length &&
         !views.length && !recipes.length && !smelts.length && !fuels.length &&
-        !gamemodes.length && !huds.length && !entities.length && !effects.length)
+        !gamemodes.length && !huds.length && !entities.length && !effects.length &&
+        !behaviors.length && !particleKinds.length && !lightBlocks.length)
         return false
     emit({
         type: 'mod-disabled', mod: modId, blocks, items,
         overrides: [...overrides], hooks, commands, commandRuns, generators,
         biomes, recipes, views, smelts, fuels, gamemodes, huds, entities, effects,
+        behaviors, particleKinds, lightBlocks,
     })
     return true
 }
@@ -1045,6 +1336,9 @@ export const api = {
     registerHud,
     registerEntity,
     registerEffect,
+    registerBehavior,
+    registerParticleKind,
+    registerLightBlock,
     registerTexture,
     getRegistries,
     clearMod,
