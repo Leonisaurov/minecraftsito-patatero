@@ -1085,12 +1085,22 @@ await page(`(async () => {
   await rightClickTile(soilA)
   await sleep(400)
   console.log(`DIAG replantar pre-recarga: at=${idName(await page(`window.__A.idAt(${plantA.x}, ${plantA.y})`))}`)
+  // Esperar a que el registro exista en el host antes de forzar el guardado
+  // (el clic derecho puede registrarse un frame después del release).
+  await waitUntil(async () => page(`Boolean(window.__A.shell.farms.get(${plantA.x}, ${plantA.y}))`),
+    10000, 'registro de replantación en el host')
   await page(`(() => { window.__A.shell.farms.save(); window.__A.shell.survival.inventoryHandle.save(); return true })()`)
 }
 await sleep(900)
-const farmsRawBefore = await page(`(() => {
-  const raw = JSON.parse(localStorage.getItem('mcp.world.farms.${''}' + window.__A.shell.worldId) ?? 'null')
-  return raw })()`)
+// El blob puede tardar un debounce en reflejar el registro: polling breve.
+let farmsRawBefore = null
+for (let i = 0; i < 20; i++) {
+  farmsRawBefore = await page(`(() => {
+    const raw = JSON.parse(localStorage.getItem('mcp.world.farms.${''}' + window.__A.shell.worldId) ?? 'null')
+    return raw })()`)
+  if (farmsRawBefore?.farms?.[`${plantA.x},${plantA.y}`]?.crop === 'trigo') break
+  await sleep(500)
+}
 check('farms persiste en mcp.world.farms.<mundo> con clock y registro',
   farmsRawBefore && farmsRawBefore.clock > 0 &&
   farmsRawBefore.farms?.[`${plantA.x},${plantA.y}`]?.crop === 'trigo',
