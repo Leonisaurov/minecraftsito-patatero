@@ -18,6 +18,7 @@ import { installSpawner } from './spawn.js'
 import { installAudio } from '../game/audio.js'
 import { installTime } from './time.js'
 import { installFarms } from './farms.js'
+import { installCircuits } from './circuits.js'
 import { installLighting } from '../game/lighting.js'
 import { installParticles } from '../game/particles.js'
 import { installCommandBlock } from './command-block.js'
@@ -276,6 +277,22 @@ export async function installShell(options = {}) {
     // mundos demo efímeros ?world=demo-* (null fuera de esos mundos).
     const mechanisms = installMechanisms({ overlay, player, map, camera, world, worldId })
     const demoWorlds = installDemoWorlds({ map, player, seed, worldId, mechanisms })
+    // Etapa IV-A: host de circuitos (tick lógico 100 ms). El env de
+    // sensores se alimenta de las facades reales; measureAt/adapterAt
+    // miran auto/machines vía holder (null hasta integrar el frente B).
+    const autoEnv = { auto: null, machines: null }
+    const circuits = installCircuits({ map, player, camera, world, worldId, env: {
+        lightAt: (x, y) => lighting.levelAt(x, y),
+        timePhase: () => getWorldTime() / 24000,
+        farms,
+        furnaceAt: (x, y) => furnace.at(x, y),
+        entities,
+        player,
+        measureAt: (x, y) => autoEnv.auto?.measureAt?.(x, y) ?? autoEnv.machines?.measureAt?.(x, y) ?? 0,
+        adapterAt: (x, y) => autoEnv.auto?.adapterAt?.(x, y) ?? autoEnv.machines?.adapterAt?.(x, y) ?? null,
+        totalOfAt: (x, y, id) => autoEnv.auto?.adapterAt?.(x, y)?.totalOf?.(id)
+            ?? autoEnv.machines?.adapterAt?.(x, y)?.totalOf?.(id) ?? 0,
+    } })
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
     // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al
@@ -365,6 +382,7 @@ export async function installShell(options = {}) {
         farms,
         mechanisms,
         demoWorlds,
+        circuits,
         time: timeFacade,
         getWorldTime,
         setWorldTime,
@@ -393,6 +411,7 @@ export async function installShell(options = {}) {
             particles.dispose?.()
             farms.dispose?.()
             mechanisms.dispose?.()
+            circuits.dispose?.()
             unlinkModHuds()
             for (const rec of mountedHuds.values()) {
                 const index = Array.isArray(camera.ui) ? camera.ui.indexOf(rec.view) : -1
