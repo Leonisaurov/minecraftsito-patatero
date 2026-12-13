@@ -119,30 +119,30 @@ registe_recipe([
 registe_recipe([
     [ITEMS['lingote-cobre']],
     [ITEMS['lingote-cobre']],
-], { type: ITEMS['cable-cobre'], amount: 3 })
+], { type: BLOCKS.cable, amount: 3 })
 
 registe_recipe([
     [BLOCKS.wood, ITEMS['lingote-hierro'], BLOCKS.wood],
 ], { type: BLOCKS.tolva, amount: 1 })
 
 registe_recipe([
-    [ITEMS['cable-cobre'], ITEMS['cable-cobre']],
+    [BLOCKS.cable, BLOCKS.cable],
 ], { type: BLOCKS.conducto, amount: 2 })
 
 registe_recipe([
     [ITEMS['lingote-cobre']],
-    [ITEMS['cable-cobre']],
+    [BLOCKS.cable],
 ], { type: BLOCKS.clasificador, amount: 1 })
 
 registe_recipe([
     [BLOCKS.cobblestone, BLOCKS.cobblestone, BLOCKS.cobblestone],
-    [BLOCKS.cobblestone, ITEMS['cable-cobre'], BLOCKS.cobblestone],
+    [BLOCKS.cobblestone, BLOCKS.cable, BLOCKS.cobblestone],
     [BLOCKS.cobblestone, BLOCKS.cobblestone, BLOCKS.cobblestone],
 ], { type: BLOCKS.fabrica, amount: 1 })
 
 registe_recipe([
     [BLOCKS.wood, stick, BLOCKS.wood],
-    [null, ITEMS['cable-cobre'], null],
+    [null, BLOCKS.cable, null],
 ], { type: BLOCKS.segadora, amount: 1 })
 
 /** Resultado con durabilidad plena si es herramienta (Etapa III-B). */

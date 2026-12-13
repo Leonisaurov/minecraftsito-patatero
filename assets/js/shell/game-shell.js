@@ -19,6 +19,8 @@ import { installAudio } from '../game/audio.js'
 import { installTime } from './time.js'
 import { installFarms } from './farms.js'
 import { installCircuits } from './circuits.js'
+import { installAuto } from './auto.js'
+import { installMachines } from './machines.js'
 import { installLighting } from '../game/lighting.js'
 import { installParticles } from '../game/particles.js'
 import { installCommandBlock } from './command-block.js'
@@ -279,7 +281,7 @@ export async function installShell(options = {}) {
     const demoWorlds = installDemoWorlds({ map, player, seed, worldId, mechanisms })
     // Etapa IV-A: host de circuitos (tick lógico 100 ms). El env de
     // sensores se alimenta de las facades reales; measureAt/adapterAt
-    // miran auto/machines vía holder (null hasta integrar el frente B).
+    // miran auto/machines vía holder (rellenado justo tras instalarlos).
     const autoEnv = { auto: null, machines: null }
     const circuits = installCircuits({ map, player, camera, world, worldId, env: {
         lightAt: (x, y) => lighting.levelAt(x, y),
@@ -293,6 +295,13 @@ export async function installShell(options = {}) {
         totalOfAt: (x, y, id) => autoEnv.auto?.adapterAt?.(x, y)?.totalOf?.(id)
             ?? autoEnv.machines?.adapterAt?.(x, y)?.totalOf?.(id) ?? 0,
     } })
+    // Etapa IV-B: máquinas genéricas + transporte (tolvas/conductos).
+    // auto lee la señal en vivo de __game.shell.circuits (facade ya
+    // publicada abajo) y resuelve cofre/horno vía sus facades.
+    const machines = installMachines({ map, player, camera, world, worldId, overlay, inventory: player.inventory })
+    const auto = installAuto({ map, player, camera, world, worldId, overlay, chests: chest, furnaces: furnace, machines, farms, inventory: player.inventory })
+    autoEnv.auto = auto
+    autoEnv.machines = machines
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
     // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al
@@ -383,6 +392,8 @@ export async function installShell(options = {}) {
         mechanisms,
         demoWorlds,
         circuits,
+        machines,
+        auto,
         time: timeFacade,
         getWorldTime,
         setWorldTime,
@@ -412,6 +423,8 @@ export async function installShell(options = {}) {
             farms.dispose?.()
             mechanisms.dispose?.()
             circuits.dispose?.()
+            auto.dispose?.()
+            machines.dispose?.()
             unlinkModHuds()
             for (const rec of mountedHuds.values()) {
                 const index = Array.isArray(camera.ui) ? camera.ui.indexOf(rec.view) : -1

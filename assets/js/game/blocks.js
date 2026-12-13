@@ -15,7 +15,7 @@ const FALLBACK_BLOCKS_IV = {
     'cobre-mineral': 'carbon-mineral', 'tolva': 'cobblestone', 'conducto': 'wood',
     'clasificador': 'cofre', 'fabrica': 'trabajo', 'segadora': 'trigo-4',
 }
-const FALLBACK_ITEMS_IV = { 'cobre-crudo': 'hierro-crudo', 'lingote-cobre': 'lingote-hierro', 'cable-cobre': 'stick' }
+const FALLBACK_ITEMS_IV = { 'cobre-crudo': 'hierro-crudo', 'lingote-cobre': 'lingote-hierro' }
 for (const [id, placeholder] of Object.entries(FALLBACK_BLOCKS_IV)) {
     if (!BLOCKS[id])
         BLOCKS[id] = { name: id, id, texture: id, img: BLOCKS[placeholder]?.img ?? loadImage(`assets/images/${id}.png`) }

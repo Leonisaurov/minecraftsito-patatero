@@ -291,6 +291,28 @@ export class Player extends Entity {
                         return false
                     chest.takeAll?.(cursor.x, cursor.y)
                 }
+                // Etapa IV-B: tolvas/conductos/clasificador/segadora y
+                // máquinas (fabrica y las de mods vía stateAt) exigen que
+                // buffer + bloque quepan en la bolsa; si no, el bloque
+                // queda intacto y su contenido nunca queda huérfano
+                // inaccesible en la persistencia (patrón cofre).
+                if (!opts?.creativeFreeDrop) {
+                    const autoBlock = globalThis.__game?.shell?.auto
+                    const tx = Math.floor(cursor.x), ty = Math.floor(cursor.y)
+                    if (autoBlock && typeof autoBlock.canBreak === 'function'
+                        && (id === 'tolva' || id === 'conducto' || id === 'clasificador' || id === 'segadora')) {
+                        if (!autoBlock.canBreak(tx, ty, this.inventory))
+                            return false
+                        autoBlock.takeAll?.(tx, ty)
+                    }
+                    const machines = globalThis.__game?.shell?.machines
+                    if (machines && typeof machines.canBreak === 'function'
+                        && (id === 'fabrica' || machines.stateAt?.(tx, ty))) {
+                        if (!machines.canBreak(tx, ty, this.inventory))
+                            return false
+                        machines.takeAll?.(tx, ty)
+                    }
+                }
                 const drop = dropFor(current)
                 if (drop) {
                     // Carbón: ×1-2 determinista por coordenada (nunca al azar

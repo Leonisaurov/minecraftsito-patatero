@@ -496,15 +496,15 @@ async function fabricaPage() {
     { id: 'lingote-cobre', amount: 1 }, null, null,
     { id: 'lingote-cobre', amount: 1 }, null, null, null, null, null,
   ]
-  B.machines.setRecipeAt(fx, fy, 'cable-cobre')
+  B.machines.setRecipeAt(fx, fy, 'cable')
   ads.in.deserialize(lingPair)
   B.machines.tick(0.5)
   out.midIn = ads.in.totalOf('lingote-cobre')
   B.machines.tick(2)
   out.doneIn = ads.in.totalOf('lingote-cobre')
-  out.doneOut = ads.out.totalOf('cable-cobre')
+  out.doneOut = ads.out.totalOf('cable')
   // bloqueo sin hueco: salida llena de cobblestone (tras vaciar el cable)
-  ads.out.extract({ id: 'cable-cobre' }, 3)
+  ads.out.extract({ id: 'cable' }, 3)
   for (let i = 0; i < 4; i++) ads.out.insert({ id: 'cobblestone', amount: 64 })
   ads.in.deserialize(lingPair)
   B.machines.tick(3)
@@ -596,7 +596,7 @@ async function persistSeedPage() {
   B.place('fabrica', fx, fy)
   const ads = B.machines.adaptersAt(fx, fy)
   ads.in.insert({ id: 'lingote-cobre', amount: 1 })
-  B.machines.setRecipeAt(fx, fy, 'cable-cobre')
+  B.machines.setRecipeAt(fx, fy, 'cable')
   B.auto.save()
   B.machines.save()
   B.coords.persist = { tx, ty, fx, fy, inTolva }
@@ -652,7 +652,7 @@ try {
   const copper = await pageCall(copperPage)
   check('cobre: mena determinista en semilla conocida (misma celda x2)', !!copper.first && copper.deterministic, JSON.stringify(copper))
   check('cobre: drop cobre-crudo y fundición a lingote-cobre', copper.dropId === 'cobre-crudo' && copper.smeltOut === 'lingote-cobre', JSON.stringify(copper))
-  check('cobre: receta cable-cobre ×3 y movableFor', copper.cableId === 'cable-cobre' && copper.cableAmount === 3 && copper.movableTolva === false && copper.movableTierra === true, JSON.stringify(copper))
+  check('cobre: receta cable ×3 y movableFor', copper.cableId === 'cable' && copper.cableAmount === 3 && copper.movableTolva === false && copper.movableTierra === true, JSON.stringify(copper))
 
   const trans = await pageCall(transportSetup)
   check('tolva parada por señal (stub): no extrae con potencia', trans.signal.stoppedSource === 3 && trans.signal.stoppedDest === 0, JSON.stringify(trans.signal))
