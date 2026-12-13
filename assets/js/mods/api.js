@@ -9,7 +9,7 @@ const RESERVED_COMMANDS = new Set([
     'help', 'confirm', 'mod', 'reset', 'save', 'give', 'set', 'tp',
     'seed', 'world', 'inventory', 'clear', 'cancel', 'gamemode',
     'setblock', 'fill', 'say', 'kill', 'gamerule', 'time', 'execute',
-    'summon', 'effect',
+    'summon', 'effect', 'scoreboard', 'tag', 'testfor',
 ])
 const RESERVED_VIEWS = new Set([
     'frame', 'linear', 'text', 'button', 'image', 'input', 'scroll', 'slot',
@@ -80,6 +80,14 @@ const state = {
     cropOwners: Object.create(null),
     foods: Object.create(null),
     foodOwners: Object.create(null),
+    signalComponents: Object.create(null),
+    signalComponentOwners: Object.create(null),
+    machines: Object.create(null),
+    machineOwners: Object.create(null),
+    containerAdapters: Object.create(null),
+    containerAdapterOwners: Object.create(null),
+    blockMobilities: Object.create(null),
+    blockMobilityOwners: Object.create(null),
     commands: new Map(),
     commandOwners: new Map(),
     views: Object.create(null),
@@ -906,6 +914,266 @@ export function registerLightBlock(id, def = 4) {
     return entry
 }
 
+const SIGNAL_KIND_VALUES = new Set(['wire', 'source', 'gate', 'sensor', 'actuator'])
+const SIGNAL_PORT_NAME = /^[a-z][a-z0-9-]*$/i
+
+function sanitizeSignalPorts(raw, context) {
+    if (raw === undefined)
+        return []
+    if (!Array.isArray(raw) || raw.length > 16) {
+        warn(`${context}: puertos debe ser un array de hasta 16`)
+        return null
+    }
+    const out = []
+    const seen = new Set()
+    for (const port of raw) {
+        if (!port || typeof port !== 'object' || typeof port.name !== 'string' ||
+            !SIGNAL_PORT_NAME.test(port.name) ||
+            typeof port.dx !== 'number' || typeof port.dy !== 'number' ||
+            !Number.isInteger(port.dx) || !Number.isInteger(port.dy) ||
+            Math.abs(port.dx) > 32 || Math.abs(port.dy) > 32 ||
+            (port.dx === 0 && port.dy === 0)) {
+            warn(`${context}: puerto no válido ${JSON.stringify(port)}`)
+            return null
+        }
+        if (seen.has(port.name)) {
+            warn(`${context} puerto duplicado: ${port.name}`)
+            return null
+        }
+        seen.add(port.name)
+        out.push({ name: port.name, dx: port.dx, dy: port.dy })
+    }
+    return out
+}
+
+function sanitizeSignalChannels(raw, context) {
+    if (raw === undefined)
+        return [{ name: 'all', dirs: [[1, 0], [-1, 0], [0, 1], [0, -1]] }]
+    if (!Array.isArray(raw) || !raw.length || raw.length > 4) {
+        warn(`${context}: channels debe ser un array de 1..4 canales`)
+        return null
+    }
+    const out = []
+    const seen = new Set()
+    for (const channel of raw) {
+        const name = channel?.name
+        if (!channel || typeof channel !== 'object' || typeof name !== 'string' ||
+            !SIGNAL_PORT_NAME.test(name) || seen.has(name)) {
+            warn(`${context}: canal no válido ${JSON.stringify(channel)}`)
+            return null
+        }
+        seen.add(name)
+        if (!Array.isArray(channel.dirs) || !channel.dirs.length || channel.dirs.length > 4) {
+            warn(`${context} canal ${name}: dirs debe tener 1..4 direcciones`)
+            return null
+        }
+        const dirs = []
+        for (const dir of channel.dirs) {
+            let pair = null
+            if (Array.isArray(dir) && dir.length === 2 &&
+                Number.isInteger(dir[0]) && Number.isInteger(dir[1]) &&
+                Math.abs(dir[0]) <= 1 && Math.abs(dir[1]) <= 1 && (dir[0] !== 0 || dir[1] !== 0))
+                pair = [dir[0], dir[1]]
+            else if (dir === 'e') pair = [1, 0]
+            else if (dir === 'w') pair = [-1, 0]
+            else if (dir === 'n') pair = [0, 1]
+            else if (dir === 's') pair = [0, -1]
+            if (!pair) {
+                warn(`${context} canal ${name}: dirección no válida ${JSON.stringify(dir)}`)
+                return null
+            }
+            dirs.push(pair)
+        }
+        out.push({ name, dirs })
+    }
+    return out
+}
+
+/**
+ * Componente de señal registrable (Etapa IV-A): def del punto 3 de
+ * COORDINATION — `{id, kind:'wire'|'source'|'gate'|'sensor'|'actuator',
+ * blockId?, orientable?, portsIn:[{name,dx,dy}], portsOut, channels?,
+ * init?(st), eval?(st,inVals,ctx), onInteract?(st,ctx), pollEvery?}`.
+ * `eval` devuelve `{puerto: nivel}` o un número (primer puerto de salida).
+ * Sensores: pollEvery se clampea a ≥2 ticks. Rollback: clearMod retira la
+ * def; los nodos de ese mod dejan de evaluar (nivel 0) y su estado
+ * persistido se conserva ignorado hasta reactivar. Devuelve null tras avisar.
+ */
+export function registerSignalComponent(def = {}) {
+    const context = 'registerSignalComponent'
+    if (!def || typeof def !== 'object' || Array.isArray(def)) {
+        warn(`${context}: definición no válida`)
+        return null
+    }
+    if (!validId(def.id, context))
+        return null
+    if (state.signalComponents[def.id]) {
+        warn(`${context}: ${def.id} ya existe`)
+        return null
+    }
+    if (!SIGNAL_KIND_VALUES.has(def.kind)) {
+        warn(`${context} ${def.id}: kind no válido (${String(def.kind)}); usa wire|source|gate|sensor|actuator`)
+        return null
+    }
+    const blockId = def.blockId ?? def.id
+    if (typeof blockId !== 'string' || !ID_PATTERN.test(blockId)) {
+        warn(`${context} ${def.id}: blockId no válido`)
+        return null
+    }
+    for (const existing of Object.values(state.signalComponents)) {
+        if (existing.blockId === blockId) {
+            warn(`${context} ${def.id}: el bloque ${blockId} ya tiene el componente ${existing.id}`)
+            return null
+        }
+    }
+    for (const handler of ['init', 'eval', 'onInteract']) {
+        if (def[handler] !== undefined && typeof def[handler] !== 'function') {
+            warn(`${context} ${def.id}: ${handler} debe ser una función`)
+            return null
+        }
+    }
+    const portsIn = sanitizeSignalPorts(def.portsIn, `${context} ${def.id} portsIn`)
+    const portsOut = sanitizeSignalPorts(def.portsOut, `${context} ${def.id} portsOut`)
+    if (portsIn === null || portsOut === null)
+        return null
+    const channels = def.kind === 'wire'
+        ? sanitizeSignalChannels(def.channels, `${context} ${def.id}`)
+        : sanitizeSignalChannels(def.channels, `${context} ${def.id}`)
+    if (channels === null)
+        return null
+    let pollEvery
+    if (def.pollEvery !== undefined) {
+        const n = boundedNumber(def.pollEvery, 4, 1, 1000, `${context} ${def.id} pollEvery`)
+        if (n == null)
+            return null
+        pollEvery = Math.max(2, Math.floor(n))
+        if (pollEvery !== n)
+            warn(`${context} ${def.id}: pollEvery clampeado a ${pollEvery} (mínimo 2 ticks)`)
+    } else if (def.kind === 'sensor') {
+        pollEvery = 4
+    }
+    const entry = {
+        id: def.id,
+        blockId,
+        kind: def.kind,
+        orientable: def.orientable !== undefined ? def.orientable === true : def.kind !== 'wire',
+        portsIn,
+        portsOut,
+        channels,
+        pollEvery,
+        init: def.init,
+        eval: def.eval,
+        onInteract: def.onInteract,
+        mod: currentMod,
+    }
+    state.signalComponents[def.id] = entry
+    state.signalComponentOwners[def.id] = currentMod
+    emit()
+    return entry
+}
+
+/**
+ * Máquina registrable (Etapa IV-A, host de B): `{id, blockId?, inSlots=0,
+ * outSlots=0, processSeconds=1, process?(ctx), recipeId?}`. Rollback:
+ * clearMod la retira (la máquina deja de procesar, buffers persisten).
+ */
+export function registerMachine(def = {}) {
+    const context = 'registerMachine'
+    if (!def || typeof def !== 'object' || Array.isArray(def)) {
+        warn(`${context}: definición no válida`)
+        return null
+    }
+    if (!validId(def.id, context))
+        return null
+    if (state.machines[def.id]) {
+        warn(`${context}: ${def.id} ya existe`)
+        return null
+    }
+    const blockId = def.blockId ?? def.id
+    if (typeof blockId !== 'string' || !ID_PATTERN.test(blockId)) {
+        warn(`${context} ${def.id}: blockId no válido`)
+        return null
+    }
+    const slotCount = (value, key) => {
+        if (value === undefined)
+            return 0
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 64) {
+            warn(`${context} ${def.id} ${key}: debe ser un entero 0..64`)
+            return null
+        }
+        return value
+    }
+    const inSlots = slotCount(def.inSlots, 'inSlots')
+    const outSlots = slotCount(def.outSlots, 'outSlots')
+    const processSeconds = boundedNumber(def.processSeconds, 1, 0, 3600, `${context} ${def.id} processSeconds`)
+    if (inSlots == null || outSlots == null || processSeconds == null)
+        return null
+    if (def.process !== undefined && typeof def.process !== 'function') {
+        warn(`${context} ${def.id}: process debe ser una función`)
+        return null
+    }
+    if (def.recipeId !== undefined && (typeof def.recipeId !== 'string' || !ID_PATTERN.test(def.recipeId))) {
+        warn(`${context} ${def.id}: recipeId no válido`)
+        return null
+    }
+    const entry = {
+        id: def.id, blockId, inSlots, outSlots, processSeconds,
+        process: def.process, recipeId: def.recipeId,
+        mod: currentMod,
+    }
+    state.machines[def.id] = entry
+    state.machineOwners[def.id] = currentMod
+    emit()
+    return entry
+}
+
+/**
+ * Adaptador de almacenamiento de un bloque de mod (Etapa IV-A/B):
+ * registerContainerAdapter(blockId, factory) donde factory(ctx) devuelve el
+ * adaptador del punto 8. Un adaptador por bloque. Rollback en clearMod.
+ */
+export function registerContainerAdapter(blockId, factory) {
+    const context = 'registerContainerAdapter'
+    const spec = blockId && typeof blockId === 'object' && !Array.isArray(blockId)
+        ? { blockId: blockId.blockId ?? blockId.id, factory: blockId.factory ?? blockId.create ?? factory }
+        : { blockId, factory }
+    if (!validId(spec.blockId, context))
+        return null
+    if (typeof spec.factory !== 'function') {
+        warn(`${context} ${spec.blockId}: factory debe ser una función`)
+        return null
+    }
+    if (state.containerAdapters[spec.blockId]) {
+        warn(`${context}: ${spec.blockId} ya tiene adaptador`)
+        return null
+    }
+    const entry = { blockId: spec.blockId, factory: spec.factory, create: spec.factory, mod: currentMod }
+    state.containerAdapters[spec.blockId] = entry
+    state.containerAdapterOwners[spec.blockId] = currentMod
+    emit()
+    return entry
+}
+
+/**
+ * Movilidad de un id de bloque (Etapa IV-A/B, punto 10):
+ * registerBlockMobility(id, movable:boolean). La consulta `movableFor` de
+ * game/blocks.js (B) lee este registro por encima de su tabla. Rollback en clearMod.
+ */
+export function registerBlockMobility(id, movable) {
+    const context = 'registerBlockMobility'
+    if (!validId(id, context))
+        return null
+    if (typeof movable !== 'boolean') {
+        warn(`${context} ${id}: movable debe ser boolean`)
+        return null
+    }
+    const entry = { id, movable, mod: currentMod }
+    state.blockMobilities[id] = entry
+    state.blockMobilityOwners[id] = currentMod
+    emit()
+    return entry
+}
+
 export function registerHud(def = {}) {
     if (!def || typeof def !== 'object') {
         warn('registerHud: definición no válida')
@@ -1383,6 +1651,42 @@ export function clearMod(modId) {
         lightBlocks.push(id)
     }
 
+    const signalComponents = []
+    for (const id of Object.keys(state.signalComponents)) {
+        if (state.signalComponentOwners[id] !== modId && state.signalComponents[id]?.mod !== modId)
+            continue
+        delete state.signalComponents[id]
+        delete state.signalComponentOwners[id]
+        signalComponents.push(id)
+    }
+
+    const machines = []
+    for (const id of Object.keys(state.machines)) {
+        if (state.machineOwners[id] !== modId && state.machines[id]?.mod !== modId)
+            continue
+        delete state.machines[id]
+        delete state.machineOwners[id]
+        machines.push(id)
+    }
+
+    const containerAdapters = []
+    for (const blockId of Object.keys(state.containerAdapters)) {
+        if (state.containerAdapterOwners[blockId] !== modId && state.containerAdapters[blockId]?.mod !== modId)
+            continue
+        delete state.containerAdapters[blockId]
+        delete state.containerAdapterOwners[blockId]
+        containerAdapters.push(blockId)
+    }
+
+    const blockMobilities = []
+    for (const id of Object.keys(state.blockMobilities)) {
+        if (state.blockMobilityOwners[id] !== modId && state.blockMobilities[id]?.mod !== modId)
+            continue
+        delete state.blockMobilities[id]
+        delete state.blockMobilityOwners[id]
+        blockMobilities.push(id)
+    }
+
     // Retirar los listeners que este mod registró: si no, al reactivar se
     // vuelve a importar el módulo y nhau muchos listeners para el mismo evento.
     for (const dispose of state.listenerOwners?.get(modId) ?? [])
@@ -1394,13 +1698,15 @@ export function clearMod(modId) {
         !views.length && !recipes.length && !smelts.length && !fuels.length &&
         !gamemodes.length && !huds.length && !entities.length && !effects.length &&
         !behaviors.length && !particleKinds.length && !lightBlocks.length && !crops.length &&
-        !foods.length)
+        !foods.length && !signalComponents.length && !machines.length &&
+        !containerAdapters.length && !blockMobilities.length)
         return false
     emit({
         type: 'mod-disabled', mod: modId, blocks, items,
         overrides: [...overrides], hooks, commands, commandRuns, generators,
         biomes, recipes, views, smelts, fuels, gamemodes, huds, entities, effects,
         behaviors, particleKinds, lightBlocks, crops, foods,
+        signalComponents, machines, containerAdapters, blockMobilities,
     })
     return true
 }
@@ -1430,6 +1736,10 @@ export const api = {
     registerLightBlock,
     registerCrop,
     registerFood,
+    registerSignalComponent,
+    registerMachine,
+    registerContainerAdapter,
+    registerBlockMobility,
     registerTexture,
     getRegistries,
     clearMod,

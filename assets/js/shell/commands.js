@@ -7,6 +7,7 @@ import { worlds } from "./worlds.js"
 import { edits, blockForId } from "./edits.js"
 import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
 import { makeBlockToString } from "../utils.js"
+import { createScoreboard, isValidScoreboardName } from "./scoreboard.js"
 
 const LOG_LIMIT = 80
 const HISTORY_LIMIT = 50
@@ -16,7 +17,7 @@ const RESERVED_COMMANDS = new Set([
     'help', 'confirm', 'mod', 'reset', 'save', 'give', 'set', 'tp',
     'seed', 'world', 'inventory', 'clear', 'cancel', 'gamemode',
     'setblock', 'fill', 'say', 'kill', 'gamerule', 'time', 'execute',
-    'summon', 'effect',
+    'summon', 'effect', 'scoreboard', 'tag', 'testfor',
 ])
 export const MAX_FILL_VOLUME = 4096
 export const WORLD_TIME_DAY = 0
@@ -423,6 +424,90 @@ export function createCommands(options = {}) {
         } catch { return effectsOption }
     }
 
+    // Marcador (Etapa IV-A): fachada explícita > __game.shell.scoreboard >
+    // instancia local por mundo creada aquí (el orquestador puede instalar
+    // la suya antes y esta resolución dinámica la respetará).
+    const scoreboardOption = options.scoreboard ?? null
+    let localScoreboard = null
+    try { localScoreboard = createScoreboard({ worldId }) } catch {}
+    function scoreboardFacade() {
+        try {
+            return scoreboardOption ?? globalThis.__game?.shell?.scoreboard ?? localScoreboard
+        } catch { return scoreboardOption ?? localScoreboard }
+    }
+
+    /** Objetivo de un selector: jugador siempre; #uid solo si la entidad vive; nombre falso válido como clave. */
+    function targetStatus(token) {
+        if (typeof token !== 'string' || !token.trim())
+            return { ok: false, reason: 'vacío' }
+        const target = token.trim()
+        const low = target.toLowerCase()
+        if (low === 'jugador' || low === 'player' || low === '@p' || low === '@s')
+            return { ok: true, label: 'jugador', target: 'jugador' }
+        if (target.startsWith('#')) {
+            const uid = Number(target.slice(1))
+            if (!Number.isInteger(uid) || uid <= 0)
+                return { ok: false, reason: `selector inválido: ${target}` }
+            let exists = false
+            try { exists = Boolean(entitiesFacade()?.get?.(uid)) } catch {}
+            return exists
+                ? { ok: true, label: `#${uid}`, target: `#${uid}`, uid }
+                : { ok: false, reason: `entidad no encontrada: #${uid}`, uid }
+        }
+        if (!isValidScoreboardName(target))
+            return { ok: false, reason: `nombre no válido: ${target}` }
+        return { ok: true, label: target, target }
+    }
+
+    function parseStrictInt(token) {
+        const text = String(token ?? '').trim()
+        if (!/^[+-]?\d+$/.test(text))
+            return null
+        const n = Number(text)
+        if (!Number.isSafeInteger(n) || n < -2147483648 || n > 2147483647)
+            return null
+        return n
+    }
+
+    /** Rangos de `matches`: `n`, `n..`, `..n`, `n..m`. Null si la sintaxis no sirve. */
+    function parseMatchesRange(token) {
+        const text = String(token ?? '').trim()
+        let m = /^([+-]?\d+)$/.exec(text)
+        if (m) {
+            const n = parseStrictInt(m[1])
+            return n === null ? null : { min: n, max: n }
+        }
+        m = /^([+-]?\d+)\.\.$/.exec(text)
+        if (m) {
+            const n = parseStrictInt(m[1])
+            return n === null ? null : { min: n, max: Infinity }
+        }
+        m = /^\.\.([+-]?\d+)$/.exec(text)
+        if (m) {
+            const n = parseStrictInt(m[1])
+            return n === null ? null : { min: -Infinity, max: n }
+        }
+        m = /^([+-]?\d+)\.\.([+-]?\d+)$/.exec(text)
+        if (m) {
+            const lo = parseStrictInt(m[1])
+            const hi = parseStrictInt(m[2])
+            return lo === null || hi === null || lo > hi ? null : { min: lo, max: hi }
+        }
+        return null
+    }
+
+    function selectorCandidates() {
+        const out = [
+            { value: 'jugador', label: 'jugador' },
+            { value: '@p', label: 'jugador más cercano' },
+        ]
+        try {
+            for (const inst of entitiesFacade()?.list?.() ?? [])
+                out.push({ value: `#${inst.uid}`, label: String(inst.typeId ?? 'entidad') })
+        } catch {}
+        return out
+    }
+
     function registryIds(sourceName) {
         try { return Object.keys(api?.getRegistries?.()?.[sourceName] ?? {}) } catch { return [] }
     }
@@ -472,14 +557,17 @@ export function createCommands(options = {}) {
         }
     }
 
-    /** Candidatos para el argumento que se está escribiendo (argIndex 0-based). */
-    function argumentCandidates(command, prefix, argIndex = 0) {
+    /** Candidatos para el argumento que se está escribiendo (argIndex 0-based). `parts` son los tokens ya escritos (para /execute encadenable). */
+    function argumentCandidates(command, prefix, argIndex = 0, parts = null) {
         const ids = Object.keys(api?.getRegistries?.()?.blocks ?? {})
             .filter(id => id !== 'air' && id)
             .sort()
         const blockCandidates = () => ids.map(id => ({ value: id, label: 'bloque' }))
         const entry = registry.get(command) ?? registry.get(aliases.get(command) ?? '')
-        const fromMeta = entry ? candidatesFromMeta(entry, argIndex, blockCandidates) : null
+        // scoreboard/tag/testfor/execute tienen mapa especial por posición
+        // (abajo): sus args `string` de metadatos no deben taparlo con [].
+        const specialComplete = ['scoreboard', 'tag', 'testfor', 'execute'].includes(command)
+        const fromMeta = entry && !specialComplete ? candidatesFromMeta(entry, argIndex, blockCandidates) : null
         if (fromMeta != null)
             return fromMeta
         if (command === 'set' || command === 'give' || command === 'setblock')
@@ -506,9 +594,58 @@ export function createCommands(options = {}) {
                 return ['0', '1000', '6000', '13000'].map(value => ({ value, label: 'ticks' }))
             return []
         }
-        if (command === 'execute') {
+        if (command === 'scoreboard') {
+            const done = (parts ?? []).slice(1, -1).map(t => String(t).toLowerCase())
+            const objectiveNames = () => {
+                try {
+                    return (scoreboardFacade()?.objectives?.() ?? []).map(o => String(o?.name ?? o))
+                        .filter(Boolean).map(value => ({ value, label: 'objetivo' }))
+                } catch { return [] }
+            }
             if (argIndex === 0)
-                return ['run', 'at'].map(value => ({ value, label: 'execute' }))
+                return ['objectives', 'players'].map(value => ({ value, label: 'scoreboard' }))
+            if (argIndex === 1) {
+                if (done[0] === 'objectives')
+                    return ['add', 'remove', 'list'].map(value => ({ value, label: 'objetivos' }))
+                if (done[0] === 'players')
+                    return ['set', 'add', 'remove', 'get', 'list'].map(value => ({ value, label: 'jugadores' }))
+                return []
+            }
+            if (argIndex === 2) {
+                if (done[0] === 'players')
+                    return selectorCandidates()
+                if (done[0] === 'objectives' && (done[1] === 'add' || done[1] === 'remove'))
+                    return objectiveNames()
+                return []
+            }
+            if (argIndex === 3 && done[0] === 'players')
+                return objectiveNames()
+            return []
+        }
+        if (command === 'tag') {
+            if (argIndex === 0)
+                return selectorCandidates()
+            if (argIndex === 1)
+                return ['add', 'remove', 'list'].map(value => ({ value, label: 'tag' }))
+            return []
+        }
+        if (command === 'testfor') {
+            return argIndex === 0 ? selectorCandidates() : []
+        }
+        if (command === 'execute') {
+            const done = (parts ?? []).slice(1, -1).map(t => String(t).toLowerCase())
+            const lastDone = done[done.length - 1] ?? ''
+            if (lastDone === 'if' || lastDone === 'unless')
+                return ['block', 'entity', 'score'].map(value => ({ value, label: 'execute' }))
+            if (lastDone === 'as')
+                return selectorCandidates()
+            if (lastDone === 'run' || lastDone === 'matches' || lastDone === 'block' ||
+                lastDone === 'entity' || lastDone === 'score')
+                return []
+            if (argIndex === 0)
+                return ['if', 'unless', 'as', 'at', 'positioned', 'run']
+                    .map(value => ({ value, label: 'execute' }))
+            // A mitad de una condición no se adivina el token siguiente.
             return []
         }
         if (command === 'mod') {
@@ -533,7 +670,7 @@ export function createCommands(options = {}) {
         const last = parts[parts.length - 1] ?? ''
         if (parts.length >= 2) {
             const argIndex = Math.max(0, parts.length - 2)
-            const candidates = argumentCandidates(parts[0], last, argIndex)
+            const candidates = argumentCandidates(parts[0], last, argIndex, parts)
                 .filter(c => c.value.startsWith(last.toLowerCase()))
             if (last === '' && !candidates.length)
                 return [] // argumento ya escrito: no volver a sugerir el comando ni duplicarlo
@@ -608,6 +745,7 @@ export function createCommands(options = {}) {
             seed: effectiveSeed, worldId,
             command: name,
             source, fromBlock, depth, blockOrigin,
+            executor: extra.executor ?? null,
             getWorldTime, setWorldTime,
             log: pushLog, error,
             // Un bloque de comandos jamás arma la confirmación pendiente del
@@ -885,32 +1023,260 @@ export function createCommands(options = {}) {
             },
         })
 
-        registerCommand('execute', {
-            usage: '/execute run <comando…> | /execute at <x> <y> run <comando…>',
-            description: 'Ejecuta otro comando, opcionalmente desde una coordenada origen (propaga ~N).',
-            run: async (args, ctx) => {
-                if (!args.length)
-                    return ctx.error('Uso: /execute run <comando…> o /execute at <x> <y> run <comando…>.')
-                let inner
-                let source = ctx.source
-                let fromBlock = ctx.fromBlock
-                if (String(args[0]).toLowerCase() === 'at') {
-                    if (args.length < 5 || String(args[3]).toLowerCase() !== 'run')
-                        return ctx.error('Uso: /execute at <x> <y> run <comando…>.')
-                    const pos = coordsFor(args, 1, ctx)
-                    if (!pos)
-                        return ctx.error('Coordenadas inválidas en /execute at; usa enteros o ~N.')
-                    source = pos
-                    fromBlock = pos
-                    inner = args.slice(4).join(' ')
-                } else if (String(args[0]).toLowerCase() === 'run') {
-                    inner = args.slice(1).join(' ')
-                } else {
-                    return ctx.error('Uso: /execute run <comando…> o /execute at <x> <y> run <comando…>.')
+        registerCommand('scoreboard', {
+            usage: '/scoreboard objectives add|remove|list | players set|add|remove|get|list <target> <obj> [n]',
+            description: 'Objetivos y puntuaciones del marcador por mundo.',
+            args: [
+                { name: 'grupo', type: 'string', required: true, values: ['objectives', 'players'] },
+                { name: 'accion', type: 'string', required: true },
+                { name: 'target', type: 'selector' },
+                { name: 'objetivo', type: 'string' },
+                { name: 'valor', type: 'number' },
+            ],
+            run: (args, ctx) => {
+                const sb = scoreboardFacade()
+                if (!sb)
+                    return ctx.error('/scoreboard no disponible.')
+                const group = String(args[0] ?? '').toLowerCase()
+                const action = String(args[1] ?? '').toLowerCase()
+                if (group === 'objectives') {
+                    if (action === 'list') {
+                        const names = sb.objectives().map(o => o.name)
+                        return names.length ? `Objetivos: ${names.join(', ')}.` : 'Objetivos: (ninguno).'
+                    }
+                    if (action === 'add' || action === 'remove') {
+                        const name = args[2]
+                        if (!isValidScoreboardName(name))
+                            return ctx.error(`Objetivo no válido: ${name ?? '(vacío)'}; usa letras, dígitos, _ . - (1-32).`)
+                        if (action === 'add') {
+                            if (sb.hasObjective(name))
+                                return ctx.error(`El objetivo ${name} ya existe.`)
+                            const display = args.slice(3).join(' ')
+                            const created = sb.addObjective(name, display || undefined)
+                            return created
+                                ? `Objetivo ${created.name} creado.`
+                                : ctx.error(`No se pudo crear el objetivo ${name}.`)
+                        }
+                        return sb.removeObjective(name)
+                            ? `Objetivo ${name} eliminado.`
+                            : ctx.error(`Objetivo desconocido: ${name}.`)
+                    }
+                    return ctx.error('Uso: /scoreboard objectives add|remove|list [objetivo].')
                 }
-                if (!inner.trim())
-                    return ctx.error('/execute: falta el comando a ejecutar.')
-                return ctx.runCommand(inner, { source, fromBlock })
+                if (group === 'players') {
+                    if (action === 'list') {
+                        const rows = args[2] !== undefined ? sb.list(args[2]) : sb.list()
+                        if (!rows.length)
+                            return 'Sin puntuaciones.'
+                        return rows.map(r => `${r.target} en ${r.objective}: ${r.value}`).join('; ') + '.'
+                    }
+                    if (!['set', 'add', 'remove', 'get'].includes(action))
+                        return ctx.error('Uso: /scoreboard players set|add|remove|get|list <target> <objetivo> [n].')
+                    const status = targetStatus(args[2])
+                    if (!status.ok)
+                        return ctx.error(`Objetivo (target) no válido: ${args[2] ?? '(vacío)'} (${status.reason}).`)
+                    const objective = args[3]
+                    if (!isValidScoreboardName(objective))
+                        return ctx.error(`Objetivo no válido: ${objective ?? '(vacío)'}.`)
+                    if (!sb.hasObjective(objective))
+                        return ctx.error(`Objetivo desconocido: ${objective}; créalo con /scoreboard objectives add ${objective}.`)
+                    const target = status.target
+                    if (action === 'get') {
+                        const value = sb.get(target, objective)
+                        return value === null
+                            ? ctx.error(`${target} no tiene puntuación en ${objective}.`)
+                            : `${target} en ${objective}: ${value}.`
+                    }
+                    const amount = parseStrictInt(args[4])
+                    if (amount === null)
+                        return ctx.error(`Valor no válido: ${args[4] ?? '(vacío)'}; usa un entero.`)
+                    let value = null
+                    if (action === 'set')
+                        value = sb.set(target, objective, amount)
+                    else if (action === 'add')
+                        value = sb.add(target, objective, amount)
+                    else
+                        value = sb.add(target, objective, -amount)
+                    if (value === null)
+                        return ctx.error(`No se pudo guardar la puntuación de ${target} en ${objective}.`)
+                    const verb = action === 'set' ? 'fijada' : action === 'add' ? 'sumada' : 'restada'
+                    return `Puntuación ${verb}: ${target} en ${objective} = ${value}.`
+                }
+                return ctx.error('Uso: /scoreboard objectives|players …; ver /help.')
+            },
+        })
+
+        registerCommand('tag', {
+            usage: '/tag <target> add|remove|list [etiqueta]',
+            description: 'Añade, quita o lista etiquetas de un objetivo.',
+            args: [
+                { name: 'target', type: 'selector', required: true },
+                { name: 'accion', type: 'string', required: true, values: ['add', 'remove', 'list'] },
+                { name: 'etiqueta', type: 'string' },
+            ],
+            run: (args, ctx) => {
+                const sb = scoreboardFacade()
+                if (!sb)
+                    return ctx.error('/tag no disponible: sin marcador.')
+                const status = targetStatus(args[0])
+                if (!status.ok)
+                    return ctx.error(`Objetivo no encontrado: ${args[0] ?? '(vacío)'} (${status.reason}).`)
+                const target = status.target
+                const action = String(args[1] ?? '').toLowerCase()
+                if (action === 'list') {
+                    const tags = sb.listTags(target)
+                    return tags.length
+                        ? `Etiquetas de ${target}: ${tags.join(', ')}.`
+                        : `Etiquetas de ${target}: (ninguna).`
+                }
+                if (action !== 'add' && action !== 'remove')
+                    return ctx.error('Uso: /tag <target> add|remove|list [etiqueta].')
+                const tag = args[2]
+                if (!isValidScoreboardName(tag))
+                    return ctx.error(`Etiqueta no válida: ${tag ?? '(vacía)'}.`)
+                if (action === 'add') {
+                    return sb.addTag(target, tag)
+                        ? `Etiqueta ${tag} añadida a ${target}.`
+                        : ctx.error(`No se pudo añadir la etiqueta ${tag} a ${target}.`)
+                }
+                return sb.removeTag(target, tag)
+                    ? `Etiqueta ${tag} retirada de ${target}.`
+                    : ctx.error(`${target} no tiene la etiqueta ${tag}.`)
+            },
+        })
+
+        registerCommand('testfor', {
+            usage: '/testfor <target>',
+            description: 'Comprueba si un objetivo existe (jugador siempre; #uid si la entidad vive).',
+            args: [{ name: 'target', type: 'selector', required: true }],
+            run: (args, ctx) => {
+                if (!args[0])
+                    return ctx.error('Uso: /testfor <target>.')
+                const status = targetStatus(args[0])
+                if (!status.ok) {
+                    // Un nombre falso que nadie verificó no «existe» para testfor,
+                    // pero un #uid inexistente es el fallo esperado, no un error de uso.
+                    return ctx.error(`Prueba fallida: ${args[0]} no encontrado (${status.reason}).`)
+                }
+                if (status.target !== 'jugador' && !String(args[0]).startsWith('#'))
+                    return ctx.error(`Prueba fallida: ${args[0]} no encontrado.`)
+                return `Prueba superada: ${status.label} encontrado.`
+            },
+        })
+
+        registerCommand('execute', {
+            usage: '/execute [if|unless block|entity|score …] [as <target>] [at|positioned <x> <y>] run <comando…>',
+            description: 'Ejecuta otro comando con condiciones y contexto (at/positioned propagan ~N).',
+            args: [
+                { name: 'subcomando', type: 'string', values: ['if', 'unless', 'as', 'at', 'positioned', 'run'] },
+            ],
+            run: async (args, ctx) => {
+                const usage = 'Uso: /execute [if|unless block <x> <y> <id>|entity <t>|score <t> <obj> matches <rango>] [as <t>] [at|positioned <x> <y>] run <comando…>.'
+                if (!args.length)
+                    return ctx.error(usage)
+                const posFrom = (index, currentAt) => {
+                    const fakeCtx = currentAt
+                        ? { player: ctx.player, camera: ctx.camera, source: currentAt, fromBlock: currentAt }
+                        : ctx
+                    return coordsFor(args, index, fakeCtx)
+                }
+                let at = null
+                let executor = null
+                let failed = false
+                let inner = null
+                let i = 0
+                while (i < args.length) {
+                    const sub = String(args[i]).toLowerCase()
+                    if (sub === 'run') {
+                        inner = args.slice(i + 1).join(' ')
+                        break
+                    }
+                    if (sub === 'at' || sub === 'positioned') {
+                        if (i + 2 >= args.length)
+                            return ctx.error(usage)
+                        const pos = posFrom(i + 1, at)
+                        if (!pos)
+                            return ctx.error(`Coordenadas inválidas en /execute ${sub}; usa enteros o ~N.`)
+                        at = pos
+                        i += 3
+                        continue
+                    }
+                    if (sub === 'as') {
+                        const status = targetStatus(args[i + 1])
+                        if (!status.ok)
+                            return ctx.error(`/execute as: objetivo no válido (${status.reason}).`)
+                        executor = status.target
+                        i += 2
+                        continue
+                    }
+                    if (sub === 'if' || sub === 'unless') {
+                        const negate = sub === 'unless'
+                        const kind = String(args[i + 1] ?? '').toLowerCase()
+                        let cond = null
+                        if (kind === 'block') {
+                            if (i + 4 >= args.length)
+                                return ctx.error(usage)
+                            const pos = posFrom(i + 2, at)
+                            if (!pos)
+                                return ctx.error('Coordenadas inválidas en /execute if block; usa enteros o ~N.')
+                            const token = String(args[i + 4])
+                            const resolved = resolveBlock(token, ctx.api)
+                            if (!resolved)
+                                return ctx.error(`Bloque desconocido en /execute if block: ${token}.`)
+                            if (!ctx.map)
+                                return ctx.error('/execute if block sin mapa disponible.')
+                            let actual = null
+                            try {
+                                const graphic = typeof ctx.map.getXY === 'function'
+                                    ? ctx.map.getXY(pos.x, pos.y) : ctx.map.get?.({ x: pos.x, y: pos.y })
+                                actual = graphic?.id ?? graphic?.name ?? null
+                            } catch {}
+                            cond = actual !== null && actual !== undefined &&
+                                (resolved.block === (typeof ctx.map.getXY === 'function' ? ctx.map.getXY(pos.x, pos.y) : null) ||
+                                    resolved.key === actual ||
+                                    String(actual).toLowerCase() === token.toLowerCase() ||
+                                    resolved.block?.name === actual)
+                            i += 5
+                        } else if (kind === 'entity') {
+                            const status = targetStatus(args[i + 2])
+                            if (args[i + 2] === undefined)
+                                return ctx.error(usage)
+                            cond = status.ok && (status.target === 'jugador' || String(args[i + 2]).startsWith('#'))
+                            i += 3
+                        } else if (kind === 'score') {
+                            const targetToken = args[i + 2]
+                            const objective = args[i + 3]
+                            if (targetToken === undefined || objective === undefined ||
+                                String(args[i + 4] ?? '').toLowerCase() !== 'matches' || args[i + 5] === undefined)
+                                return ctx.error('Uso: /execute if score <target> <objetivo> matches <rango>.')
+                            const range = parseMatchesRange(args[i + 5])
+                            if (!range)
+                                return ctx.error(`Rango no válido: ${args[i + 5]}; usa n, n.., ..n o n..m.`)
+                            const sb = scoreboardFacade()
+                            if (!sb?.hasObjective?.(objective))
+                                return ctx.error(`Objetivo desconocido: ${objective}.`)
+                            const status = targetStatus(targetToken)
+                            const value = status.ok ? sb.get(status.target, objective) : null
+                            cond = value !== null && value >= range.min && value <= range.max
+                            i += 6
+                        } else {
+                            return ctx.error(usage)
+                        }
+                        if (!(negate ? !cond : cond))
+                            failed = true
+                        continue
+                    }
+                    return ctx.error(usage)
+                }
+                if (inner === null || !String(inner).trim())
+                    return ctx.error('/execute: falta «run <comando…>».')
+                if (failed)
+                    return 'Condición no cumplida: comando omitido.'
+                return ctx.runCommand(inner, {
+                    source: at ?? ctx.source,
+                    fromBlock: at ?? ctx.fromBlock,
+                    ...(executor ? { executor } : {}),
+                })
             },
         })
 
@@ -1240,6 +1606,7 @@ export function createCommands(options = {}) {
         get pending() { return pending },
         getWorldTime,
         setWorldTime,
+        get scoreboard() { return scoreboardFacade() },
         get worldTime() { return getWorldTime() },
         ctx: makeCtx(''),
     }

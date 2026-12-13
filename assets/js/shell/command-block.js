@@ -6,17 +6,26 @@
  * clic derecho sobre el bloque `bloque-comandos` consumiendo el clic, y
  * ejecuta vía el registro central (commands.execute con ctx.source).
  *
- * Persiste por mundo en `mcp.world.cmdblocks.<id>` (v1 vía storage.js); el
+ * Persiste por mundo en `mcp.world.cmdblocks.<id>` (v2 vía storage.js; la
+ * v1 migra con facing/disparo derivados del modo, comportamiento previo); el
  * mundo `debug` es efímero. Si el bloque deja de ser `bloque-comandos` se
  * purga su estado. Los bloques en modo `repeat` se ejecutan cada 2000 ms
  * con un setInterval limpiable en dispose().
+ *
+ * Etapa IV-A: selectores de facing, disparo (auto/manual/signal-edge/
+ * signal-level) y condicional. El tick de señales (100 ms) lee la potencia
+ * adyacente de `__game.shell.circuits.powerAt` cuando el host está
+ * instalado y dispara edge/level con el presupuesto compartido; tras cada
+ * ejecución con éxito avisa a circuits.noteCommandSuccess (salida de señal).
  */
 import { addHook, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
 import { idOf } from "../game/blocks.js"
 import {
-    COMMAND_BLOCK_ID, COMMAND_BLOCK_MODES, MAX_COMMANDS_PER_TICK,
+    COMMAND_BLOCK_ID, COMMAND_BLOCK_MODES, COMMAND_BLOCK_FACINGS, COMMAND_BLOCK_TRIGGERS,
+    MAX_COMMANDS_PER_TICK,
     createBudget, createCommandBlocks, executeBlock, repeatDue,
+    normalizeCommandBlockState, signalDue,
 } from "../game/commandblock.js"
 import InputView from "../ui/InputView.js"
 import LinearLayout from "../ui/LinearLayout.js"
@@ -27,9 +36,11 @@ import { VISIBILITY } from "../ui/View.js"
 import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
 
 const panelWidth = (_parent, container) => Math.min(640, Math.max(320, container.x - 40))
-const panelHeight = () => 230
+const panelHeight = () => 326
 const nextMode = mode => COMMAND_BLOCK_MODES[
     (COMMAND_BLOCK_MODES.indexOf(mode) + 1) % COMMAND_BLOCK_MODES.length]
+const nextIn = (list, value) => list[
+    (list.indexOf(value) + 1) % list.length]
 
 export function installCommandBlock(options = {}) {
     // Acepta installCommandBlock({map, player, camera, worldId, overlay, ...})
@@ -52,6 +63,7 @@ export function installCommandBlock(options = {}) {
         open: () => null, close: () => false, state: () => null,
         at: () => null, get: () => null, list: () => [],
         configure: () => null, executeAt: async () => ({ ok: false, executed: 0 }),
+        tickSignals: async () => ({ executed: 0 }), adjacentPower: () => 0,
         save: () => false, dispose() {}, get isOpen() { return false },
     }
     if (!overlay || !map || typeof overlay.add !== 'function')
@@ -78,6 +90,14 @@ export function installCommandBlock(options = {}) {
         }
     }
 
+    const circuitsFacade = () => {
+        try {
+            return opts.circuits ?? opts.circuitsFacade ?? globalThis.__game?.shell?.circuits ?? null
+        } catch {
+            return null
+        }
+    }
+
     const services = {
         runCommand,
         getBlockId: (x, y) => blockIdAt(x, y),
@@ -86,6 +106,12 @@ export function installCommandBlock(options = {}) {
         // `disposed` se declara más abajo; la flecha solo se invoca cuando
         // ya hay ejecuciones en curso, nunca durante la instalación.
         isDisposed: () => disposed,
+        // Salida de señal (Etapa IV-A): un éxito expone potencia 15 un tick.
+        onExecuted: info => {
+            if (!info?.ok)
+                return
+            try { circuitsFacade()?.noteCommandSuccess?.(info.x, info.y) } catch {}
+        },
     }
 
     // --- Persistencia -----------------------------------------------------
@@ -94,9 +120,10 @@ export function installCommandBlock(options = {}) {
     let saveTimer = null
     if (persist) {
         registerSchema(key, {
-            version: 1,
+            version: 2,
             migrations: {
                 0: data => data && typeof data === 'object' ? data : { blocks: {} },
+                1: data => data && typeof data === 'object' ? data : { blocks: {} },
             },
             validate: value => value && typeof value === 'object' ? null
                 : new Error('estado del bloque de comandos inválido'),
@@ -115,10 +142,15 @@ export function installCommandBlock(options = {}) {
                 const state = blocks.at(Math.floor(x), Math.floor(y))
                 state.text = typeof record.text === 'string' ? record.text.slice(0, 256) : ''
                 state.mode = COMMAND_BLOCK_MODES.includes(record.mode) ? record.mode : 'impulse'
+                state.facing = COMMAND_BLOCK_FACINGS.includes(record.facing) ? record.facing : 'east'
+                state.trigger = COMMAND_BLOCK_TRIGGERS.includes(record.trigger) ? record.trigger
+                    : (state.mode === 'repeat' ? 'auto' : 'manual')
+                state.conditional = record.conditional === true
                 state.lastResult = record.lastResult ?? null
                 state.lastError = record.lastError ?? null
-                state.lastRunAt = Number(record.lastRunAt) || 0
-                state.runCount = Number(record.runCount) || 0
+                state.lastRunAt = Number.isFinite(Number(record.lastRunAt)) ? Number(record.lastRunAt) : 0
+                state.runCount = Number.isFinite(Number(record.runCount)) ? Number(record.runCount) : 0
+                normalizeCommandBlockState(state)
             }
         }
     }
@@ -131,10 +163,11 @@ export function installCommandBlock(options = {}) {
         for (const entry of blocks.list())
             snapshots[entry.key] = {
                 text: entry.text, mode: entry.mode,
+                facing: entry.facing, trigger: entry.trigger, conditional: entry.conditional,
                 lastResult: entry.lastResult, lastError: entry.lastError,
                 lastRunAt: entry.lastRunAt, runCount: entry.runCount,
             }
-        return writeVersioned(key, 1, { blocks: snapshots, savedAt: Date.now() })
+        return writeVersioned(key, 2, { blocks: snapshots, savedAt: Date.now() })
     }
     const scheduleSave = () => {
         if (!persist || saveTimer != null)
@@ -143,6 +176,8 @@ export function installCommandBlock(options = {}) {
     }
 
     // --- UI ---------------------------------------------------------------
+    // Potencia adyacente vista en el tick anterior, por coordenada (flanco).
+    const prevSignal = new Map()
     const textProps = (size, color, font = 'monospace') =>
         ({ font_size: size, font, color })
 
@@ -192,6 +227,51 @@ export function installCommandBlock(options = {}) {
             overlay.invalidate?.()
         },
     })
+    const selectorButtonProps = text => ({
+        text,
+        size: new Cord(220, 28),
+        bgcolor: '#222222',
+        border: { width: 1, color: '#8fcc8f' },
+        textProperties: textProps(13, '#e8e8e8', 'sans-serif'),
+    })
+    const facingButton = new Button({
+        ...selectorButtonProps('Dirección: east'),
+        onclick: () => {
+            if (!current)
+                return
+            syncFromInput()
+            current.facing = nextIn(COMMAND_BLOCK_FACINGS, current.facing)
+            facingButton.set_text(`Dirección: ${current.facing}`)
+            scheduleSave()
+            overlay.invalidate?.()
+        },
+    })
+    const triggerButton = new Button({
+        ...selectorButtonProps('Disparo: auto'),
+        onclick: () => {
+            if (!current)
+                return
+            syncFromInput()
+            current.trigger = nextIn(COMMAND_BLOCK_TRIGGERS, current.trigger)
+            triggerButton.set_text(`Disparo: ${current.trigger}`)
+            if (current.trigger === 'signal-edge' || current.trigger === 'signal-level')
+                prevSignal.delete(`${currentCoord.x},${currentCoord.y}`)
+            scheduleSave()
+            overlay.invalidate?.()
+        },
+    })
+    const conditionalButton = new Button({
+        ...selectorButtonProps('Condicional: no'),
+        onclick: () => {
+            if (!current)
+                return
+            syncFromInput()
+            current.conditional = current.conditional !== true
+            conditionalButton.set_text(`Condicional: ${current.conditional ? 'sí' : 'no'}`)
+            scheduleSave()
+            overlay.invalidate?.()
+        },
+    })
     const executeButton = new Button({
         text: 'Ejecutar',
         size: new Cord(140, 28),
@@ -224,6 +304,9 @@ export function installCommandBlock(options = {}) {
     panel.addView(coordView)
     panel.addView(input)
     panel.addView(modeButton)
+    panel.addView(facingButton)
+    panel.addView(triggerButton)
+    panel.addView(conditionalButton)
     panel.addView(executeButton)
     panel.addView(resultView)
     panel.addView(closeButton)
@@ -251,6 +334,15 @@ export function installCommandBlock(options = {}) {
         return tickBudget
     }
 
+    function refreshSelectors() {
+        if (!current)
+            return
+        modeButton.set_text(`Modo: ${current.mode}`)
+        facingButton.set_text(`Dirección: ${current.facing ?? 'east'}`)
+        triggerButton.set_text(`Disparo: ${current.trigger ?? 'auto'}`)
+        conditionalButton.set_text(`Condicional: ${current.conditional ? 'sí' : 'no'}`)
+    }
+
     function refreshResult() {
         const text = current?.lastError ?? current?.lastResult ?? ''
         resultView.set_text(text ? String(text).slice(0, 90) : 'Sin resultado todavía.')
@@ -273,7 +365,7 @@ export function installCommandBlock(options = {}) {
         if (disposed)
             return result
         refreshResult()
-        modeButton.set_text(`Modo: ${current.mode}`)
+        refreshSelectors()
         scheduleSave()
         overlay.invalidate?.()
         return result
@@ -288,7 +380,7 @@ export function installCommandBlock(options = {}) {
         panel.visibility = VISIBILITY.VISIBLE
         input.visibility = VISIBILITY.VISIBLE
         input.setValue(current.text ?? '')
-        modeButton.set_text(`Modo: ${current.mode}`)
+        refreshSelectors()
         coordView.set_text(`Bloque en (${cx}, ${cy}) · presupuesto ${MAX_COMMANDS_PER_TICK}/tick`)
         refreshResult()
         overlay.invalidate?.()
@@ -317,6 +409,7 @@ export function installCommandBlock(options = {}) {
             if (blockIdAt(entry.x, entry.y) === COMMAND_BLOCK_ID)
                 continue
             blocks.remove(entry.x, entry.y)
+            prevSignal.delete(entry.key)
             changed = true
             if (currentCoord && currentCoord.x === entry.x && currentCoord.y === entry.y) {
                 panel.visibility = VISIBILITY.GONE
@@ -379,6 +472,68 @@ export function installCommandBlock(options = {}) {
     }
     const repeatTimer = setInterval(() => { void tickRepeats() }, 500)
 
+    // Disparo por señal (Etapa IV-A): tick de 100 ms alineado con el tick
+    // lógico de circuits. edge = flanco ascendente leído una vez por tick;
+    // level = mientras haya potencia adyacente. Ambos comparten el
+    // presupuesto global de comandos (budgetForTick) y el aviso de éxito
+    // (services.onExecuted) con el resto de caminos.
+    let signalRunning = false
+    const adjacentPower = (circuits, x, y) => {
+        let best = 0
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            try {
+                const value = Number(circuits.powerAt(x + dx, y + dy))
+                if (Number.isFinite(value))
+                    best = Math.max(best, value)
+            } catch {}
+        }
+        return best
+    }
+    const tickSignals = async () => {
+        if (disposed || signalRunning)
+            return { executed: 0 }
+        const circuits = circuitsFacade()
+        if (!circuits || typeof circuits.powerAt !== 'function')
+            return { executed: 0 }
+        signalRunning = true
+        let executed = 0
+        try {
+            purgeBroken()
+            const budget = budgetForTick()
+            for (const entry of blocks.list()) {
+                if (disposed)
+                    break
+                const state = blocks.get(entry.x, entry.y)
+                if (!state || (state.trigger !== 'signal-edge' && state.trigger !== 'signal-level'))
+                    continue
+                const power = adjacentPower(circuits, entry.x, entry.y)
+                const key = entry.key
+                const prev = prevSignal.get(key) ?? 0
+                const due = signalDue(state, power, prev)
+                if (!due) {
+                    prevSignal.set(key, power)
+                    continue
+                }
+                prevSignal.set(key, power)
+                if (!String(state.text ?? '').trim())
+                    continue
+                const result = await executeBlock(state, { x: entry.x, y: entry.y }, services, budget)
+                executed += result.executed ?? 0
+                if (disposed)
+                    break
+                if (currentCoord && currentCoord.x === entry.x && currentCoord.y === entry.y)
+                    refreshResult()
+                scheduleSave()
+            }
+            if (executed)
+                overlay.invalidate?.()
+        } finally {
+            signalRunning = false
+        }
+        return { executed }
+    }
+    const signalTimer = setInterval(() => { void tickSignals() }, 100)
+
     const onVisibility = () => { if (document.hidden) save() }
     const onPageHide = () => save()
     document.addEventListener('visibilitychange', onVisibility)
@@ -399,7 +554,7 @@ export function installCommandBlock(options = {}) {
             const state = blocks.configure(coord.x, coord.y, patch)
             if (currentCoord && currentCoord.x === coord.x && currentCoord.y === coord.y) {
                 input.setValue(state.text ?? '')
-                modeButton.set_text(`Modo: ${state.mode}`)
+                refreshSelectors()
                 refreshResult()
             }
             scheduleSave()
@@ -418,6 +573,11 @@ export function installCommandBlock(options = {}) {
             return result
         },
         list: () => blocks.list(),
+        tickSignals,
+        adjacentPower: (x, y) => {
+            const circuits = circuitsFacade()
+            return circuits ? adjacentPower(circuits, Math.floor(Number(x)), Math.floor(Number(y))) : 0
+        },
         save,
         get isOpen() { return panel.visibility === VISIBILITY.VISIBLE },
         dispose() {
@@ -425,6 +585,7 @@ export function installCommandBlock(options = {}) {
                 return
             disposed = true
             clearInterval(repeatTimer)
+            clearInterval(signalTimer)
             if (saveTimer != null)
                 clearTimeout(saveTimer)
             if (current)

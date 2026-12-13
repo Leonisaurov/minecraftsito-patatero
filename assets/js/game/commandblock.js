@@ -2,9 +2,16 @@
 
 /**
  * Lógica pura del bloque de comandos (sin DOM ni ui/): estado por coordenada,
- * presupuesto global por tick y cadena en +x. La shell (shell/command-block.js)
- * instala la UI, persiste y llama aquí; el registro central de comandos se
- * invoca siempre vía services.runCommand(text, {source, fromBlock}).
+ * presupuesto global por tick y cadena en la dirección de `facing`. La shell
+ * (shell/command-block.js) instala la UI, persiste y llama aquí; el registro
+ * central de comandos se invoca siempre vía services.runCommand(text, ctx).
+ *
+ * Estado v2 (Etapa IV-A): `{facing:'east'|'south'|'west'|'north',
+ * trigger:'auto'|'manual'|'signal-edge'|'signal-level', conditional:bool}`.
+ * Los estados viejos (sin esos campos) equivalen a facing east, trigger auto
+ * si mode=repeat / manual si no, conditional false ⇒ comportamiento previo
+ * exacto (cadena en +x). `facingDir`: este (+1,0), sur (0,-1), oeste (-1,0),
+ * norte (0,+1) porque +y es hacia arriba en el mundo.
  */
 
 export const COMMAND_BLOCK_ID = 'bloque-comandos'
@@ -12,6 +19,55 @@ export const MAX_COMMANDS_PER_TICK = 8
 export const MAX_CHAIN_DEPTH = 8
 export const REPEAT_MS = 2000
 export const COMMAND_BLOCK_MODES = ['impulse', 'repeat', 'chain']
+export const COMMAND_BLOCK_FACINGS = ['east', 'south', 'west', 'north']
+export const COMMAND_BLOCK_TRIGGERS = ['auto', 'manual', 'signal-edge', 'signal-level']
+const FACING_DIRS = { east: [1, 0], south: [0, -1], west: [-1, 0], north: [0, 1] }
+
+export const facingDir = facing =>
+    FACING_DIRS[COMMAND_BLOCK_FACINGS.includes(facing) ? facing : 'east'] ?? [1, 0]
+
+export function normalizeFacing(value, fallback = 'east') {
+    return COMMAND_BLOCK_FACINGS.includes(value) ? value
+        : COMMAND_BLOCK_FACINGS.includes(fallback) ? fallback : 'east'
+}
+
+export function normalizeTrigger(value, mode) {
+    if (COMMAND_BLOCK_TRIGGERS.includes(value))
+        return value
+    return mode === 'repeat' ? 'auto' : 'manual'
+}
+
+/**
+ * Normaliza los campos v2 de un estado (los muta y devuelve). Inválido o
+ * ausente ⇒ default derivado del modo, nunca lanza ni corrompe el estado.
+ */
+export function normalizeCommandBlockState(state) {
+    if (!state || typeof state !== 'object')
+        return state
+    if (typeof state.text !== 'string')
+        state.text = ''
+    state.text = state.text.slice(0, 256)
+    if (!COMMAND_BLOCK_MODES.includes(state.mode))
+        state.mode = 'impulse'
+    state.facing = normalizeFacing(state.facing)
+    state.trigger = normalizeTrigger(state.trigger, state.mode)
+    state.conditional = state.conditional === true
+    state.lastRunAt = Number.isFinite(Number(state.lastRunAt)) ? Math.floor(Number(state.lastRunAt)) : 0
+    state.runCount = Number.isFinite(Number(state.runCount)) && Number(state.runCount) >= 0
+        ? Math.floor(Number(state.runCount)) : 0
+    return state
+}
+
+/** ¿Debe dispararse hoy un trigger por señal? (lo usa la shell por tick). */
+export function signalDue(state, power, prevPower) {
+    const level = Number.isFinite(Number(power)) ? Number(power) : 0
+    const prev = Number.isFinite(Number(prevPower)) ? Number(prevPower) : 0
+    if (state?.trigger === 'signal-level')
+        return level > 0
+    if (state?.trigger === 'signal-edge')
+        return level > 0 && prev <= 0
+    return false
+}
 
 export function coordKeyOf(x, y) {
     return `${Math.floor(Number(x))},${Math.floor(Number(y))}`
@@ -30,6 +86,12 @@ export function createCommandBlockState(coord = null) {
         ...(at ? { x: at.x, y: at.y } : {}),
         text: '',
         mode: 'impulse',
+        // Nuevos: auto (repeatDue exige además mode=repeat, así que un
+        // impulse con auto solo dispara desde su UI). Los migrados sin
+        // trigger reciben el derivado por modo en normalizeCommandBlockState.
+        facing: 'east',
+        trigger: 'auto',
+        conditional: false,
         lastResult: null,
         lastError: null,
         lastRunAt: 0,
@@ -79,6 +141,21 @@ export function createCommandBlocks() {
                     throw new Error(`Modo de bloque de comandos no válido: ${patch.mode}`)
                 state.mode = patch.mode
             }
+            if (patch.facing !== undefined) {
+                if (!COMMAND_BLOCK_FACINGS.includes(patch.facing))
+                    throw new Error(`Facing de bloque de comandos no válido: ${patch.facing}`)
+                state.facing = patch.facing
+            }
+            if (patch.trigger !== undefined) {
+                if (!COMMAND_BLOCK_TRIGGERS.includes(patch.trigger))
+                    throw new Error(`Disparo de bloque de comandos no válido: ${patch.trigger}`)
+                state.trigger = patch.trigger
+            }
+            if (patch.conditional !== undefined) {
+                if (typeof patch.conditional !== 'boolean')
+                    throw new Error(`Conditional de bloque de comandos no válido: ${patch.conditional}`)
+                state.conditional = patch.conditional
+            }
             return state
         },
         remove(x, y) {
@@ -98,6 +175,9 @@ export function createCommandBlocks() {
                 return {
                     key, x: Number(xs), y: Number(ys),
                     text: state.text, mode: state.mode,
+                    facing: normalizeFacing(state.facing),
+                    trigger: normalizeTrigger(state.trigger, state.mode),
+                    conditional: state.conditional === true,
                     lastResult: state.lastResult, lastError: state.lastError,
                     lastRunAt: state.lastRunAt, runCount: state.runCount,
                 }
@@ -182,9 +262,13 @@ function blockIdAt(services, x, y) {
 
 /**
  * Ejecuta un bloque y, en cadena, los bloques `bloque-comandos` en modo
- * 'chain' situados en +x (hasta MAX_CHAIN_DEPTH), compartiendo `budget`.
- * services: {runCommand(text, ctx), getBlockId?(x,y), getStateAt?(x,y)} o una
- * función runCommand directamente (firma COORDINATION §8).
+ * 'chain' situados en la dirección de `facing` del bloque actual (hasta
+ * MAX_CHAIN_DEPTH), compartiendo `budget`. Un bloque `conditional` solo
+ * entra si el predecesor acabó con ok (options.prevOk === false lo salta
+ * sin gastar presupuesto; la cadena se corta ahí). Sin `facing` (estados
+ * viejos) la cadena sigue en +x, como antes.
+ * services: {runCommand(text, ctx), getBlockId?(x,y), getStateAt?(x,y),
+ * onExecuted?({x,y,ok,result})} o una función runCommand directamente.
  */
 export async function executeBlock(state, coordInput, servicesInput = {}, budgetInput = undefined, options = {}) {
     const services = normalizeServices(servicesInput)
@@ -199,6 +283,11 @@ export async function executeBlock(state, coordInput, servicesInput = {}, budget
         state.lastResult = ''
         state.lastError = null
         return { ok: true, skipped: true, executed: 0, depth, result: '', error: null }
+    }
+    if (state.conditional === true && options.prevOk === false) {
+        state.lastResult = ''
+        state.lastError = null
+        return { ok: true, skipped: true, conditionalSkipped: true, executed: 0, depth, result: '', error: null }
     }
     if (typeof services.runCommand !== 'function') {
         state.lastError = 'Sin runCommand: no se puede ejecutar el bloque de comandos.'
@@ -242,6 +331,10 @@ export async function executeBlock(state, coordInput, servicesInput = {}, budget
     state.lastRunAt = Date.now()
     state.runCount = (state.runCount ?? 0) + 1
 
+    // Aviso de ejecución (la shell lo usa para la salida de señal del bloque:
+    // potencia 15 un tick tras un éxito). Un listener que lanza no rompe la cadena.
+    try { services.onExecuted?.({ x: coord.x, y: coord.y, ok, result: resultText }) } catch {}
+
     let executed = 1
     // Cadena: el siguiente bloque en +x sólo entra si hay getBlockId y el
     // vecino sigue siendo un bloque-comandos en modo 'chain'. Sin
@@ -252,13 +345,15 @@ export async function executeBlock(state, coordInput, servicesInput = {}, budget
     let chainAborted = false
     try { chainAborted = typeof services.isDisposed === 'function' && services.isDisposed() === true } catch {}
     if (!chainAborted && depth < MAX_CHAIN_DEPTH && typeof services.getBlockId === 'function') {
-        const nx = coord.x + 1
-        const id = blockIdAt(services, nx, coord.y)
+        const [dx, dy] = facingDir(state.facing)
+        const nx = coord.x + dx
+        const ny = coord.y + dy
+        const id = blockIdAt(services, nx, ny)
         if (id === COMMAND_BLOCK_ID) {
-            const next = nextChainState(services, nx, coord.y)
+            const next = nextChainState(services, nx, ny)
             if (next && next !== state && next.mode === 'chain' && String(next.text ?? '').trim()) {
                 const chained = await executeBlock(
-                    next, { x: nx, y: coord.y }, services, budget, { depth: depth + 1 })
+                    next, { x: nx, y: ny }, services, budget, { depth: depth + 1, prevOk: ok })
                 executed += chained.executed ?? 0
                 if (!chained.ok)
                     ok = false
@@ -272,6 +367,10 @@ export const executeAt = executeBlock
 
 export function repeatDue(state, now = Date.now()) {
     if (!state || state.mode !== 'repeat' || !String(state.text ?? '').trim())
+        return false
+    // Un repeat con trigger por señal ya no se auto-dispara; sin trigger
+    // (estados viejos) el derivado es 'auto' y el comportamiento es el previo.
+    if (normalizeTrigger(state.trigger, state.mode) !== 'auto')
         return false
     const last = Number(state.lastRunAt) || 0
     return now - last >= REPEAT_MS
