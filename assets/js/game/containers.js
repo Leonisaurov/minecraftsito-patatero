@@ -434,13 +434,19 @@ export class FurnaceAdapter {
         const f = this.furnace
         if (!norm || !f)
             return 0
-        const [input, fuel] = this.slots()
+        const [input, fuel, output] = this.slots()
         const type = graphicForId(norm.id)
         let remaining = norm.amount
         let moved = 0
+        // Misma puerta que canInsert: con una salida incompatible presente,
+        // la ruta input acepta 0 (la ruta fuel sigue disponible). Así una
+        // inserción DIRECTA nunca cuela un fundible que el horno no podría
+        // cocinar sin mezclar productos en la salida.
+        const recipe = smeltFor(norm.id)
+        const outOk = !output || !recipe || idOf(f.outputType) === recipe.outputId
         // Fundible → input primero; combustible → fuel; ambos ⇒ input primero
         // y el resto a fuel (reglas vanilla de addInput/addFuel).
-        if (canSmelt(norm.id) && (!input || (input.id === norm.id && metaKeyOf(input.meta) === metaKeyOf(norm.meta)))) {
+        if (outOk && canSmelt(norm.id) && (!input || (input.id === norm.id && metaKeyOf(input.meta) === metaKeyOf(norm.meta)))) {
             const acc = f.addInput(type, remaining)
             if (acc > 0) {
                 f.inputMeta = cloneMeta(norm.meta)
@@ -659,6 +665,23 @@ export class MachineAdapter {
         return res
     }
 
+    /**
+     * Restauración fiel al origen (rollback de transferOnce): devuelve el
+     * stack al buffer `out` del que salió `extract`, con la lógica de
+     * fusión de ese buffer. `insert` entra por `in` y NO sirve para
+     * deshacer una extracción de `out` (cambiaría de buffer o se perdería
+     * con `in` lleno). Devuelve las unidades restauradas.
+     */
+    restore(stack) {
+        const norm = normalizeStack(stack)
+        if (!norm || !this.out)
+            return 0
+        const moved = this.out.insert(norm)
+        if (moved > 0)
+            this.onChange?.()
+        return moved
+    }
+
     canExtract(filter, amount = 1) { return this.out ? this.out.canExtract(filter, amount) : false }
 
     totalOf(id) {
@@ -670,6 +693,31 @@ export class MachineAdapter {
 }
 
 // ---------------------------------------------------------------- transferencia atómica
+/**
+ * Buffer de tránsito de última instancia para el rollback: solo se usa si
+ * ni `restore` ni `insert` de la fuente aceptan el resto (no debería
+ * ocurrir: el destino se simula con canInsert>=take ANTES de extraer y se
+ * extrae solo lo aceptado, así que el rollback es excepcional y el resto
+ * cabe siempre donde salió). Si aun así un adaptador lo rechazara, el
+ * resto queda AQUÍ, observable en `transferTransit`, nunca destruido.
+ */
+export const transferTransit = new BufferAdapter({ slotCount: 1024 })
+
+function restoreToSource(src, stack) {
+    const norm = normalizeStack(stack)
+    if (!norm)
+        return 0
+    let restored = typeof src.restore === 'function' ? src.restore(norm) : undefined
+    if (restored == null)
+        restored = src.insert(norm)
+    restored = Math.min(normalizeAmount(restored), norm.amount)
+    if (restored < norm.amount) {
+        const rest = { ...norm, amount: norm.amount - restored }
+        restored += transferTransit.insert(rest)
+    }
+    return restored
+}
+
 export function transferOnce(src, dst, filter, amount = 1) {
     const want = normalizeAmount(amount)
     if (want <= 0 || !src || !dst || src === dst)
@@ -693,14 +741,19 @@ export function transferOnce(src, dst, filter, amount = 1) {
         const extracted = src.extract(exactFilter, take)
         if (!extracted || extracted.amount !== take) {
             if (extracted && extracted.amount > 0)
-                src.insert(extracted)
+                restoreToSource(src, extracted)
             continue
         }
         const moved = dst.insert(extracted)
         if (moved < extracted.amount) {
+            // Rollback fiel al origen: `restore` (si existe) devuelve el
+            // resto al buffer del que salió —en MachineAdapter, `out`, no
+            // `in`— y se comprueba su retorno; lo que ni así cupiera va al
+            // buffer de tránsito. Con la simulación previa honesta este
+            // camino es excepcional, pero ya no puede perder ítems.
             const back = normalizeStack({ ...extracted, amount: extracted.amount - Math.max(0, moved) })
             if (back)
-                src.insert(back)
+                restoreToSource(src, back)
             return Math.max(0, moved)
         }
         return moved

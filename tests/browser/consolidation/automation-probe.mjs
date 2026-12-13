@@ -166,6 +166,75 @@ async function unitAdapters() {
   return out
 }
 
+async function rollbackPage() {
+  const B = globalThis.__B
+  const C = B.containers
+  // Máquina con `in` LLENO y un stack en `out`; destino que miente en la
+  // simulación (canInsert promete todo, insert acepta solo 1) para forzar
+  // el rollback de transferOnce. El resto debe volver a `out`, no a `in`.
+  const inBuf = new C.BufferAdapter({ slotCount: 2 })
+  inBuf.deserialize([{ id: 'carbon', amount: 64 }, { id: 'stick', amount: 64 }])
+  const outBuf = new C.BufferAdapter({ slotCount: 4 })
+  outBuf.insert({ id: 'papa', amount: 3, meta: { m: 1 } })
+  const machine = new C.MachineAdapter(inBuf, outBuf)
+  const realDst = new C.BufferAdapter({ slotCount: 4 })
+  const shortDst = {
+    slots: () => realDst.slots(),
+    canInsert: stack => stack?.amount ?? 0,
+    insert: stack => (stack && stack.amount >= 1 ? realDst.insert({ ...stack, amount: 1 }) : 0),
+    extract: (f, a) => realDst.extract(f, a),
+    canExtract: (f, a) => realDst.canExtract(f, a),
+    totalOf: id => realDst.totalOf(id),
+    measure: () => realDst.measure(),
+    get revision() { return realDst.revision },
+  }
+  const keyTotals = (...adapters) => {
+    const out = {}
+    for (const a of adapters)
+      for (const [k, v] of Object.entries(B.totalsByKey(a)))
+        out[k] = (out[k] ?? 0) + v
+    return out
+  }
+  const before = keyTotals(machine, shortDst, C.transferTransit)
+  const inBefore = JSON.stringify(inBuf.slots())
+  const moved = C.transferOnce(machine, shortDst, { id: 'papa', meta: { m: 1 } }, 3)
+  const after = keyTotals(machine, shortDst, C.transferTransit)
+  const canon = obj => JSON.stringify(Object.entries(obj).sort())
+  return {
+    moved,
+    conserved: canon(before) === canon(after),
+    inUnchanged: JSON.stringify(inBuf.slots()) === inBefore,
+    outPapa: outBuf.totalOf('papa'),
+    outMetaLeft: outBuf.slots().find(s => s)?.meta ?? null,
+    dstPapa: realDst.totalOf('papa'),
+    transitPapa: C.transferTransit?.totalOf('papa') ?? null,
+    before, after,
+  }
+}
+
+async function furnaceGatePage() {
+  const B = globalThis.__B
+  const C = B.containers
+  const furnace = new B.furnaceGame.Furnace(0, 0)
+  const ad = new C.FurnaceAdapter(furnace)
+  ad.insert({ id: 'trigo-4', amount: 2 })
+  ad.insert({ id: 'tronco', amount: 1 })
+  for (let i = 0; i < 10; i++) furnace.update(0.5)
+  const outBefore = ad.slots().map(s => s ? s.id : null)
+  // output = empanadillas; papa es fundible incompatible (→ papa-cocida)
+  const rejected = ad.insert({ id: 'papa', amount: 2 })
+  const afterReject = ad.slots().map(s => s ? s.id + 'x' + s.amount : null)
+  // trigo-4 es compatible con la salida ⇒ acepta en input
+  const accepted = ad.insert({ id: 'trigo-4', amount: 2 })
+  return {
+    outBefore,
+    rejected,
+    afterReject,
+    accepted,
+    slotsAfter: ad.slots().map(s => s ? s.id + 'x' + s.amount : null),
+  }
+}
+
 async function fuzzPage() {
   const B = globalThis.__B
   const C = B.containers
@@ -571,6 +640,11 @@ try {
   check('cantidades negativas/NaN rechazadas en todo', unit.badAmounts.every(v => v === 0 || v === null), JSON.stringify(unit.badAmounts))
   check('horno: fundible→input, tronco→fuel con input ocupado, salida sola', unit.furTrigo === 4 && unit.furTroncoToFuel === 2 && unit.furSlots[0] === 'trigo-4' && unit.furSlots[1] === 'tronco' && unit.furExtractInput === null && unit.furCantInsertCarbon === 0, JSON.stringify(unit))
   check('horno: cocina vanilla y extract solo de output', unit.furOutputPre === 'empanadillas' && unit.furEmp === 1, JSON.stringify(unit))
+
+  const rollback = await pageCall(rollbackPage)
+  check('rollback transferOnce→MachineAdapter: resto vuelve a out (in lleno), sin pérdida', rollback.moved === 1 && rollback.conserved && rollback.inUnchanged && rollback.outPapa === 2 && rollback.dstPapa === 1 && rollback.transitPapa === 0, JSON.stringify(rollback))
+  const gate = await pageCall(furnaceGatePage)
+  check('horno puerta outOk en insert directo: incompatible⇒0 intacto, compatible⇒acepta', gate.outBefore[2] === 'empanadillas' && gate.rejected === 0 && gate.afterReject[2] === 'empanadillasx1' && gate.accepted === 2 && gate.slotsAfter[0] === 'trigo-4x2', JSON.stringify(gate))
 
   const fuzz = await pageCall(fuzzPage)
   check('fuzz conservación (600 transfers, semilla fija): totales intactos', fuzz.same && fuzz.moved > 50, `moved=${fuzz.moved} before=${JSON.stringify(fuzz.before)} after=${JSON.stringify(fuzz.after)}`)
