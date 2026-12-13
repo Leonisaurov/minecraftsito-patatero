@@ -1,5 +1,5 @@
 "use strict"
-import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
+import { BLOCKS, ITEMS, UI_GRAPHICS } from "../graphics/game_assets.js"
 import { ctx, draw_image, normalize } from "../canvas.js"
 import { Cord } from "../ui/measures/cord.js"
 import { Entity } from "./entity.js"
@@ -205,6 +205,22 @@ export class Camera extends Entity {
             ctx.translate(-px % 1, this.position.y % 1)
         const rx = Math.floor(px)
         const ry = Math.floor(this.position.y)
+        // Etapa IV-C (solo dibujo): facades defensivas resueltas una vez por
+        // frame. Sin circuits/mechanisms (pre-integración) todo es null y el
+        // bucle de terreno es el histórico, sin coste apreciable.
+        let mechFacade = null
+        let circuitsFacade = null
+        try {
+            mechFacade = this.mechanisms ?? globalThis.__game?.shell?.mechanisms ?? null
+            circuitsFacade = this.circuits ?? globalThis.__game?.shell?.circuits ?? null
+        } catch {}
+        const signalLevelAt = (bx, by) => {
+            try {
+                const fn = typeof circuitsFacade?.levelAt === 'function' ? circuitsFacade.levelAt
+                    : typeof circuitsFacade?.powerAt === 'function' ? circuitsFacade.powerAt : null
+                return fn ? Math.max(0, Math.min(15, Math.round(Number(fn.call(circuitsFacade, bx, by)) || 0))) : 0
+            } catch { return 0 }
+        }
         for (let y = -1; y <= this.tiles; y++) {
             for (let x = -1; x <= this.tiles; x++) {
                 const bx = rx + x - this.tile_offset
@@ -214,8 +230,26 @@ export class Camera extends Entity {
                 // fill-rate en ~49 teselas/frame. Comparar por id (no por
                 // identidad): un generador de mod puede devolver el def del
                 // registro {id:'air'}, no el gráfico de BLOCKS.
-                if (idOf(block) !== 'air')
-                    draw_image(block, x, y, 1, 1)
+                const bid = idOf(block)
+                if (bid !== 'air') {
+                    // Glide de pistón (150 ms): el bloque empujado se dibuja
+                    // rezagado hacia su origen; la lógica ya lo movió.
+                    let glide = null
+                    try { glide = mechFacade?.glidesAt?.(bx, by) ?? null } catch {}
+                    if (glide && (!glide.id || glide.id === bid))
+                        draw_image(block, x + (glide.sx ?? 0), y + (glide.sy ?? 0), 1, 1)
+                    else
+                        draw_image(block, x, y, 1, 1)
+                    // Brillo por nivel de señal en cables y lámparas (0..15).
+                    if (circuitsFacade && bid &&
+                        (bid.startsWith('cable') || bid === 'lampara-senal')) {
+                        const lvl = signalLevelAt(bx, by)
+                        if (lvl > 0) {
+                            ctx.fillStyle = `rgba(255,214,110,${0.10 + (lvl / 15) * 0.45})`
+                            ctx.fillRect(x, y, 1, 1)
+                        }
+                    }
+                }
                 if (this.selected_tile.x != bx || this.selected_tile.y != by)
                     continue
                 ctx.strokeStyle = 'firebrick'
@@ -229,6 +263,18 @@ export class Camera extends Entity {
             const px = -this.position.x + this.tile_offset + entity.position.x
             const py = this.position.y - entity.position.y + this.tile_offset
             ctx.translate(px, py)
+            // Sombra de contacto (Etapa IV-C): elipse oscura bajo los pies,
+            // en el espacio local de la entidad (unidades de tesela).
+            try {
+                const ew = entity.size?.x ?? entity.w ?? 0.8
+                const eh = entity.size?.y ?? entity.h ?? 1
+                ctx.save()
+                ctx.fillStyle = 'rgba(0,0,0,0.28)'
+                ctx.beginPath()
+                ctx.ellipse(ew / 2, Math.max(0.05, eh - 0.03), ew * 0.42, 0.07, 0, 0, Math.PI * 2)
+                ctx.fill()
+                ctx.restore()
+            } catch {}
             entity.draw(this.tile_size)
             ctx.translate(-px, -py)
         }
@@ -242,6 +288,105 @@ export class Camera extends Entity {
         try {
             const lighting = this.lighting ?? globalThis.__game?.shell?.lighting
             lighting?.draw?.(this)
+        } catch {}
+
+        // Etapa IV-C: overlay de inspección (apagado por defecto = coste
+        // cero con salida temprana) e ítems en tránsito si el host de
+        // transporte expone listas. Todo defensivo: sin circuits/auto no
+        // se dibuja nada de esto.
+        try {
+            let inspectOn = false
+            const circ = circuitsFacade
+            if (circ && typeof circ.inspect === 'function') {
+                const v = circ.inspect()
+                inspectOn = v === true || v?.on === true || v?.enabled === true
+            } else if (circ && 'inspect' in circ) {
+                const v = circ.inspect
+                inspectOn = v === true || v?.on === true
+            } else {
+                const v = mechFacade?.inspect?.()
+                inspectOn = v === true
+            }
+            if (inspectOn) {
+                const FLOW_IDS = new Set(['conducto', 'clasificador', 'tolva'])
+                const SIGNAL_IDS = new Set([
+                    'cable', 'cable-h', 'cable-v', 'cable-x', 'palanca', 'boton',
+                    'placa-presion', 'fuente-senal', 'lampara-senal', 'repetidor',
+                    'inversor', 'compuerta-and', 'compuerta-or', 'compuerta-xor',
+                    'memoria-sr', 'contador', 'comparador', 'temporizador',
+                    'detector-flanco', 'sensor-jugador', 'sensor-criatura',
+                    'sensor-luz', 'sensor-hora', 'sensor-cultivo',
+                    'sensor-inventario', 'sensor-horno', 'piston', 'piston-adhesivo',
+                    'puerta', 'puerta-abierta', 'plataforma',
+                ])
+                ctx.save()
+                ctx.font = '0.34px sans-serif'
+                ctx.textBaseline = 'top'
+                for (let gy = -1; gy <= this.tiles; gy++) {
+                    for (let gx = -1; gx <= this.tiles; gx++) {
+                        const bx = rx + gx - this.tile_offset
+                        const by = ry - gy + this.tile_offset
+                        const bid = idOf(this.map.getXY(bx, by))
+                        if (!bid || bid === 'air')
+                            continue
+                        if (SIGNAL_IDS.has(bid)) {
+                            const lvl = signalLevelAt(bx, by)
+                            ctx.fillStyle = 'rgba(0,0,0,0.62)'
+                            ctx.fillRect(gx + 0.04, gy + 0.04, 0.34, 0.38)
+                            ctx.fillStyle = lvl > 0 ? '#ffd66e' : '#e8ede4'
+                            ctx.fillText(String(lvl), gx + 0.09, gy + 0.07)
+                        }
+                        if ((bid === 'piston' || bid === 'piston-adhesivo') &&
+                            mechFacade?.stuckAt?.(bx, by)) {
+                            ctx.strokeStyle = '#ff5040'
+                            ctx.lineWidth = 0.07
+                            ctx.beginPath()
+                            ctx.moveTo(gx + 0.18, gy + 0.18)
+                            ctx.lineTo(gx + 0.82, gy + 0.82)
+                            ctx.moveTo(gx + 0.82, gy + 0.18)
+                            ctx.lineTo(gx + 0.18, gy + 0.82)
+                            ctx.stroke()
+                        }
+                        if (FLOW_IDS.has(bid)) {
+                            let facing = 0
+                            try { facing = mechFacade?.at?.(bx, by)?.facing ?? 0 } catch {}
+                            const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]] // pantalla
+                            const [vx, vy] = dirs[facing] ?? dirs[0]
+                            const cx = gx + 0.5, cy = gy + 0.5, r = 0.22
+                            ctx.fillStyle = '#63e6d5'
+                            ctx.beginPath()
+                            ctx.moveTo(cx + vx * r, cy + vy * r)
+                            ctx.lineTo(cx - vy * r * 0.8 - vx * r * 0.5,
+                                cy + vy * r * 0.8 - vx * r * 0.5)
+                            ctx.lineTo(cx - vx * r * 0.5 + vy * r * 0.8,
+                                cy - vy * r * 0.5 - vx * r * 0.8)
+                            ctx.closePath()
+                            ctx.fill()
+                        }
+                    }
+                }
+                ctx.restore()
+            }
+            // Ítems en tránsito (host B): lista defensiva, dibujo pequeño.
+            try {
+                const auto = globalThis.__game?.shell?.auto ?? null
+                const transit = typeof auto?.transit === 'function' ? auto.transit()
+                    : typeof auto?.transitItems === 'function' ? auto.transitItems()
+                        : typeof auto?.transitList === 'function' ? auto.transitList() : null
+                if (Array.isArray(transit)) {
+                    for (const it of transit) {
+                        const wx = Number(it?.x), wy = Number(it?.y)
+                        if (!Number.isFinite(wx) || !Number.isFinite(wy))
+                            continue
+                        const g = BLOCKS[it.id] ?? ITEMS[it.id] ?? null
+                        if (!g)
+                            continue
+                        const gx = wx - rx + this.tile_offset
+                        const gy = ry - wy + this.tile_offset
+                        draw_image(g, gx + 0.25, gy + 0.25, 0.5, 0.5)
+                    }
+                }
+            } catch {}
         } catch {}
 
         ctx.restore()

@@ -361,7 +361,7 @@ function speciesOnUpdate(extra = {}) {
 const SPECIES = [
     {
         id: 'gallina', width: 0.6, height: 0.7, health: 4, speed: 1.8,
-        frames: { idle: ['gallina-0'], walk: ['gallina-1', 'gallina-0'] },
+        frames: { idle: ['gallina-0'], walk: ['gallina-1', 'gallina-0', 'gallina-2'] },
         behavior: 'wander',
         behaviorParams: { fleeRange: 2, fleeCooldown: 2, grazeChance: 0.35, jumpOnWall: true, wanderRange: 6 },
         drops: [{ item: 'huevo', amount: 1, chance: 0.35 }],
@@ -371,7 +371,7 @@ const SPECIES = [
     },
     {
         id: 'cerdo', width: 0.9, height: 0.8, health: 10, speed: 1.2,
-        frames: { idle: ['cerdo-0'], walk: ['cerdo-1', 'cerdo-0'] },
+        frames: { idle: ['cerdo-0'], walk: ['cerdo-1', 'cerdo-0', 'cerdo-2'] },
         behavior: 'graze',
         behaviorParams: { grazeChance: 0.6, fleeRange: 0, jumpOnWall: false, wanderRange: 5 },
         drops: [{ item: 'empanadillas', amount: 1, chance: 0.6 }],
@@ -381,7 +381,7 @@ const SPECIES = [
     },
     {
         id: 'vaca', width: 1.1, height: 1.0, health: 12, speed: 0.9,
-        frames: { idle: ['vaca-0'], walk: ['vaca-1', 'vaca-0'] },
+        frames: { idle: ['vaca-0'], walk: ['vaca-1', 'vaca-0', 'vaca-2'] },
         behavior: 'graze',
         behaviorParams: { grazeChance: 0.65, fleeRange: 0, jumpOnWall: false, wanderRange: 4, idleSeconds: 2.5 },
         drops: [{ item: 'empanadillas', amount: 1, chance: 0.7 }],
@@ -392,7 +392,7 @@ const SPECIES = [
     },
     {
         id: 'oveja', width: 0.9, height: 0.9, health: 8, speed: 1.1,
-        frames: { idle: ['oveja-0'], walk: ['oveja-1', 'oveja-0'] },
+        frames: { idle: ['oveja-0'], walk: ['oveja-1', 'oveja-0', 'oveja-2'] },
         behavior: 'graze',
         behaviorParams: { grazeChance: 0.55, fleeRange: 1.5, fleeCooldown: 2.5, jumpOnWall: false, wanderRange: 5 },
         drops: [{ item: 'empanadillas', amount: 1, chance: 0.5 }],

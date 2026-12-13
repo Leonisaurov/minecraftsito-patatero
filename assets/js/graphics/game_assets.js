@@ -61,6 +61,47 @@ export const BLOCKS = {
     'zanahoria-1': dry('zanahoria-1'),
     'zanahoria-2': dry('zanahoria-2'),
     'zanahoria-3': dry('zanahoria-3'),
+    // Etapa IV (C): entradas VISUALES de TODOS los ids nuevos de A/B/C
+    // (metadata en blocks.js de B: puerta sólida / puerta-abierta pasable,
+    // cables pasables, pistones/plataforma/tolva/etc. sólidos).
+    cable: dry('cable'),
+    'cable-h': dry('cable-h'),
+    'cable-v': dry('cable-v'),
+    'cable-x': dry('cable-x'),
+    palanca: dry('palanca'),
+    boton: dry('boton'),
+    'placa-presion': dry('placa-presion'),
+    'fuente-senal': dry('fuente-senal'),
+    'lampara-senal': dry('lampara-senal'),
+    'lampara-senal-encendida': dry('lampara-senal-encendida'),
+    repetidor: dry('repetidor'),
+    inversor: dry('inversor'),
+    'compuerta-and': dry('compuerta-and'),
+    'compuerta-or': dry('compuerta-or'),
+    'compuerta-xor': dry('compuerta-xor'),
+    'memoria-sr': dry('memoria-sr'),
+    contador: dry('contador'),
+    comparador: dry('comparador'),
+    temporizador: dry('temporizador'),
+    'detector-flanco': dry('detector-flanco'),
+    'sensor-jugador': dry('sensor-jugador'),
+    'sensor-criatura': dry('sensor-criatura'),
+    'sensor-luz': dry('sensor-luz'),
+    'sensor-hora': dry('sensor-hora'),
+    'sensor-cultivo': dry('sensor-cultivo'),
+    'sensor-inventario': dry('sensor-inventario'),
+    'sensor-horno': dry('sensor-horno'),
+    tolva: dry('tolva'),
+    conducto: dry('conducto'),
+    clasificador: dry('clasificador'),
+    fabrica: dry('fabrica'),
+    segadora: dry('segadora'),
+    puerta: dry('puerta'),
+    'puerta-abierta': dry('puerta-abierta'),
+    piston: dry('piston'),
+    'piston-adhesivo': dry('piston-adhesivo'),
+    plataforma: dry('plataforma'),
+    'cobre-mineral': dry('cobre-mineral'),
 }
 
 /**
@@ -92,6 +133,11 @@ export const ITEMS = {
     leche: dry('leche'),
     cubo: dry('cubo'),
     lana: dry('lana'),
+    // Etapa IV (C): ítems de cobre, llave y demo pure-papa.
+    'cobre-crudo': dry('cobre-crudo'),
+    'lingote-cobre': dry('lingote-cobre'),
+    llave: dry('llave'),
+    'pure-papa': dry('pure-papa'),
 }
 
 /**
@@ -101,10 +147,12 @@ export const ITEMS = {
  * contrato de nombres y precarga las imágenes vía dry().
  */
 export const ENTITY_GRAPHICS = {
-    gallina: [dry('gallina-0'), dry('gallina-1')],
-    cerdo: [dry('cerdo-0'), dry('cerdo-1')],
-    vaca: [dry('vaca-0'), dry('vaca-1')],
-    oveja: [dry('oveja-0'), dry('oveja-1')],
+    // Etapa IV-C: tercer frame de marcha (-2, paso intermedio) en
+    // gallina/cerdo/vaca/oveja; papaseta y acechador intactos.
+    gallina: [dry('gallina-0'), dry('gallina-1'), dry('gallina-2')],
+    cerdo: [dry('cerdo-0'), dry('cerdo-1'), dry('cerdo-2')],
+    vaca: [dry('vaca-0'), dry('vaca-1'), dry('vaca-2')],
+    oveja: [dry('oveja-0'), dry('oveja-1'), dry('oveja-2')],
     papaseta: [dry('papaseta-0'), dry('papaseta-1')],
     acechador: [dry('acechador-0'), dry('acechador-1')],
 }

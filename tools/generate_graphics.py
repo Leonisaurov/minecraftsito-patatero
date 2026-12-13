@@ -1111,9 +1111,10 @@ def chest_gui():
 # --------------------------------------------------------------------------- #
 
 def _legs(g, phase, xs, y0, y1, color, wdt=2):
-    """Dos patas en dos poses: fase 0/1 desplazan los apoyos (marcha)."""
+    """Dos patas en dos poses: fase 0/1 desplazan los apoyos (marcha);
+    fase 2 (Etapa IV-C) = paso intermedio neutro (apoyos centrados)."""
     for i, x in enumerate(xs):
-        dx = ((phase + i) % 2) * 2 - 1
+        dx = 0 if phase == 2 else ((phase + i) % 2) * 2 - 1
         g.rect(x + dx, y0, wdt, y1 - y0, color)
         g.rect(x + dx, y1 - 1, wdt + 1, 1, color)
 
@@ -1428,6 +1429,404 @@ def wool_item():
     return g
 
 
+# --------------------------------------------------------------------------- #
+# Etapa IV (C): señales, automatización, mecanismos físicos y demos. Paneles
+# de piedra/madera de la misma familia que el resto; glifos legibles a tamaño
+# de tesela (mundo 0..15: el cable se ilumina en camera por nivel, aquí la
+# base es cobre apagado). Ids = contrato de COORDINATION Etapa IV.
+# --------------------------------------------------------------------------- #
+
+COPPER = ["#6e3f1d", "#8a5a2c", "#b56a32", "#d98a4a", "#f0a35e"]
+TEALW = ["#175e57", "#2d9d8f", "#63e6d5"]
+
+
+def _mech_panel(seed, tones=STONE, edge="#3a332a"):
+    g = Grid(24, 24)
+    rng = random.Random(seed)
+    g.rect(0, 0, 24, 24, C(edge))
+    g.rect(2, 2, 20, 20, C(tones[1]))
+    g.noise(3, 3, 18, 18, [C(t) for t in tones[1:4]], rng)
+    g.frame(2, 2, 20, 20, C(tones[4] if len(tones) > 4 else tones[3]))
+    g.frame(3, 3, 18, 18, C(edge))
+    for x, y in [(2, 2), (20, 2), (2, 20), (20, 20)]:
+        g.rect(x, y, 2, 2, C("#c8a878"))
+        g.set(x, y, C("#f2d484"))
+    return g
+
+
+def _chev(g, cx, cy, color, s=3, dx=1):
+    g.line(cx - s, cy - s, cx, cy, color)
+    g.line(cx, cy, cx - s, cy + s, color)
+    if dx > 0:
+        g.set(cx - s + 1, cy - s + 1, color)
+        g.set(cx - s + 1, cy + s - 1, color)
+
+
+def cable_art(kind):
+    """Cable de cobre sobre fondo transparente: el canal visible manda.
+
+    cable: cruz completa cobre; cable-h: solo E/O; cable-v: solo N/S;
+    cable-x: dos canales aislados (h cobre, v teal) con centro oscurecido
+    para que a tamaño de tesela se lea que NO se unen."""
+    g = Grid(24, 24)
+    cu, cu_d, cu_l = C(COPPER[2]), C(COPPER[0]), C(COPPER[4])
+    te, te_d = C(TEALW[1]), C(TEALW[0])
+    h_half = kind in ("cable", "cable-h", "cable-x")
+    v_half = kind in ("cable", "cable-v", "cable-x")
+    if h_half:
+        col = te if kind == "cable-x" else cu
+        dark = te_d if kind == "cable-x" else cu_d
+        g.rect(0, 10, 24, 4, col)
+        g.rect(0, 10, 24, 1, dark)
+        g.rect(0, 13, 24, 1, dark)
+        g.rect(2, 11, 4, 2, cu_l if kind != "cable-x" else C("#bff5dd"))
+    if v_half:
+        col = te if kind == "cable-x" else cu
+        dark = te_d if kind == "cable-x" else cu_d
+        g.rect(10, 0, 4, 24, col)
+        g.rect(10, 0, 1, 24, dark)
+        g.rect(13, 0, 1, 24, dark)
+        g.rect(11, 2, 2, 4, cu_l if kind != "cable-x" else C("#bff5dd"))
+    if kind == "cable-x":
+        g.rect(10, 10, 4, 4, C("#10151a"))  # aislador central: no se unen
+        g.set(11, 11, te); g.set(12, 12, te)
+    return g
+
+
+def _mech_glyph(g, kind):
+    """Refuerzo central por componente (sobre _mech_panel)."""
+    gold, teal, red = C(GOLD[2]), C("#63e6d5"), C("#e35a4a")
+    ink = C("#f2d484")
+    if kind in ("compuerta-and", "compuerta-or", "compuerta-xor", "memoria-sr"):
+        word = {"compuerta-and": "AND", "compuerta-or": "OR",
+                "compuerta-xor": "XOR", "memoria-sr": "SR"}[kind]
+        text(g, 12 - 2 * len(word), 9, word, ink)
+        g.rect(3, 11, 3, 1, teal); g.rect(3, 15, 3, 1, teal)
+        g.rect(18, 13, 4, 1, gold)
+        if kind.startswith("compuerta-xor"):
+            g.rect(3, 13, 3, 1, teal)
+        if kind == "memoria-sr":
+            g.frame(5, 6, 14, 13, C("#2d7d78"))
+        return
+    if kind == "inversor":
+        g.poly([(7, 6), (7, 18), (16, 12)], teal)
+        g.line(8, 8, 8, 16, C("#bff5dd"))
+        g.ellipse(18, 12, 2.2, 2.2, gold)
+        g.rect(3, 11, 4, 2, C(WOOD[3])); g.rect(19, 11, 3, 2, gold)
+        return
+    if kind == "repetidor":
+        g.poly([(7, 7), (7, 17), (15, 12)], C("#9aa19d"))
+        g.line(8, 9, 8, 15, C("#dde3da"))
+        g.rect(3, 11, 4, 2, C(WOOD[3])); g.rect(15, 11, 4, 2, gold)
+        for i in range(3):
+            g.set(9 + i * 3, 19, gold)
+        return
+    if kind == "comparador":
+        g.line(6, 6, 13, 12, gold); g.line(13, 12, 6, 18, gold)
+        g.line(7, 7, 12, 12, ink); g.line(12, 12, 7, 17, ink)
+        g.rect(4, 8, 2, 4, teal); g.rect(4, 14, 2, 4, C("#7d5732"))
+        g.rect(18, 11, 3, 2, red)
+        return
+    if kind == "contador":
+        for i, h in enumerate((3, 5, 8, 11)):
+            g.rect(5 + i * 4, 19 - h, 2, h, teal if i < 3 else gold)
+        g.line(4, 5, 18, 5, ink); g.set(18, 5, ink); g.set(19, 4, ink); g.set(19, 6, ink)
+        return
+    if kind == "temporizador":
+        g.ellipse(12, 12, 6, 6, C("#14181c"))
+        g.ellipse(12, 12, 5, 5, gold)
+        g.line(12, 12, 12, 8, C("#14181c")); g.line(12, 12, 15, 13, C("#14181c"))
+        g.set(12, 6, red)
+        return
+    if kind == "detector-flanco":
+        g.poly([(4, 16), (9, 16), (11, 7), (14, 17), (19, 17)], gold)
+        g.line(5, 15, 9, 15, ink); g.line(11, 9, 12, 9, ink)
+        g.set(11, 6, red)
+        return
+    if kind == "fuente-senal":
+        g.rect(8, 6, 8, 12, C("#14181c"))
+        g.rect(9, 7, 6, 10, gold)
+        text(g, 11, 9, "I", C("#14181c"))
+        g.rect(11, 16, 2, 3, teal)
+        return
+    if kind == "sensor-jugador":
+        g.ellipse(12, 12, 6, 4, C("#fbf7ee"))
+        g.ellipse(12, 12, 2.4, 2.4, C("#2d7d78"))
+        g.set(12, 12, C("#10151a"))
+        g.line(6, 8, 4, 6, teal); g.line(18, 8, 20, 6, teal)
+        return
+    if kind == "sensor-criatura":
+        g.ellipse(12, 14, 4.4, 3.4, C("#bd8c56"))
+        for dx, dy in [(-5, -4), (-2, -6), (2, -6), (5, -4)]:
+            g.ellipse(12 + dx, 12 + dy, 1.8, 2.2, C("#bd8c56"))
+        g.set(12, 13, C(GOLD[3]))
+        return
+    if kind == "sensor-luz":
+        g.ellipse(12, 12, 4, 4, C("#f2b04a"))
+        for dx, dy in [(0, -7), (0, 7), (-7, 0), (7, 0), (-5, -5), (5, -5), (-5, 5), (5, 5)]:
+            g.line(12, 12, 12 + dx, 12 + dy, gold)
+        g.ellipse(12, 12, 2.2, 2.2, C("#fff1bd"))
+        return
+    if kind == "sensor-hora":
+        g.ellipse(12, 12, 7, 7, C("#14181c"))
+        g.rect(12, 5, 7, 14, C("#e8e4da"))  # mitad noche / mitad día
+        g.ellipse(12, 12, 5.4, 5.4, gold)
+        g.line(12, 12, 12, 8, C("#14181c")); g.line(12, 12, 15, 12, C("#14181c"))
+        return
+    if kind == "sensor-cultivo":
+        g.rect(11, 12, 2, 8, C(LEAF[1]))
+        g.poly([(12, 13), (7, 9), (5, 12), (10, 15)], C(LEAF[3]))
+        g.poly([(12, 11), (17, 7), (19, 10), (14, 13)], C(LEAF[2]))
+        g.ellipse(12, 7, 2, 1.6, C(GOLD[3]))
+        return
+    if kind == "sensor-inventario":
+        for cx, cy in [(8, 8), (15, 8), (8, 15), (15, 15)]:
+            g.frame(cx - 2, cy - 2, 5, 5, gold)
+        g.set(8, 8, C("#63e6d5")); g.set(15, 15, C("#63e6d5"))
+        return
+    if kind == "sensor-horno":
+        g.poly([(12, 4), (16, 11), (14, 17), (12, 19), (9, 16), (10, 10)], C("#e07b2a"))
+        g.poly([(12, 9), (14, 13), (12, 16), (10, 13)], C("#f2b04a"))
+        g.set(11, 21, C("#3a2718")); g.set(12, 21, C("#3a2718")); g.set(13, 21, C("#3a2718"))
+        return
+
+
+def signal_block(kind):
+    """Bloques de señal/lógica/sensores Etapa IV sobre panel de piedra."""
+    if kind == "palanca":
+        g = _mech_panel(211)
+        g.rect(9, 17, 6, 3, C("#14181c")); g.rect(9, 17, 6, 1, gold_hi(g))
+        g.line(11, 17, 16, 8, C(WOOD[3])); g.line(12, 17, 17, 8, C(WOOD[4]))
+        g.ellipse(17, 7, 2.2, 2.2, C("#e35a4a"))
+        g.set(16, 6, C("#ffb3a0"))
+        _chev(g, 8, 7, gold_hi(g), 2)
+        return g
+    if kind == "boton":
+        g = _mech_panel(223)
+        g.rect(7, 9, 10, 6, C("#14181c"))
+        g.ellipse(12, 12, 4, 2.6, C("#e35a4a"))
+        g.ellipse(12, 11, 3, 1.8, C("#ff8a70"))
+        g.set(11, 10, C("#ffe0b8"))
+        return g
+    if kind == "placa-presion":
+        g = Grid(24, 24)
+        rng = random.Random(227)
+        g.rect(0, 0, 24, 24, C("#5a5648"))
+        g.rect(0, 15, 24, 9, C(STONE[2]))
+        g.noise(0, 15, 24, 9, [C(t) for t in STONE[1:4]], rng)
+        g.rect(2, 15, 20, 2, C(STONE[4]))
+        g.rect(5, 18, 14, 4, C("#7d8478"))
+        g.frame(5, 18, 14, 4, C("#22251f"))
+        g.rect(8, 19, 8, 1, C("#c6ccc6"))
+        _chev(g, 12, 10, C(GOLD[2]), 3)
+        return g
+    if kind == "lampara-senal":
+        g = _mech_panel(229)
+        g.ellipse(12, 12, 6, 6, C("#14181c"))
+        g.ellipse(12, 12, 4.4, 4.4, C("#6f6a63"))
+        g.ellipse(12, 12, 2.6, 2.6, C("#9aa19d"))
+        g.set(11, 10, C("#e8ede4"))
+        return g
+    # Panel genérico + glifo.
+    seed = 230 + (len(kind) * 7) % 13
+    g = _mech_panel(240 + seed)
+    _mech_glyph(g, kind)
+    return g
+
+
+def gold_hi(g):
+    return C(GOLD[3])
+
+
+def lamp_on():
+    g = _mech_panel(233)
+    g.ellipse(12, 12, 7, 7, C("#8a6420"))
+    g.ellipse(12, 12, 5.4, 5.4, C("#f2b04a"))
+    g.ellipse(12, 12, 3.4, 3.4, C("#ffe9a8"))
+    g.set(11, 10, C("#fffdf2"))
+    for dx, dy in [(0, -9), (0, 9), (-9, 0), (9, 0)]:
+        g.line(12, 12, 12 + dx, 12 + dy, C("#f2d484"))
+    return g
+
+
+def door_block(open_):
+    """Puerta de tablones: cerrada llena la celda; abierta = hoja abatida al
+    borde izquierdo + marco visible (se lee abierta sin colisionar)."""
+    g = Grid(24, 24)
+    rng = random.Random(241 if open_ else 239)
+    if open_:
+        # Abierta: fondo TRANSPARENTE (se ve el mundo a través); quedan la
+        # hoja abatida al borde izquierdo y las jambas superior/derecha.
+        g.rect(1, 1, 3, 22, C(WOOD[2]))
+        g.rect(1, 1, 3, 2, C(WOOD[4]))
+        for y in (5, 11, 17):
+            g.rect(1, y, 4, 2, C(WOOD[1]))
+        g.rect(21, 1, 2, 22, C(WOOD[0]))  # jamba derecha
+        g.rect(1, 0, 22, 2, C(WOOD[0]))   # dintel
+        g.rect(1, 22, 22, 1, C(WOOD[0]))  # umbral
+        g.ellipse(4, 12, 1.2, 1.2, C(GOLD[2])); g.set(4, 12, C("#3a2718"))
+        return g
+    g.rect(0, 0, 24, 24, C("#2e1f12"))
+    for x in range(2, 22):
+        tone = WOOD[2] if (x // 5) % 2 else WOOD[1]
+        for y in range(2, 22):
+            g.set(x, y, C(tone if (x + y) % 7 else WOOD[3]))
+    g.rect(2, 5, 20, 2, C("#4b3320")); g.rect(2, 16, 20, 2, C("#4b3320"))
+    g.rect(2, 5, 20, 1, C("#9aa19d")); g.rect(2, 16, 20, 1, C("#9aa19d"))
+    for x in (4, 19):
+        for y in (6, 17):
+            g.set(x, y, C("#e8ede4"))
+    g.ellipse(18, 12, 1.8, 1.8, C(GOLD[2])); g.set(18, 12, C("#3a2718"))
+    return g
+
+
+def piston_block(sticky):
+    """Pistón: cuerpo de piedra, cabeza de tablón de madera a la derecha y
+    chevrón de empuje; el adhesivo lleva baba verde en la cara de empuje."""
+    g = _mech_panel(251 if sticky else 257, tones=["#3a332a", "#626b66", "#7b847d", "#969e95", "#b3b9af"])
+    g.rect(13, 7, 9, 10, C(WOOD[2]))
+    g.rect(13, 7, 9, 2, C(WOOD[4])); g.rect(13, 15, 9, 2, C(WOOD[0]))
+    for y in range(9, 15):
+        g.set(17, y, C(WOOD[1]))
+    _chev(g, 17, 12, C("#3a2718"), 3)
+    g.rect(4, 10, 5, 4, C("#4b3320")); g.rect(4, 10, 5, 1, C(GOLD[2]))
+    if sticky:
+        g.ellipse(21, 12, 2.2, 4, C("#57a967"))
+        g.ellipse(20, 10, 1.6, 2, C("#79c17d"))
+        g.set(21, 9, C("#c8f0c9")); g.set(22, 14, C("#79c17d"))
+    return g
+
+
+def platform_block():
+    """Plataforma móvil: losa metálica con remaches y chaveta central."""
+    g = Grid(24, 24)
+    rng = random.Random(263)
+    g.rect(0, 0, 24, 24, C("#24211c"))
+    g.rect(1, 13, 22, 9, C("#7d8580"))
+    g.noise(1, 15, 22, 6, [C("#8a9290"), C("#6f7672"), C("#9aa19d")], rng)
+    g.rect(1, 13, 22, 2, C("#c6ccc6")); g.rect(1, 20, 22, 2, C("#454a46"))
+    for x, y in [(3, 16), (20, 16), (3, 19), (20, 19)]:
+        g.ellipse(x, y, 1.2, 1.2, C("#3a332a")); g.set(x - 0.6, y - 0.6, C("#e8ede4"))
+    g.rect(10, 16, 4, 3, C(COPPER[2])); g.set(11, 17, C(COPPER[4]))
+    _chev(g, 12, 8, C("#63e6d5"), 3)
+    return g
+
+
+def hopper_block():
+    """Tolva: embudo ancho arriba que estrecha a un tubo corto abajo."""
+    g = Grid(24, 24)
+    rng = random.Random(271)
+    g.rect(0, 0, 24, 24, C("#2e2b28"))
+    g.rect(3, 3, 18, 3, C("#6f7672")); g.rect(3, 3, 18, 1, C("#c6ccc6"))
+    g.poly([(4, 6), (20, 6), (15, 15), (9, 15)], C("#8a9290"))
+    g.poly([(7, 8), (17, 8), (14, 13), (10, 13)], C("#6f7672"))
+    g.rect(10, 15, 4, 6, C("#9aa19d")); g.rect(10, 15, 4, 1, C("#dde3da"))
+    g.ellipse(12, 10, 3, 1.8, C("#14181c"))
+    g.ellipse(12, 10, 1.6, 1, C("#3a332a"))
+    for _ in range(10):
+        g.set(rng.randrange(6, 18), rng.randrange(7, 14), C("#7d5732"))
+    return g
+
+
+def conduit_block(sorter=False):
+    """Conducto: tubo horizontal con canal oscuro y chevrones de flujo;
+    el clasificador añade tolva corta y patrón de damero de filtro."""
+    g = Grid(24, 24)
+    g.rect(0, 0, 24, 24, C("#2e2b28"))
+    g.rect(0, 8, 24, 8, C(COPPER[0]))
+    g.rect(0, 9, 24, 6, C(COPPER[2]))
+    g.rect(0, 11, 24, 2, C("#241708"))
+    for cx in (5, 12, 19):
+        _chev(g, cx, 12, C(COPPER[4]), 3)
+    g.rect(0, 8, 24, 1, C(COPPER[4])); g.rect(0, 15, 24, 1, C(COPPER[1]))
+    if sorter:
+        g.poly([(8, 2), (16, 2), (14, 8), (10, 8)], C("#9aa19d"))
+        for i, x in enumerate((4, 9, 14, 19)):
+            g.set(x, 19, C(TEALW[1] if i % 2 else GOLD[2]))
+            g.set(x + 2, 20, C(GOLD[2] if i % 2 else TEALW[1]))
+    return g
+
+
+def factory_block():
+    """Fábrica: nave con chimenea, puerta de horno y engranaje grabado."""
+    g = Grid(24, 24)
+    rng = random.Random(277)
+    g.rect(0, 0, 24, 24, C("#33291f"))
+    g.rect(3, 9, 18, 13, C("#7d5732"))
+    g.noise(4, 15, 16, 6, [C(WOOD[1]), C(WOOD[2])], rng)
+    g.rect(3, 9, 18, 2, C("#4b3320")); g.rect(3, 9, 18, 1, C(WOOD[4]))
+    g.rect(17, 2, 4, 8, C("#8a5c39")); g.rect(17, 2, 4, 1, C("#4b3320"))
+    g.rect(18, 3, 2, 3, C("#241708"))
+    g.ellipse(9, 14, 3.4, 3.4, C("#3a3f3d"))
+    g.ellipse(9, 14, 2.2, 2.2, C("#9aa19d"))
+    g.rect(8, 13, 2, 2, C("#14181c"))
+    g.rect(15, 16, 4, 6, C("#241708")); g.rect(15, 16, 4, 1, C(COPPER[3]))
+    return g
+
+
+def reaper_block():
+    """Segadora: cuerpo con ruedas, barra de corte delantera y mango."""
+    g = Grid(24, 24)
+    g.rect(4, 12, 13, 6, C("#b8413f")); g.rect(4, 12, 13, 2, C("#e35a4a"))
+    g.rect(4, 17, 13, 1, C("#8c2f35"))
+    g.ellipse(7, 20, 2.6, 2.4, C("#14181c")); g.ellipse(15, 20, 2.6, 2.4, C("#14181c"))
+    g.set(7, 20, C("#9aa19d")); g.set(15, 20, C("#9aa19d"))
+    g.rect(16, 9, 7, 3, C("#9aa19d")); g.line(17, 10, 22, 10, C("#dde3da"))
+    for x in range(13, 23):
+        g.set(x, 18, C("#e8ede4"))
+    g.poly([(18, 8), (23, 3), (21, 9)], C("#79c17d"))
+    return g
+
+
+def wrench_item():
+    """Llave inglesa: aro con boca arriba-derecha, mango diagonal y dientes."""
+    g = Grid(28, 28)
+    for i in range(13):
+        x, y = 4 + i, 24 - i
+        g.rect(x, y, 3, 3, C("#8a9290"))
+        g.rect(x, y + 2, 3, 1, C("#5a615e"))
+        g.rect(x, y, 3, 1, C("#c6ccc6"))
+    g.ellipse(20, 8, 6, 6, C("#9aa19d"))
+    g.ellipse(20, 8, 3.4, 3.4, None)
+    g.poly([(21, 2), (27, 4), (23, 8), (20, 5)], C("#9aa19d"))
+    g.set(22, 5, C("#eef2ea")); g.set(24, 4, C("#eef2ea"))
+    g.rect(5, 22, 5, 4, C("#5a615e"))
+    return g
+
+
+def copper_raw():
+    g = Grid(24, 24)
+    rng = random.Random(281)
+    for cx, cy, r in [(8, 15, 5), (15, 11, 4), (16, 17, 4)]:
+        g.ellipse(cx, cy, r, r * 0.85, C("#8a5a2c"))
+        g.ellipse(cx, cy - 1, r * 0.6, r * 0.5, C("#d98a4a"))
+        for _ in range(3):
+            g.set(cx + rng.randrange(-2, 3), cy + rng.randrange(-2, 3), C(COPPER[0]))
+        g.set(cx - 1, cy - 1, C("#f0a35e"))
+    return g
+
+
+def copper_ingot():
+    g = Grid(28, 28)
+    g.poly([(4, 18), (8, 10), (20, 10), (24, 18)], C("#8a5a2c"))
+    g.poly([(6, 17), (9, 12), (19, 12), (22, 17)], C("#d98a4a"))
+    g.rect(4, 18, 20, 4, C("#6e3f1d"))
+    g.rect(8, 12, 12, 2, C("#f0a35e"))
+    return g
+
+
+def pure_potato():
+    """Puré de papa (demo test-mod): cuenco con remolino cremoso."""
+    g = Grid(24, 24)
+    g.poly([(5, 12), (19, 12), (16, 21), (8, 21)], C("#8a5c39"))
+    g.poly([(7, 13), (17, 13), (15, 19), (9, 19)], C("#c08a45"))
+    g.ellipse(12, 11, 6.4, 3, C("#fbf7ee"))
+    g.ellipse(11, 10, 3.4, 1.8, C("#ffffff"))
+    g.set(13, 11, C("#efe0bd")); g.set(10, 11, C("#efe0bd"))
+    g.rect(11, 6, 2, 3, C(LEAF[3]))
+    return g
+
+
 def main():
     os.makedirs(IMAGES, exist_ok=True)
     print("Generando arte original en", IMAGES)
@@ -1517,6 +1916,40 @@ def main():
     save("leche", bucket(True), 256)
     save("cubo", bucket(False), 256)
     save("lana", wool_item(), 256)
+
+    # Etapa IV (C): señales, automatización, mecanismos y cobre. Ids del
+    # contrato; la metadata (sólido/pasable/drop/movilidad) es de B en
+    # blocks.js y la lógica de A/B en circuits/auto.
+    for _kind in ("cable", "cable-h", "cable-v", "cable-x"):
+        save(_kind, cable_art(_kind), 256)
+    for _kind in ("palanca", "boton", "placa-presion", "fuente-senal",
+                  "lampara-senal", "repetidor", "inversor", "compuerta-and",
+                  "compuerta-or", "compuerta-xor", "memoria-sr", "contador",
+                  "comparador", "temporizador", "detector-flanco",
+                  "sensor-jugador", "sensor-criatura", "sensor-luz",
+                  "sensor-hora", "sensor-cultivo", "sensor-inventario",
+                  "sensor-horno"):
+        save(_kind, signal_block(_kind), 256)
+    save("lampara-senal-encendida", lamp_on(), 256)
+    save("tolva", hopper_block(), 256)
+    save("conducto", conduit_block(False), 256)
+    save("clasificador", conduit_block(True), 256)
+    save("fabrica", factory_block(), 256)
+    save("segadora", reaper_block(), 256)
+    save("puerta", door_block(False), 256)
+    save("puerta-abierta", door_block(True), 256)
+    save("piston", piston_block(False), 256)
+    save("piston-adhesivo", piston_block(True), 256)
+    save("plataforma", platform_block(), 256)
+    save("cobre-mineral", mineral_block("#d98a4a", "#f0a35e",
+         [(8, 9, 3), (17, 7, 2), (12, 14, 3), (7, 18, 2), (19, 18, 2)]), 256)
+    save("cobre-crudo", copper_raw(), 256)
+    save("lingote-cobre", copper_ingot(), 256)
+    save("llave", wrench_item(), 256)
+    save("pure-papa", pure_potato(), 256)
+    # Tercer frame de marcha (intermedio neutro) gallina/cerdo/vaca/oveja.
+    for _kind in ("gallina", "cerdo", "vaca", "oveja"):
+        save(f"{_kind}-2", animal(_kind, 2), 256, 192)
 
     # ICO con un único icono PNG de 256x256
     icon = favicon_grid().scale(16, 16)

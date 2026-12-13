@@ -52,6 +52,8 @@ const BASES = Object.freeze({
 const LONG_IDS = new Set([
     'stick', 'pico', 'pico-piedra', 'pico_piedra', 'pickaxe', 'stone-pickaxe',
     'pala', 'shovel', 'hacha', 'axe', 'espada', 'sword', 'azada', 'hoe',
+    // Etapa IV-C: la llave se dibuja diagonal como herramienta larga.
+    'llave', 'wrench',
 ])
 const SMALL_IDS = new Set([
     'carbon', 'carbón', 'empanadillas', 'empanadilla',
