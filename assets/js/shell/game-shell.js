@@ -26,6 +26,8 @@ import { api as modApi, getRegistries, onChange } from '../mods/api.js'
 import { applyAssets, installAssetsBridge } from '../mods/assets-bridge.js'
 import { publishGlobals, lookup, clearGlobals } from './globals.js'
 import { installDebugWorld } from './debug-world.js'
+import { installMechanisms } from './mechanisms.js'
+import { installDemoWorlds, resolveDemoWorld } from './demo-worlds.js'
 
 const SHELL = Symbol.for('mcp.shell.installed')
 
@@ -100,6 +102,11 @@ export function resolveWorld(seed, worldId = null) {
             meta: { id: 'debug', name: 'Depuración', seed: 'debug', mods: [], generator: 'default', genVersion: 1 },
             seed: 'debug',
         }
+    // Mundos demo efímeros de la Etapa IV (?world=demo-*): tampoco se
+    // crean en localStorage ni persisten (patrón debug).
+    const demo = resolveDemoWorld(candidate)
+    if (demo)
+        return demo
     let id = typeof candidate === 'string' && candidate ? candidate : null
     let meta = id ? worlds.get(id) : null
     if (!meta)
@@ -264,6 +271,11 @@ export async function installShell(options = {}) {
     const lighting = installLighting({ map, camera })
     const particles = installParticles({ map, camera, player })
     const farms = installFarms({ map, player, camera, world, worldId })
+    // Etapa IV-C: mecanismos físicos (resuelve circuits perezosamente por
+    // tick a través de su facade; tolera cualquier orden de instalación) y
+    // mundos demo efímeros ?world=demo-* (null fuera de esos mundos).
+    const mechanisms = installMechanisms({ overlay, player, map, camera, world, worldId })
+    const demoWorlds = installDemoWorlds({ map, player, seed, worldId, mechanisms })
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
     // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al
@@ -351,6 +363,8 @@ export async function installShell(options = {}) {
         lighting,
         particles,
         farms,
+        mechanisms,
+        demoWorlds,
         time: timeFacade,
         getWorldTime,
         setWorldTime,
@@ -378,6 +392,7 @@ export async function installShell(options = {}) {
             lighting.dispose?.()
             particles.dispose?.()
             farms.dispose?.()
+            mechanisms.dispose?.()
             unlinkModHuds()
             for (const rec of mountedHuds.values()) {
                 const index = Array.isArray(camera.ui) ? camera.ui.indexOf(rec.view) : -1
