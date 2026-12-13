@@ -1,7 +1,45 @@
 "use strict"
 
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
+import { loadImage } from "../graphics/image.js"
 import { getRegistries } from "../mods/api.js"
+
+// Etapa IV-B: gráficos de reserva para los ids nuevos cuyo PNG/entrada en
+// game_assets.js aporta C al integrar. Sin esto, en este worktree los ids
+// serían `undefined` y romperían mapa/recetas; con esto el juego arranca y
+// el icono usa la textura de un bloque hermano ya cargado (placeholder de
+// este worktree; al integrar, la entrada real de C manda). Si C ya añadió la
+// entrada real, no se toca. También se espejan en el registro de mods (owner
+// core) para que knownMaterialId/smelt de mods los reconozcan.
+const FALLBACK_BLOCKS_IV = {
+    'cobre-mineral': 'carbon-mineral', 'tolva': 'cobblestone', 'conducto': 'wood',
+    'clasificador': 'cofre', 'fabrica': 'trabajo', 'segadora': 'trigo-4',
+}
+const FALLBACK_ITEMS_IV = { 'cobre-crudo': 'hierro-crudo', 'lingote-cobre': 'lingote-hierro', 'cable-cobre': 'stick' }
+for (const [id, placeholder] of Object.entries(FALLBACK_BLOCKS_IV)) {
+    if (!BLOCKS[id])
+        BLOCKS[id] = { name: id, id, texture: id, img: BLOCKS[placeholder]?.img ?? loadImage(`assets/images/${id}.png`) }
+    try {
+        const reg = getRegistries()
+        reg.blocks ??= Object.create(null)
+        reg.blocks[id] ??= { id, texture: id }
+        reg.blockOwners ??= Object.create(null)
+        reg.blockOwners[id] ??= 'core'
+    } catch {}
+}
+for (const [id, placeholder] of Object.entries(FALLBACK_ITEMS_IV)) {
+    if (!ITEMS[id])
+        ITEMS[id] = { name: id, id, texture: id, img: ITEMS[placeholder]?.img ?? loadImage(`assets/images/${id}.png`) }
+    if (!BLOCKS[id])
+        BLOCKS[id] = ITEMS[id]
+    try {
+        const reg = getRegistries()
+        reg.items ??= Object.create(null)
+        reg.items[id] ??= { id, texture: id }
+        reg.itemOwners ??= Object.create(null)
+        reg.itemOwners[id] ??= 'core'
+    } catch {}
+}
 
 // Bloques decorativos que se atraviesan por completo. No son aire (se pueden
 // romper, guardar y dibujar), pero NO ofrecen pared ni suelo al jugador.
@@ -77,7 +115,10 @@ export const HARDNESS = Object.freeze({
     'labrada': 0.4, 'labrada-humeda': 0.4,
     'tronco': 0.9, 'wood': 0.8, 'trabajo': 0.9, 'cofre': 0.9,
     'cobblestone': 2.4, 'horno': 1.8, 'empanadillas': 1.8, 'Empanadillas': 1.8,
-    'carbon-mineral': 2.4, 'hierro-mineral': 3.2,
+    'carbon-mineral': 2.4, 'hierro-mineral': 3.2, 'cobre-mineral': 2.8,
+    // Etapa IV-B: transporte/máquinas (sólidos; el conducto es sólido como
+    // bloque aunque su tránsito interno sea un buffer, contrato §B).
+    'tolva': 1.2, 'conducto': 0.8, 'clasificador': 1.2, 'fabrica': 2.0, 'segadora': 1.5,
     'ladder': 0.3, 'tnt': 0.2, 'tnt-1': 0.2, 'tnt-2': 0.2, 'tienda': 0.8,
     'command': Infinity, 'bedrock': Infinity, 'bloque-comandos': Infinity,
 })
@@ -113,7 +154,7 @@ export function toolSpeedFor(heldId, blockId) {
         }
     } catch {}
     const stoneLike = ['cobblestone', 'horno', 'tierra', 'pasto', 'grass',
-        'labrada', 'labrada-humeda', 'carbon-mineral', 'hierro-mineral', 'empanadillas']
+        'labrada', 'labrada-humeda', 'carbon-mineral', 'hierro-mineral', 'cobre-mineral', 'empanadillas']
     switch (held) {
         case 'pico':
             return stoneLike.includes(block) ? 3 : 1
@@ -256,6 +297,9 @@ export function dropFor(block) {
         return ITEMS.carbon ? { type: ITEMS.carbon, amount: 1 } : null
     if (id === 'hierro-mineral')
         return ITEMS['hierro-crudo'] ? { type: ITEMS['hierro-crudo'], amount: 1 } : null
+    // Etapa IV-B: la mena de cobre suelta cobre-crudo (fundible a lingote).
+    if (id === 'cobre-mineral')
+        return ITEMS['cobre-crudo'] ? { type: ITEMS['cobre-crudo'], amount: 1 } : null
     if (id === 'papa-3' || id === 'papa-silvestre')
         return ITEMS.papa ? { type: ITEMS.papa, amount: 1 } : null
     if (id === 'zanahoria-3')
@@ -267,6 +311,36 @@ export function dropFor(block) {
     const type = BLOCKS[id] ?? BLOCKS[id.toLowerCase()] ?? ITEMS[id] ??
         (typeof block === 'object' ? block : null)
     return type ? { type, amount: 1 } : null
+}
+
+// --- Etapa IV-B: movilidad para mecanismos (§10 del contrato) ---
+// Todo bloque con estado por coordenada es inmóvil SIEMPRE (horno, cofre,
+// cmdblock, cultivos/labrada, máquinas y transporte, circuitos C, puertas y
+// pistones). El registro de mods de A (`registerBlockMobility`) puede declarar
+// movilidad por id: se lee defensivamente de getRegistries() en cada llamada
+// sin cachear, y solo manda sobre ids sin estado propio conocido.
+const IMMOBILE_IDS = new Set([
+    'command', 'bedrock', 'bloque-comandos', 'horno', 'cofre', 'trabajo',
+    'labrada', 'labrada-humeda',
+    'trigo', 'trigo-2', 'trigo-3', 'trigo-4',
+    'papa-1', 'papa-2', 'papa-3', 'zanahoria-1', 'zanahoria-2', 'zanahoria-3',
+    'tolva', 'conducto', 'clasificador', 'fabrica', 'segadora',
+    'puerta', 'puerta-abierta', 'piston', 'piston-adhesivo', 'plataforma',
+    'cable', 'cable-h', 'cable-v', 'cable-x',
+])
+
+export function movableFor(id) {
+    const key = idStr(id)
+    if (key == null || key === 'air')
+        return false
+    try {
+        const reg = getRegistries()
+        const declared = reg?.blockMobility?.[key] ?? reg?.mobilities?.[key] ??
+            reg?.blocks?.[key]?.movable
+        if (declared != null && !IMMOBILE_IDS.has(key))
+            return declared === true
+    } catch {}
+    return !IMMOBILE_IDS.has(key)
 }
 
 export default isSolidBlock

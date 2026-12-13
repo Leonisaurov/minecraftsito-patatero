@@ -38,8 +38,9 @@
 import { addHook, removeHook } from "../mods/api.js"
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
+import { BufferAdapter, metaKeyOf, normalizeStack } from "../game/containers.js"
 import {
-    getCrop, cropForStage, stageIndexAt, isSoilId, isWetSoilId,
+    getCrop, cropForStage, cropForSeed, stageIndexAt, isSoilId, isWetSoilId,
     adjacentToWater, soilBlockIdFor,
 } from "../game/crops.js"
 import { blockForId } from "./edits.js"
@@ -66,7 +67,8 @@ export function installFarms({ map, player, camera, world = null, worldId = null
     if (!map || !player)
         return {
             dispose() {}, clock: 0, farms: new Map(),
-            plantAt: () => false, tillAt: () => false, harvestAt: () => false,
+            plantAt: () => false, plantInto: () => false, tillAt: () => false,
+            harvestAt: () => false, harvestInto: () => false,
             materialize: () => null, save: () => false,
         }
 
@@ -285,28 +287,20 @@ export function installFarms({ map, player, camera, world = null, worldId = null
     }
 
     /**
-     * Plantar sobre la labrada (tx,ty): el llamador comprobó semilla en mano.
-     * Consume 1 semilla y crea el registro con la etapa 0 sobre el suelo.
+     * Núcleo de plantación compartido (Etapa IV-B): mismas comprobaciones y
+     * registro que el histórico `plantAt`; `takeSeed()` aporta (y consume)
+     * la semilla SOLO tras pasar todas las comprobaciones previas.
      */
-    const plantAt = (x, y, cropDef = null) => {
-        const tx = Math.floor(x), ty = Math.floor(y)
+    const plantCore = (tx, ty, def, takeSeed) => {
         const soilId = idAt(map, tx, ty)
-        if (!isSoilId(soilId))
+        if (!isSoilId(soilId) || !def || typeof takeSeed !== 'function')
             return false
-        const hand = player.hand
-        const def = cropDef ?? null
-        if (!def || !hand || !(hand.amount > 0))
-            return false
-        const aboveId = idAt(map, tx, ty + 1)
-        if (aboveId !== 'air')
+        if (idAt(map, tx, ty + 1) !== 'air')
             return false
         const stageType = resolveType(def.stages[0])
         if (!stageType)
             return false
-        const consumed = typeof player.inventory?.consume === 'function'
-            ? player.inventory.consume(hand, 1)
-            : false
-        if (!consumed)
+        if (!takeSeed())
             return false
         map.set_map({ x: tx, y: ty + 1 }, stageType, 'player')
         farms.set(keyOf(tx, ty + 1), {
@@ -325,11 +319,69 @@ export function installFarms({ map, player, camera, world = null, worldId = null
     }
 
     /**
-     * Cosechar la PLANTA (x,y) (etapa final madurada): entrega los drops de la
-     * tabla si todo cabe (pre-chequeo, nunca a medias), deja la labrada y
-     * purga el registro. Devuelve true solo si cosechó.
+     * Plantar sobre la labrada (tx,ty): el llamador comprobó semilla en mano.
+     * Consume 1 semilla y crea el registro con la etapa 0 sobre el suelo.
      */
-    const harvestAt = (x, y) => {
+    const plantAt = (x, y, cropDef = null) => {
+        const hand = player.hand
+        if (!cropDef || !hand || !(hand.amount > 0))
+            return false
+        return plantCore(Math.floor(x), Math.floor(y), cropDef, () =>
+            typeof player.inventory?.consume === 'function'
+                ? player.inventory.consume(hand, 1) : false)
+    }
+
+    /**
+     * Etapa IV-B: plantar consumiendo 1 semilla de un adaptador de destino
+     * (p. ej. el buffer de una segadora), con las mismas reglas que plantAt.
+     * Nunca inventa semillas: si el adaptador no tiene seedItem ni
+     * alternativas del cultivo, devuelve false sin tocar el mapa.
+     * `cropDef`: def, id de cultivo, o null (se deriva de la primera
+     * semilla que el adaptador pueda plantar).
+     */
+    const plantInto = (source, x, y, cropDef = null) => {
+        if (!source || typeof source.slots !== 'function' ||
+            typeof source.extract !== 'function' || typeof source.totalOf !== 'function')
+            return false
+        let def = null
+        if (typeof cropDef === 'string')
+            def = getCrop(cropDef)
+        else if (cropDef && typeof cropDef === 'object')
+            def = getCrop(cropDef.id) ?? cropDef
+        if (!def) {
+            for (const raw of source.slots()) {
+                const norm = normalizeStack(raw)
+                const found = norm ? cropForSeed(norm.id) : null
+                if (found) { def = found; break }
+            }
+        }
+        if (!def)
+            return false
+        const seedIds = [def.seedItem, ...(def.seedAlternatives ?? [])]
+        return plantCore(Math.floor(x), Math.floor(y), def, () => {
+            for (const seedId of seedIds) {
+                if (!(source.totalOf(seedId) > 0))
+                    continue
+                const slot = source.slots().map(s => normalizeStack(s))
+                    .find(s => s && s.id === seedId)
+                if (!slot)
+                    continue
+                const taken = source.extract(
+                    { id: slot.id, durability: slot.durability, meta: slot.meta }, 1)
+                if (taken && taken.amount >= 1)
+                    return true
+            }
+            return false
+        })
+    }
+
+    /**
+     * Núcleo de cosecha compartido (Etapa IV-B): mismas comprobaciones,
+     * rolls (misma probabilidad por drop) y purga que el histórico
+     * `harvestAt`; `deliver(rolls)` debe entregar TODO o devolver false
+     * sin dejar nada a medias, y solo entonces se tala la planta.
+     */
+    const harvestCore = (x, y, deliver) => {
         const px = Math.floor(x), py = Math.floor(y)
         const coord = keyOf(px, py)
         const rec = farms.get(coord)
@@ -351,13 +403,8 @@ export function installFarms({ map, player, camera, world = null, worldId = null
         }
         if (!rolls.length)
             return false
-        const inv = player.inventory
-        for (const roll of rolls) {
-            if (typeof inv?.canFit === 'function' && !inv.canFit(roll.type, roll.amount))
-                return false
-        }
-        for (const roll of rolls)
-            inv?.add_item?.(roll.type, roll.amount)
+        if (!deliver(rolls))
+            return false
         map.set_map({ x: px, y: py }, BLOCKS.air, 'player')
         farms.delete(coord)
         scheduleSave()
@@ -369,6 +416,67 @@ export function installFarms({ map, player, camera, world = null, worldId = null
             })
         } catch {}
         return true
+    }
+
+    /**
+     * Cosechar la PLANTA (x,y) (etapa final madurada): entrega los drops de la
+     * tabla si todo cabe (pre-chequeo, nunca a medias), deja la labrada y
+     * purga el registro. Devuelve true solo si cosechó.
+     */
+    const harvestAt = (x, y) => harvestCore(x, y, rolls => {
+        const inv = player.inventory
+        for (const roll of rolls) {
+            if (typeof inv?.canFit === 'function' && !inv.canFit(roll.type, roll.amount))
+                return false
+        }
+        for (const roll of rolls)
+            inv?.add_item?.(roll.type, roll.amount)
+        return true
+    })
+
+    /**
+     * Etapa IV-B: cosechar entregando los drops a un adaptador (p. ej. el
+     * buffer de una segadora) con las mismas reglas de rolls/pre-chequeo.
+     * Pre-chequeo agregado sobre una copia de las ranuras del destino; si
+     * la inserción real quedara corta, se extrae de vuelta lo insertado y
+     * la planta queda intacta. Nunca pierde ni duplica.
+     */
+    const harvestInto = (dst, x, y) => {
+        if (!dst || typeof dst.slots !== 'function' || typeof dst.insert !== 'function' ||
+            typeof dst.extract !== 'function')
+            return false
+        return harvestCore(x, y, rolls => {
+            const grouped = new Map()
+            for (const roll of rolls) {
+                const norm = normalizeStack({ id: idOf(roll.type), amount: roll.amount })
+                if (!norm)
+                    continue
+                const key = JSON.stringify([norm.id, metaKeyOf(norm.meta)])
+                const prev = grouped.get(key) ?? { ...norm, amount: 0 }
+                prev.amount += norm.amount
+                grouped.set(key, prev)
+            }
+            if (!grouped.size)
+                return false
+            const sim = new BufferAdapter({ slotCount: Math.max(1, dst.slots().length) })
+            sim.deserialize(dst.slots())
+            for (const group of grouped.values())
+                if (sim.insert(group) < group.amount)
+                    return false
+            const inserted = []
+            for (const group of grouped.values()) {
+                const moved = dst.insert(group)
+                if (moved > 0)
+                    inserted.push({ ...group, amount: moved })
+                if (moved < group.amount) {
+                    for (const done of inserted.reverse()) {
+                        try { dst.extract({ id: done.id, durability: done.durability, meta: done.meta }, done.amount) } catch {}
+                    }
+                    return false
+                }
+            }
+            return true
+        })
     }
 
     /** El bloque (x,y) se rompió: purga el cultivo afectado, si lo hay. */
@@ -406,7 +514,9 @@ export function installFarms({ map, player, camera, world = null, worldId = null
         advance: advanceClock,
         tillAt,
         plantAt,
+        plantInto,
         harvestAt,
+        harvestInto,
         materialize,
         onBlockBroken,
         has: (x, y) => farms.has(keyOf(x, y)),

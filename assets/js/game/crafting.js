@@ -2,7 +2,7 @@
 
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { getRegistries } from "../mods/api.js"
-import { isToolId, maxDurabilityFor } from "./blocks.js"
+import { idOf, isToolId, maxDurabilityFor } from "./blocks.js"
 
 const RECIPES = []
 
@@ -112,6 +112,39 @@ registe_recipe([
     [null, ITEMS['lingote-hierro'], null],
 ], { type: ITEMS.cubo, amount: 1 })
 
+// --- Etapa IV-B: cobre y componentes de automatización ---
+// Topes del contrato §12: ningún componente básico >2 lingotes de cobre ni
+// >1 de hierro. Cable: 2 lingotes → 3 cables (conducto/clasificador/fábrica/
+// segadora consumen cable, nunca metal en bruto por encima del tope).
+registe_recipe([
+    [ITEMS['lingote-cobre']],
+    [ITEMS['lingote-cobre']],
+], { type: ITEMS['cable-cobre'], amount: 3 })
+
+registe_recipe([
+    [BLOCKS.wood, ITEMS['lingote-hierro'], BLOCKS.wood],
+], { type: BLOCKS.tolva, amount: 1 })
+
+registe_recipe([
+    [ITEMS['cable-cobre'], ITEMS['cable-cobre']],
+], { type: BLOCKS.conducto, amount: 2 })
+
+registe_recipe([
+    [ITEMS['lingote-cobre']],
+    [ITEMS['cable-cobre']],
+], { type: BLOCKS.clasificador, amount: 1 })
+
+registe_recipe([
+    [BLOCKS.cobblestone, BLOCKS.cobblestone, BLOCKS.cobblestone],
+    [BLOCKS.cobblestone, ITEMS['cable-cobre'], BLOCKS.cobblestone],
+    [BLOCKS.cobblestone, BLOCKS.cobblestone, BLOCKS.cobblestone],
+], { type: BLOCKS.fabrica, amount: 1 })
+
+registe_recipe([
+    [BLOCKS.wood, stick, BLOCKS.wood],
+    [null, ITEMS['cable-cobre'], null],
+], { type: BLOCKS.segadora, amount: 1 })
+
 /** Resultado con durabilidad plena si es herramienta (Etapa III-B). */
 const withDurability = (type, amount) => {
     const out = { type, amount }
@@ -120,10 +153,27 @@ const withDurability = (type, amount) => {
     return out
 }
 
+const isEmptyNeed = need => need == null || (need?.id ?? need?.name) === 'air' || need === BLOCKS.air
+
+/** Clave estable de una receta (esquema por ids + resultado) para la fábrica. */
+export function recipeKeyOf(scheme, result) {
+    const encNeed = need => isEmptyNeed(need) ? null : (idOf(need) ?? need?.name ?? null)
+    const pattern = Array.isArray(scheme)
+        ? scheme.map(row => Array.isArray(row) ? row.map(encNeed) : encNeed(row))
+        : encNeed(scheme)
+    return JSON.stringify({ pattern, result: idOf(result?.type ?? result) ?? null, amount: result?.amount ?? 1 })
+}
+
 /**
-    * @param {Array<Array<import("./inventory.js").InventoryEntry>>} table
-    */
-export function process_recipe(table) {
+ * Matcher puro (Etapa IV-B): mismo algoritmo que `process_recipe` histórico
+ * (la mesa y la bolsa 2×2 no cambian de comportamiento), pero devuelve
+ * también la receta que casó, su clave y las celdas consumidas. Lo reutilizan
+ * la mesa (vía process_recipe) y la fábrica de shell/machines.js.
+ * @param {Array<Array<{type:any, amount:number}>>} table rejilla (hasta 3×3)
+ * @returns {{result:{type:any,amount:number,durability?:number}, key:string,
+ *   index:number, scheme:any, consumed:Array<{x:number,y:number}>}|null}
+ */
+export function matchRecipe(table, recipesOverride = null) {
     let items = 0
     // Coordenadas planas con -1 como "sin celda": Cord no acepta null y
     // evaluaría una referencia con tipo de medida null:null.
@@ -148,22 +198,26 @@ export function process_recipe(table) {
     }
 
     if (items === 0)
-        return {
-            type: BLOCKS.air,
-            amount: 0,
-        }
+        return null
 
     // Las recetas de mods viven en el registro central; sin esto `addRecipe`
     // parecía funcionar pero nunca afectaba al crafting real.
     const modRecipes = getRegistries()?.recipes ?? []
-    for (let scheme of [...RECIPES, ...modRecipes]) {
+    const all = recipesOverride ?? [...RECIPES, ...modRecipes]
+    for (let index = 0; index < all.length; index++) {
+        const scheme = all[index]
         const recipe = scheme[0]
         const crafted_item = scheme[1]
 
         if (!Array.isArray(recipe)) {
             if (items == 1) {
                 if (table[last_item.y][last_item.x].type == recipe) {
-                    return withDurability(crafted_item.type, crafted_item.amount)
+                    const result = withDurability(crafted_item.type, crafted_item.amount)
+                    return {
+                        result, index, scheme,
+                        key: recipeKeyOf(recipe, result),
+                        consumed: [{ x: last_item.x, y: last_item.y }],
+                    }
                 }
             }
             continue;
@@ -172,7 +226,6 @@ export function process_recipe(table) {
         // Un objeto de más no es un comodín: la rejilla debe contener exactamente
         // las celdas ocupadas de la receta (`null`/aire = vacía obligatoria),
         // o el resultado consumiría ingredientes ajenos.
-        const isEmptyNeed = need => need == null || (need?.id ?? need?.name) === 'air' || need === BLOCKS.air
         const recipe_items = recipe.reduce((count, row) =>
             count + row.filter(need => !isEmptyNeed(need)).length, 0)
         if (items !== recipe_items)
@@ -219,14 +272,63 @@ export function process_recipe(table) {
             }
         }
 
-        if (crafted)
-            return withDurability(
+        if (crafted) {
+            const result = withDurability(
                 BLOCKS[crafted_item.type?.name] ?? crafted_item.type,
                 crafted_item.amount)
+            const consumed = []
+            for (let i = 0; i < recipe.length; i++) {
+                const row = recipe[i]
+                const width = recipe.reduce((max, value) =>
+                    Math.max(max, Array.isArray(value) ? value.length : 0), 0)
+                for (let j = 0; j < width; j++) {
+                    const need = j < row.length ? row[j] : null
+                    if (!isEmptyNeed(need))
+                        consumed.push({ x: first_item.x + j, y: first_item.y + i })
+                }
+            }
+            return { result, index, scheme, key: recipeKeyOf(recipe, result), consumed }
+        }
     }
 
-    return {
-        type: BLOCKS.air,
-        amount: 0,
-    }
+    return null
+}
+
+/**
+ * @param {Array<Array<import("./inventory.js").InventoryEntry>>} table
+ */
+export function process_recipe(table) {
+    return matchRecipe(table)?.result ?? { type: BLOCKS.air, amount: 0 }
+}
+
+/** Recetas vigentes (core + mods) como descriptores para la fábrica/UI. */
+export function listRecipes() {
+    let modRecipes = []
+    try { modRecipes = getRegistries()?.recipes ?? [] } catch {}
+    return [...RECIPES, ...modRecipes].map((entry, index) => {
+        const scheme = entry[0]
+        const crafted = entry[1] ?? {}
+        const type = BLOCKS[crafted.type?.name] ?? crafted.type
+        const result = withDurability(type, crafted.amount ?? 1)
+        const ingredients = {}
+        const addNeed = need => {
+            if (isEmptyNeed(need))
+                return
+            const id = idOf(need) ?? need?.name
+            if (id)
+                ingredients[id] = (ingredients[id] ?? 0) + 1
+        }
+        if (Array.isArray(scheme))
+            for (const row of scheme)
+                if (Array.isArray(row)) row.forEach(addNeed)
+        else
+            addNeed(scheme)
+        return {
+            index,
+            key: recipeKeyOf(scheme, result),
+            scheme,
+            result: { id: idOf(type) ?? null, type, amount: result.amount, durability: result.durability },
+            ingredients,
+        }
+    })
 }

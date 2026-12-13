@@ -49,6 +49,8 @@ export const SMELT = new Map([
     ["papa", { inputCount: 1, output: ITEMS['papa-cocida'], count: 1, time: COOK_TIME }],
     ["huevo", { inputCount: 1, output: ITEMS['huevo-cocido'], count: 1, time: COOK_TIME }],
     ["hierro-crudo", { inputCount: 1, output: ITEMS['lingote-hierro'], count: 1, time: COOK_TIME }],
+    // Etapa IV-B: cobre-crudo → lingote-cobre (misma tabla core, sin reglas nuevas).
+    ["cobre-crudo", { inputCount: 1, output: ITEMS['lingote-cobre'], count: 1, time: COOK_TIME }],
 ])
 
 const positive = (value, fallback) => {
@@ -149,6 +151,23 @@ export class Furnace {
         this.cookTotal = COOK_TIME
         /** Sólo cambia cuando cambia el CONTENIDO (no cada tick de llama). */
         this.revision = 0
+        // Etapa IV-B (aditivo): meta opaca por ranura para el adaptador de
+        // automatización; el horno vanilla nunca la lee. amount<=0 ⇒ se ignora.
+        this.inputMeta = undefined
+        this.fuelMeta = undefined
+        this.outputMeta = undefined
+    }
+
+    /** Contenido actual por ranura (aditivo para adaptadores/persistencia). */
+    contents() {
+        const out = []
+        if (this.inputAmount > 0)
+            out.push({ slot: 'input', type: this.inputType, amount: this.inputAmount, meta: this.inputMeta })
+        if (this.fuelAmount > 0)
+            out.push({ slot: 'fuel', type: this.fuelType, amount: this.fuelAmount, meta: this.fuelMeta })
+        if (this.outputAmount > 0)
+            out.push({ slot: 'output', type: this.outputType, amount: this.outputAmount, meta: this.outputMeta })
+        return out
     }
 
     bump() { this.revision++ }

@@ -21,7 +21,7 @@ const clampDurability = value => {
  * campo si existe; herramienta sin campo = nueva (usos plenos de su tipo,
  * espejo de `effectiveDurability` de la bolsa). `null` si no es herramienta.
  */
-const slotDurability = slot => {
+export const slotDurability = slot => {
     if (!slot)
         return null
     const max = maxDurabilityFor(slot.type)
@@ -30,9 +30,33 @@ const slotDurability = slot => {
     return slot.durability == null ? max : clampDurability(slot.durability)
 }
 
-/** ¿Fusionan en la misma ranura? Mismo id y (en herramientas) misma durabilidad efectiva. */
-const sameStackSlot = (slot, type, durability = undefined) => {
+/** Clave canónica de meta (JSON con claves ordenadas) para comparar stacks. */
+export const metaKeyOf = meta => {
+    if (meta === undefined || meta === null)
+        return ''
+    const seen = new Set()
+    const enc = value => {
+        if (value === null || typeof value !== 'object')
+            return JSON.stringify(value) ?? 'null'
+        if (seen.has(value))
+            return '"<circular>"'
+        seen.add(value)
+        const out = Array.isArray(value)
+            ? `[${value.map(enc).join(',')}]`
+            : `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${enc(value[k])}`).join(',')}}`
+        seen.delete(value)
+        return out
+    }
+    try { return enc(meta) } catch { return '\u0000invalid' }
+}
+
+const metaEqual = (a, b) => metaKeyOf(a) === metaKeyOf(b)
+
+/** ¿Fusionan en la misma ranura? Mismo id, (en herramientas) misma durabilidad efectiva y misma meta. */
+export const sameStackSlot = (slot, type, durability = undefined, meta = undefined) => {
     if (!slot || idOf(slot.type) !== idOf(type))
+        return false
+    if (!metaEqual(slot.meta, meta))
         return false
     if (!isToolId(type))
         return true
@@ -71,7 +95,7 @@ export class Chest {
         for (const slot of this.slots) {
             if (remaining <= 0)
                 break
-            if (slot && sameStackSlot(slot, type, opts.durability) && slot.amount < limit) {
+            if (slot && sameStackSlot(slot, type, opts.durability, opts.meta) && slot.amount < limit) {
                 const put = Math.min(limit - slot.amount, remaining)
                 slot.amount += put
                 remaining -= put
@@ -83,6 +107,9 @@ export class Chest {
                 const slot = { type, amount: put }
                 if (isToolId(type) && opts.durability != null)
                     slot.durability = clampDurability(opts.durability)
+                if (opts.meta != null) {
+                    try { slot.meta = JSON.parse(JSON.stringify(opts.meta)) } catch {}
+                }
                 this.slots[i] = slot
                 remaining -= put
             }
@@ -114,12 +141,76 @@ export class Chest {
         return taken
     }
 
-    /** Entradas no vacías como lista {type, amount, durability?}. */
+    /** Entradas no vacías como lista {type, amount, durability?, meta?}. */
     contents() {
         return this.slots.filter(slot => slot && slot.amount > 0)
-            .map(slot => slot.durability != null
-                ? { type: slot.type, amount: slot.amount, durability: slot.durability }
-                : { type: slot.type, amount: slot.amount })
+            .map(slot => {
+                const out = { type: slot.type, amount: slot.amount }
+                if (slot.durability != null)
+                    out.durability = slot.durability
+                if (slot.meta != null) {
+                    try { out.meta = JSON.parse(JSON.stringify(slot.meta)) } catch {}
+                }
+                return out
+            })
+    }
+
+    /**
+     * Etapa IV-B: extrae hasta `amount` de UN grupo exacto (id, durabilidad
+     * efectiva, meta) que casa con `filter` (string id o {id|type, durability?,
+     * meta?}). Devuelve {type, amount, durability?, meta?} o null. Nunca
+     * mezcla grupos: si el primer grupo que casa tiene menos de lo pedido,
+     * devuelve lo que tenga (el llamador atómico simula antes de extraer).
+     */
+    extractSlot(filter, amount = 1) {
+        const want = Math.floor(Number(amount) || 0)
+        if (!(want > 0) || filter == null)
+            return null
+        const fid = typeof filter === 'string' ? filter
+            : (typeof filter.id === 'string' ? filter.id : idOf(filter.type ?? filter.item ?? filter))
+        if (!fid || fid === 'air')
+            return null
+        const hasDur = filter && typeof filter === 'object' && filter.durability != null
+        const hasMeta = filter && typeof filter === 'object' && 'meta' in filter
+        let group = null
+        for (const slot of this.slots) {
+            if (!slot || slot.amount <= 0 || idOf(slot.type) !== fid)
+                continue
+            if (hasDur && slotDurability(slot) !== clampDurability(filter.durability))
+                continue
+            if (hasMeta && !metaEqual(slot.meta, filter.meta))
+                continue
+            group = slot
+            break
+        }
+        if (!group)
+            return null
+        const gDur = slotDurability(group)
+        const gMeta = group.meta
+        let remaining = want
+        let taken = 0
+        for (let i = 0; i < this.slots.length && remaining > 0; i++) {
+            const slot = this.slots[i]
+            if (!slot || slot.amount <= 0 || idOf(slot.type) !== fid ||
+                slotDurability(slot) !== gDur || !metaEqual(slot.meta, gMeta))
+                continue
+            const put = Math.min(slot.amount, remaining)
+            slot.amount -= put
+            remaining -= put
+            taken += put
+            if (slot.amount <= 0)
+                this.slots[i] = null
+        }
+        if (taken <= 0)
+            return null
+        this.bump()
+        const out = { type: group.type, amount: taken }
+        if (gDur != null)
+            out.durability = gDur
+        if (gMeta != null) {
+            try { out.meta = JSON.parse(JSON.stringify(gMeta)) } catch {}
+        }
+        return out
     }
 
     clear() {
@@ -136,6 +227,10 @@ export class Chest {
             // (ausente = pleno de su tipo al restaurar, como en inventory).
             if (slot.durability != null && isToolId(slot.type))
                 cell.durability = clampDurability(slot.durability)
+            // Meta opaca (Etapa IV-B): solo si existe, aditivo para formatos viejos.
+            if (slot.meta != null) {
+                try { cell.meta = JSON.parse(JSON.stringify(slot.meta)) } catch {}
+            }
             return cell
         })
     }
@@ -157,6 +252,9 @@ export class Chest {
                 const slot = { type, amount: Math.min(CHEST_MAX_STACK, amount) }
                 if (isToolId(type) && cell.durability != null)
                     slot.durability = clampDurability(cell.durability)
+                if (cell.meta != null) {
+                    try { slot.meta = JSON.parse(JSON.stringify(cell.meta)) } catch {}
+                }
                 this.slots[i] = slot
             }
         }

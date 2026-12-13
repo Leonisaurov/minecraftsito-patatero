@@ -152,6 +152,9 @@ export class Map {
         this.nTemp = noise('temp')
         this.nCueva = noise('cueva')
         this.nMena = noise('mena')
+        // Etapa IV-B: capa propia de la mena de cobre (sembrar por nombre no
+        // desplaza las capas históricas `mena`/`dirt`/`patch-biome`).
+        this.nCobre = noise('cobre-mena')
         this.nDirt = noise('dirt')
         // Etapa III (C): capa de parches del bioma `patatero`. Capa NUEVA
         // (`alea(seed:'patch-biome')`): no desplaza ninguna semilla de las
@@ -519,6 +522,15 @@ export class Map {
         const depth = h - y
         if (depth >= 2 && depth <= 10 && y > 2 && this.nMena(x / 4, y / 4) > 0.84)
             return BLOCKS['carbon-mineral']
+        // Etapa IV-B: cobre en franja media (5–14 bajo superficie, entre el
+        // carbón somero y el hierro profundo), con ruido propio. Se evalúa
+        // DESPUÉS del carbón (donde el carbón ya casó, no cambia nada) y
+        // ANTES del hierro: el único solape posible es una celda que habría
+        // sido hierro y pasa a cobre si el ruido de cobre casa antes; el
+        // resto de celdas de carbón/hierro/empanadillas conservan su salida.
+        // Documentado aquí según el contrato §B de Etapa IV.
+        if (depth >= 5 && depth <= 14 && y > 2 && this.nCobre(x / 4 + 37, y / 4 - 11) > 0.85)
+            return BLOCKS['cobre-mineral']
         if (depth >= 7 && (depth > 12 || y <= 4) && y > 0 && this.nMena(x / 3 + 10, y / 3) > 0.88)
             return BLOCKS['hierro-mineral']
         if (y < h && y >= h - 4 && this.nMena(x / 5, y / 5) > 0.86)
