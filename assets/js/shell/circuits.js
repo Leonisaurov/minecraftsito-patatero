@@ -889,7 +889,11 @@ export function installCircuits(options = {}) {
 
     function roseSinceFn(x, y, sinceTick) {
         const since = Number(sinceTick)
-        const from = Number.isFinite(since) ? Math.floor(since) : 0
+        // Entrada inválida (NaN, undefined, negativa…) NO es «desde el origen»:
+        // devolver false evita flancos fantasma sobre históricos lejanos.
+        if (!Number.isFinite(since) || since < 0)
+            return false
+        const from = Math.floor(since)
         for (const node of nodesAt(Math.floor(Number(x)), Math.floor(Number(y)))) {
             if (node.riseTick !== null && node.riseTick !== undefined && node.riseTick > from)
                 return true

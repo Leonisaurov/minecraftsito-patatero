@@ -13,7 +13,7 @@ const BASE = (process.argv[2] ?? 'http://127.0.0.1:8981/').replace(/\/*$/, '/')
 const EVID = process.env.CIRCUITS_EVIDENCE ?? '/data/home/Develop/.tmp/etapa4-evidence/a'
 let pass = 0, fail = 0
 const check = (name, ok, detail = '') => {
-    console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + String(detail).slice(0, 500) : ''}`)
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + String(detail).slice(0, 4000) : ''}`)
     ok ? pass++ : fail++
 }
 
@@ -508,8 +508,9 @@ async function main() {
           const before = C.powerAt(7, 14)
           C.step()
           const afterOneTick = C.powerAt(7, 14)
-          // Con potencia 0 el tick de señales rearma el flanco antes de reponer la fuente.
-          await window.__game.shell.commandBlock.tickSignals()
+          // Sin muestreo aquí: el cable se retira y la fuente se repone en el
+          // mismo evaluate síncrono; el flanco de la fuente es el que debe
+          // contar (un tickSignals aquí consumiría la subida del cable).
           C.removeAt(7, 14)
           C.placeAt(7, 14, 'fuente-senal')
           C.step()
@@ -526,6 +527,9 @@ async function main() {
         // ANTES de que tickSignals vuelva a muestrear esa tesela.
         const pulseMissed = await ev(`(async () => {
           const C = window.__C
+          // Salida del bloque al sur (sin cable ahí): su pulso de salida ya
+          // no realimenta el cable oeste de entrada en las fases siguientes.
+          window.__game.shell.commandBlock.configure(8, 14, { facing: 'north' })
           await window.__game.shell.commandBlock.tickSignals()
           const seenTick = C.stats().tick
           C.removeAt(7, 14)
@@ -543,8 +547,76 @@ async function main() {
             pulseMissed.rose === true && pulseMissed.cableNow === 0 && pulseMissed.tickNow > pulseMissed.seenTick,
             JSON.stringify(pulseMissed))
         const scoreAfterPulse = await pollScore(14)
+        const seenAfterPulse = await ev(`window.__game.shell.commandBlock.signalState?.()`)
         check('signal-edge: el pulso entre muestreos dispara igualmente el cmdblock (13->14)',
-            scoreAfterPulse === 14, String(scoreAfterPulse))
+            scoreAfterPulse === 14, JSON.stringify(seenAfterPulse))
+
+        // Fantasma: un bloque NUEVO armado en edge tras un flanco histórico
+        // (señal ya a 0) no debe ejecutar; roseSince inválido ⇒ false.
+        const phantom = await ev(`(async () => {
+          const C = window.__C
+          const frame = window.__game.frame
+          const cb0 = window.__game.shell.commandBlock
+          const snap = label => ({
+            label, tick: C.stats().tick,
+            mainLastSeen: cb0.signalState?.().lastSeenTick?.['8,14'] ?? null,
+            mainRuns: cb0.get(8, 14)?.runCount ?? null,
+            roseW223: C.roseSince(7, 14, 223), roseW219: C.roseSince(7, 14, 219),
+            roseN: C.roseSince(8, 15, 223), roseS: C.roseSince(8, 13, 223), roseE: C.roseSince(9, 14, 223),
+            westLevel: C.powerAt(7, 14),
+          })
+          const snaps = [snap('start')]
+          C.placeAt(6, 17, 'fuente-senal')
+          C.placeAt(7, 17, 'cable')
+          for (let i = 0; i < 3; i++) C.step()
+          snaps.push(snap('afterHistSteps'))
+          const histRose = C.roseSince(7, 17, 0)
+          C.removeAt(6, 17)
+          for (let i = 0; i < 2; i++) C.step()
+          snaps.push(snap('afterFallSteps'))
+          const cableOff = C.powerAt(7, 17)
+          const editsMod = await import('/assets/js/shell/edits.js')
+          frame.map.set_map({ x: 8, y: 17 }, editsMod.blockForId('bloque-comandos'), 'mod')
+          const cb = window.__game.shell.commandBlock
+          const mainRunsBefore = cb.get(8, 14)?.runCount ?? null
+          cb.configure(8, 17, {
+            text: 'scoreboard players add jugador puntos 1',
+            mode: 'impulse', trigger: 'signal-edge', facing: 'east',
+          })
+          const tickCfg = C.stats().tick
+          await cb.tickSignals()
+          return {
+            histRose, cableOff, tickCfg, tickNow: C.stats().tick,
+            roseAtCfg: C.roseSince(7, 17, tickCfg),
+            mainRunsBefore, mainRunsAfter: cb.get(8, 14)?.runCount ?? null,
+            newRuns: cb.get(8, 17)?.runCount ?? null, snaps,
+            roseValid0: C.roseSince(7, 17, 0),
+            roseInvalid: [C.roseSince(7, 17, NaN), C.roseSince(7, 17, undefined), C.roseSince(7, 17, -1)],
+          }
+        })()`)
+        check('roseSince: entrada inválida (NaN/undefined/-1) ⇒ false; válida 0 recuerda el flanco histórico',
+            phantom.histRose === true && phantom.roseValid0 === true &&
+            phantom.roseInvalid.every(v => v === false),
+            JSON.stringify(phantom))
+        await sleep(450)
+        const scorePhantom = await ev(`window.__commands.execute('/scoreboard players get jugador puntos')`)
+        check('signal-edge fantasma: bloque armado tras el flanco histórico con señal a 0 NO ejecuta',
+            phantom.cableOff === 0 && /14/.test(String(scorePhantom)) && !/15/.test(String(scorePhantom)),
+            String(scorePhantom))
+        await ev(`(async () => {
+          const C = window.__C
+          C.placeAt(6, 17, 'fuente-senal')
+          for (let i = 0; i < 3; i++) C.step()
+          await window.__game.shell.commandBlock.tickSignals()
+          return true
+        })()`)
+        const scoreAfterNewFlank = await pollScore(15)
+        check('signal-edge tras el fantasma: un flanco NUEVO sí ejecuta (14->15)',
+            scoreAfterNewFlank === 15, String(scoreAfterNewFlank))
+        await sleep(400)
+        const scoreFlankOnce = await ev(`window.__commands.execute('/scoreboard players get jugador puntos')`)
+        check('signal-edge tras el fantasma: ejecuta una sola vez por flanco',
+            /15/.test(String(scoreFlankOnce)) && !/16/.test(String(scoreFlankOnce)), String(scoreFlankOnce))
 
         // --- Registro de componente de mod + rollback ---------------------------------------------------------------
         const modReg = await ev(`(async () => {

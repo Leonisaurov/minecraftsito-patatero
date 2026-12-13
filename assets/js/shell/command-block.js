@@ -101,6 +101,21 @@ export function installCommandBlock(options = {}) {
         }
     }
 
+    // Tick lógico actual de circuits (null si el host aún no está): es la
+    // base del edge al entrar en signal-edge, para no disparar por flancos
+    // históricos ya pasados (ejecución fantasma).
+    const currentCircuitsTick = () => {
+        try {
+            const circuits = circuitsFacade()
+            if (!circuits)
+                return null
+            const t = Number(circuits.stats?.().tick ?? circuits.tick)
+            return Number.isFinite(t) ? t : null
+        } catch {
+            return null
+        }
+    }
+
     const services = {
         runCommand,
         getBlockId: (x, y) => blockIdAt(x, y),
@@ -260,8 +275,16 @@ export function installCommandBlock(options = {}) {
             current.trigger = nextIn(COMMAND_BLOCK_TRIGGERS, current.trigger)
             triggerButton.set_text(`Disparo: ${current.trigger}`)
             if (current.trigger === 'signal-edge' || current.trigger === 'signal-level') {
-                prevSignal.delete(`${currentCoord.x},${currentCoord.y}`)
-                lastSeenTick.delete(`${currentCoord.x},${currentCoord.y}`)
+                const key = `${currentCoord.x},${currentCoord.y}`
+                prevSignal.delete(key)
+                // Al entrar en edge la base es AHORA, no el origen: borrarla
+                // haría que roseSince(…, 0) disparara por cualquier flanco
+                // histórico aunque la señal esté a 0 (fantasma).
+                const now = currentCircuitsTick()
+                if (now !== null)
+                    lastSeenTick.set(key, now)
+                else
+                    lastSeenTick.delete(key)
             }
             scheduleSave()
             overlay.invalidate?.()
@@ -521,13 +544,21 @@ export function installCommandBlock(options = {}) {
                 const power = adjacentPower(circuits, entry.x, entry.y)
                 const key = entry.key
                 const prev = prevSignal.get(key) ?? 0
+                // Tick en el MOMENTO de muestrear este bloque (no el de la
+                // invocación): una invocación async puede abarcar steps de
+                // circuits, y una base stale dejaría flancos ya ejecutados
+                // por consumir (re-disparo fantasma en el siguiente muestreo).
+                const tickNow = currentCircuitsTick() ?? circuitsTick
                 let due
                 if (state.trigger === 'signal-level') {
                     due = power > 0
                 } else if (typeof circuits.roseSince === 'function') {
                     // Edge por flancos registrados en circuits: un pulso de
                     // 1 tick entre dos muestreos de este reloj no se pierde.
-                    const seen = lastSeenTick.get(key) ?? 0
+                    // Sin base registrada (bloque nuevo/recreado) la base es
+                    // el tick ACTUAL, nunca 0: los flancos históricos no
+                    // disparan un edge que no estaba armado.
+                    const seen = lastSeenTick.get(key) ?? tickNow
                     let rose = false
                     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
                         try {
@@ -541,10 +572,10 @@ export function installCommandBlock(options = {}) {
                 } else {
                     due = signalDue(state, power, prev)
                 }
-                // El muestreo consume los flancos hasta circuitsTick (también
+                // El muestreo consume los flancos hasta tickNow (también
                 // si luego no hay texto o el presupuesto no da, igual que el
                 // borde clásico de prevSignal).
-                lastSeenTick.set(key, circuitsTick)
+                lastSeenTick.set(key, tickNow)
                 if (!due) {
                     prevSignal.set(key, power)
                     continue
@@ -587,6 +618,16 @@ export function installCommandBlock(options = {}) {
         configure(x, y, patch = {}) {
             const coord = x && typeof x === 'object' ? { x: Math.floor(x.x), y: Math.floor(x.y) } : { x: Math.floor(x), y: Math.floor(y) }
             const state = blocks.configure(coord.x, coord.y, patch)
+            if (patch.trigger === 'signal-edge' || patch.trigger === 'signal-level') {
+                // Entrar en edge por API: base en el tick actual (mismo
+                // criterio que el botón del panel), nunca en el origen.
+                const key = `${coord.x},${coord.y}`
+                const now = currentCircuitsTick()
+                if (now !== null)
+                    lastSeenTick.set(key, now)
+                else
+                    lastSeenTick.delete(key)
+            }
             if (currentCoord && currentCoord.x === coord.x && currentCoord.y === coord.y) {
                 input.setValue(state.text ?? '')
                 refreshSelectors()
@@ -609,6 +650,11 @@ export function installCommandBlock(options = {}) {
         },
         list: () => blocks.list(),
         tickSignals,
+        // Diagnóstico del edge por señal (previsto para depuración/orquestador).
+        signalState: () => ({
+            prev: Object.fromEntries(prevSignal),
+            lastSeenTick: Object.fromEntries(lastSeenTick),
+        }),
         adjacentPower: (x, y) => {
             const circuits = circuitsFacade()
             return circuits ? adjacentPower(circuits, Math.floor(Number(x)), Math.floor(Number(y))) : 0
