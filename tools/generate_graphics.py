@@ -1497,9 +1497,18 @@ def _mech_glyph(g, kind):
     """Refuerzo central por componente (sobre _mech_panel)."""
     gold, teal, red = C(GOLD[2]), C("#63e6d5"), C("#e35a4a")
     ink = C("#f2d484")
-    if kind in ("compuerta-and", "compuerta-or", "compuerta-xor", "memoria-sr"):
+    if kind == "compuerta-xor":
+        # IV-C/7: aspa grande legible (antes "XOR" en 3px se leía como OR).
+        for (x0, y0, x1, y1) in [(7, 6, 17, 18), (17, 6, 7, 18)]:
+            g.line(x0, y0, x1, y1, gold)
+            g.line(x0, y0 + 1, x1, y1 + 1, gold)
+            g.line(x0 + 1, y0, x1 + 1, y1, C("#fff1bd"))
+        g.rect(2, 8, 4, 1, teal); g.rect(2, 12, 4, 1, teal); g.rect(2, 16, 4, 1, teal)
+        g.rect(18, 11, 4, 2, gold)
+        return
+    if kind in ("compuerta-and", "compuerta-or", "memoria-sr"):
         word = {"compuerta-and": "AND", "compuerta-or": "OR",
-                "compuerta-xor": "XOR", "memoria-sr": "SR"}[kind]
+                "memoria-sr": "SR"}[kind]
         text(g, 12 - 2 * len(word), 9, word, ink)
         g.rect(3, 11, 3, 1, teal); g.rect(3, 15, 3, 1, teal)
         g.rect(18, 13, 4, 1, gold)
@@ -1657,13 +1666,14 @@ def door_block(open_):
     if open_:
         # Abierta: fondo TRANSPARENTE (se ve el mundo a través); quedan la
         # hoja abatida al borde izquierdo y las jambas superior/derecha.
-        g.rect(1, 1, 3, 22, C(WOOD[2]))
+        g.frame(0, 0, 24, 24, C("#2e1f12"))  # IV-C/7: marco oscuro de contraste
+        g.rect(1, 1, 3, 22, C(WOOD[3]))
         g.rect(1, 1, 3, 2, C(WOOD[4]))
         for y in (5, 11, 17):
-            g.rect(1, y, 4, 2, C(WOOD[1]))
-        g.rect(21, 1, 2, 22, C(WOOD[0]))  # jamba derecha
-        g.rect(1, 0, 22, 2, C(WOOD[0]))   # dintel
-        g.rect(1, 22, 22, 1, C(WOOD[0]))  # umbral
+            g.rect(1, y, 4, 2, C(WOOD[2]))
+        g.rect(21, 1, 2, 22, C(WOOD[2]))  # jamba derecha
+        g.rect(1, 0, 22, 2, C(WOOD[2]))   # dintel
+        g.rect(1, 22, 22, 1, C(WOOD[2]))  # umbral
         g.ellipse(4, 12, 1.2, 1.2, C(GOLD[2])); g.set(4, 12, C("#3a2718"))
         return g
     g.rect(0, 0, 24, 24, C("#2e1f12"))

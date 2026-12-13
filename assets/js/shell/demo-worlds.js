@@ -57,12 +57,14 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
     const registry = getRegistries()?.blocks ?? {}
     const graphic = name => BLOCKS[name] ?? registry[name] ?? ITEMS[name] ?? null
     const placed = []
+    const putPositions = []
     const put = (x, y, name) => {
         const g = graphic(name)
         if (!g)
             return false
         map.set_map(new Cord(x, y), g, 'mod')
         placed.push(name)
+        putPositions.push({ x, y, name })
         return true
     }
     const give = (name, n = 1) => {
@@ -216,16 +218,17 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
             break
     }
 
-    // Facade de mecanismos para que facing/pistón/puerta queden registrados
-    // aunque la demo se instale antes que mechanisms (observe() también
-    // registra al colocar, pero el facing necesita setAt explícito).
+    // Facade de mecanismos para que facing/pistón/puerta/plataforma queden
+    // registrados aunque la demo se instale antes que mechanisms
+    // (observe() también registra al colocar, pero el facing necesita
+    // setAt explícito). IV-C/5: se iteran los pares REALES de put()
+    // ({x,y,name}); antes se desestructuraba placed.entries() como
+    // [x,y,name] y el bucle era un no-op.
     try {
         const m = mech()
         if (m) {
-            for (const [x, y, name] of placed.entries()) {
-                void name
-                m.at?.(x, y)
-            }
+            for (const p of putPositions)
+                m.setAt?.(p.x, p.y, {})
         }
     } catch {}
 

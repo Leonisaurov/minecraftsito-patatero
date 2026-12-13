@@ -31,6 +31,12 @@ const installExpr = `window.__installMech = async () => {
       levels: new Map(), cfg: new Map(), inspectOn: false,
       powerAt(x, y) { return this.levels.get(x + ',' + y) ?? 0 },
       levelAt(x, y) { return this.powerAt(x, y) },
+      // Stub simple de la facade real de A: potencia que las vecinas
+      // entregan hacia (x,y) (en el stub, máx. de tesela y vecinas).
+      powerInto(x, y) {
+        return Math.max(this.powerAt(x, y), this.powerAt(x + 1, y), this.powerAt(x - 1, y),
+          this.powerAt(x, y + 1), this.powerAt(x, y - 1))
+      },
       at(x, y) { return this.cfg.get(x + ',' + y) ?? null },
       configure(x, y, patch) {
         const k = x + ',' + y
@@ -283,6 +289,196 @@ async function main() {
             wrench.c1 && wrench.id1 === 'cable-h' && wrench.id2 === 'cable-v' && wrench.id3 === 'cable-x',
             JSON.stringify(wrench))
 
+        // --- IV-C/1: ocupante puro de la celda destino ---
+        const destBlocked = await evaluate(`(async () => {
+          __teleport(16, 8)
+          __put(84, 8, 'piston')
+          window.__mech.setAt(84, 8, { facing: 0 })
+          __put(85, 8, 'cobblestone'); __put(86, 8, 'air'); __put(87, 8, 'cobblestone')
+          const before = __countRect(84, 88, 8, 8)
+          __teleport(86.1, 8)
+          await new Promise(r => setTimeout(r, 250))
+          __circ.set(84, 8, 15)
+          await new Promise(r => setTimeout(r, 600))
+          const res = { before, after: __countRect(84, 88, 8, 8), at: window.__mech.at(84, 8), px: __game.frame.player.position.x }
+          __circ.set(84, 8, 0)
+          return res
+        })()`)
+        check('IV-C/1 destino ocupado bloqueado: jugador solo en destino con pared detrás ⇒ jammed, nada se mueve',
+            destBlocked.at?.jammed === true && destBlocked.at?.extended === false &&
+            destBlocked.after?.cobblestone === 2 &&
+            JSON.stringify(destBlocked.before) === JSON.stringify(destBlocked.after) &&
+            destBlocked.px > 85.7 && destBlocked.px < 86.6,
+            JSON.stringify(destBlocked))
+        const destFree = await evaluate(`(async () => {
+          __teleport(16, 8)
+          __put(90, 8, 'piston')
+          window.__mech.setAt(90, 8, { facing: 0 })
+          __put(91, 8, 'cobblestone'); __put(92, 8, 'air'); __put(93, 8, 'air')
+          __teleport(92.1, 8)
+          await new Promise(r => setTimeout(r, 250))
+          __circ.set(90, 8, 15)
+          await new Promise(r => setTimeout(r, 550))
+          const res = { at91: __idAt(91, 8), at92: __idAt(92, 8), px: __game.frame.player.position.x, at: window.__mech.at(90, 8) }
+          __circ.set(90, 8, 0)
+          return res
+        })()`)
+        check('IV-C/1 destino ocupado desplazable: empuja y el ocupante viaja +1',
+            destFree.at92 === 'cobblestone' && destFree.at?.extended === true && destFree.px > 92.8 && destFree.px < 93.6,
+            JSON.stringify(destFree))
+        const destEntity = await evaluate(`(async () => {
+          await new Promise(r => setTimeout(r, 300))
+          __teleport(94, 8)
+          __put(96, 8, 'piston')
+          window.__mech.setAt(96, 8, { facing: 0 })
+          __put(97, 8, 'cobblestone'); __put(98, 8, 'air'); __put(99, 8, 'cobblestone')
+          const e = __game.shell.entities?.spawn?.('gallina', 98.1, 8)
+          if (!e) return { spawned: false }
+          e.behaviorState = { mode: 'idle', timer: 99 }
+          __circ.set(96, 8, 15)
+          await new Promise(r => setTimeout(r, 650))
+          const res = { spawned: true, at97: __idAt(97, 8), at98: __idAt(98, 8), at: window.__mech.at(96, 8), ex: __game.shell.entities.get(e.uid)?.x ?? null }
+          __circ.set(96, 8, 0)
+          try { __game.shell.entities.despawn(e.uid) } catch {}
+          return res
+        })()`)
+        check('IV-C/1 destino ocupado por entidad bloqueada: jammed sin mover el bloque',
+            destEntity.spawned && destEntity.at97 === 'cobblestone' && destEntity.at98 === 'air' &&
+            destEntity.at?.jammed === true && destEntity.at?.extended === false,
+            JSON.stringify(destEntity))
+
+        // --- IV-C/2: destino stateful nunca se sobrescribe ---
+        const statefulDest = await evaluate(`(async () => {
+          await new Promise(r => setTimeout(r, 300))
+          __teleport(100, 8)
+          __put(102, 8, 'piston')
+          window.__mech.setAt(102, 8, { facing: 0 })
+          __put(103, 8, 'cobblestone'); __put(104, 8, 'puerta-abierta')
+          // manualOpen para que la propia puerta no se cierre sin señal
+          // durante la espera (su host la cerraría legítimamente).
+          window.__mech.setAt(104, 8, { manualOpen: true })
+          await new Promise(r => setTimeout(r, 250))
+          const beforeDoor = __countRect(102, 105, 8, 8)
+          __circ.set(102, 8, 15)
+          await new Promise(r => setTimeout(r, 550))
+          const doorRes = { after: __countRect(102, 105, 8, 8), at: window.__mech.at(102, 8), id104: __idAt(104, 8) }
+          __circ.set(102, 8, 0)
+          __teleport(105, 8)
+          __put(107, 8, 'piston')
+          window.__mech.setAt(107, 8, { facing: 0 })
+          __put(108, 8, 'cobblestone'); __put(109, 8, 'trigo-4')
+          __circ.set(107, 8, 15)
+          await new Promise(r => setTimeout(r, 550))
+          const cropRes = { at108: __idAt(108, 8), at109: __idAt(109, 8), at: window.__mech.at(107, 8) }
+          __circ.set(107, 8, 0)
+          return { beforeDoor, doorRes, cropRes }
+        })()`)
+        check('IV-C/2 empujar contra puerta-abierta (stateful, destino): jammed, nada sobrescrito',
+            statefulDest.doorRes.id104 === 'puerta-abierta' && statefulDest.doorRes.at?.jammed === true &&
+            JSON.stringify(statefulDest.beforeDoor) === JSON.stringify(statefulDest.doorRes.after),
+            JSON.stringify(statefulDest))
+        check('IV-C/2 empujar contra trigo-4 maduro (cultivo stateful): jammed y el cultivo sigue ahí',
+            statefulDest.cropRes.at109 === 'trigo-4' && statefulDest.cropRes.at108 === 'cobblestone' &&
+            statefulDest.cropRes.at?.jammed === true,
+            JSON.stringify(statefulDest.cropRes))
+
+        // --- IV-C/3: setFacing re-ancla la plataforma ---
+        const reanchorA = await evaluate(`(async () => {
+          await new Promise(r => setTimeout(r, 300))
+          __teleport(110, 8)
+          __put(112, 8, 'plataforma')
+          window.__mech.setAt(112, 8, { facing: 0, origin: { x: 112, y: 8 } })
+          for (let tx = 112; tx <= 115; tx++) __circ.set(tx, 8, 15)
+          let tile3 = null
+          for (let i = 0; i < 24; i++) {
+            await new Promise(r => setTimeout(r, 250))
+            tile3 = [112, 113, 114, 115].find(tx => window.__mech.at(tx, 8)?.off === 3) ?? null
+            if (tile3 != null) break
+          }
+          return { tile3, atRotOff: window.__mech.at(115, 8)?.off ?? null }
+        })()`)
+        const reanchor = await evaluate(`(async () => {
+          window.__mech.setAt(115, 8, { facing: 2 })
+          const afterSet = window.__mech.at(115, 8)
+          for (let tx = 109; tx <= 115; tx++) __circ.set(tx, 8, 15)
+          let tileEnd = null
+          for (let i = 0; i < 24; i++) {
+            await new Promise(r => setTimeout(r, 250))
+            tileEnd = [109, 110, 111, 112, 113, 114, 115].find(tx => window.__mech.at(tx, 8)?.off === 3) ?? null
+            if (tileEnd != null) break
+          }
+          const endAt = tileEnd != null ? window.__mech.at(tileEnd, 8) : null
+          for (let tx = 109; tx <= 115; tx++) __circ.set(tx, 8, 0)
+          return { originAfter: afterSet?.origin ?? null, offAfter: afterSet?.off ?? null, tileEnd, endOrigin: endAt?.origin ?? null }
+        })()`)
+        check('IV-C/3 plataforma: off=+3 → setAt facing contrario re-ancla (origen=115, off=0) y con potencia termina a 3 del nuevo origen (112), nunca a +6 (109)',
+            reanchorA.tile3 === 115 && reanchorA.atRotOff === 3 &&
+            reanchor.originAfter?.x === 115 && reanchor.offAfter === 0 &&
+            reanchor.tileEnd === 112 && reanchor.endOrigin?.x === 115,
+            JSON.stringify({ a: reanchorA, b: reanchor }))
+
+        // --- IV-C/4: llave rota menú sin abrirlo; sin llave abre como siempre ---
+        const llaveMenu = await evaluate(`(async () => {
+          const inp = await import('/assets/js/inputs.js')
+          const cam = __game.frame.camera
+          const player = __game.frame.player
+          try { __game.shell.furnace?.close?.() } catch {}
+          __put(120, 8, 'horno')
+          __put(119, 8, 'air'); __put(121, 8, 'air'); __put(120, 9, 'air')
+          __teleport(118.4, 8)
+          await new Promise(r => setTimeout(r, 400))
+          const aim = {
+            x: cam.offset.x + (120.5 - cam.position.x + 2) * cam.tile_size,
+            y: cam.offset.y + (3 + cam.position.y - 8.5) * cam.tile_size,
+          }
+          inp.mouse.x = aim.x; inp.mouse.y = aim.y; inp.mouse.inside = true
+          await new Promise(r => setTimeout(r, 250))
+          const sel = { x: cam.selected_tile.x, y: cam.selected_tile.y }
+          player.inventory.add_item(__assets.ITEMS.llave, 1)
+          let llaveEntry = null, trigoEntry = null
+          for (const row of player.inventory.data ?? []) for (const e of row ?? []) {
+            const id = e?.type?.id ?? e?.type?.name
+            if (id === 'llave') llaveEntry = e
+            if (id === 'trigo-4') trigoEntry = e
+          }
+          player.hand = llaveEntry
+          // La hotbar resincroniza hand←slot seleccionado en cada draw
+          // (antes del hook after): se pueblan todas las entradas con llave
+          // para que cualquier resincronización mantenga la llave en mano.
+          for (const row of player.inventory.data ?? []) for (const e of row ?? []) {
+            e.type = __assets.ITEMS.llave; e.amount = Math.max(1, e.amount ?? 1)
+          }
+          const f0 = window.__mech.at(120, 8)?.facing ?? null
+          inp.keys.mouseRight = true
+          await new Promise(r => setTimeout(r, 450))
+          inp.keys.mouseRight = false
+          await new Promise(r => setTimeout(r, 200))
+          const withLlave = { f0, facing: window.__mech.at(120, 8)?.facing ?? null, furnaceOpen: __game.shell.furnace.isOpen }
+          // Sin llave: mano real (trigo) y mismo apunte ⇒ el menú abre.
+          // (Se repuebla la bolsa de trigo para la misma resincronización.)
+          for (const row of player.inventory.data ?? []) for (const e of row ?? []) {
+            e.type = __assets.BLOCKS['trigo-4']; e.amount = Math.max(1, e.amount ?? 1)
+          }
+          player.hand = trigoEntry ?? player.hand
+          inp.mouse.x = aim.x; inp.mouse.y = aim.y; inp.mouse.inside = true
+          inp.keys.mouseRight = true
+          const heldNow = player.hand?.type?.id ?? player.hand?.type?.name ?? null
+          await new Promise(r => setTimeout(r, 450))
+          inp.keys.mouseRight = false
+          await new Promise(r => setTimeout(r, 200))
+          const without = { heldNow, furnaceOpen: __game.shell.furnace.isOpen }
+          try { __game.shell.furnace.close() } catch {}
+          return { sel, withLlave, without }
+        })()`)
+        check('IV-C/4 llave sobre horno: apunte correcto, facing rota y furnace NO queda abierto tras el tick',
+            llaveMenu.sel?.x === 120 && llaveMenu.sel?.y === 8 &&
+            llaveMenu.withLlave.facing === ((llaveMenu.withLlave.f0 ?? 0) + 1) % 4 &&
+            llaveMenu.withLlave.furnaceOpen === false,
+            JSON.stringify(llaveMenu))
+        check('IV-C/4 regresión sin llave: mismo clic abre el horno como siempre',
+            llaveMenu.without.furnaceOpen === true && llaveMenu.without.heldNow !== 'llave',
+            JSON.stringify(llaveMenu.without))
+
         // --- Inspección defensiva + ComponentView ---
         const comp = await evaluate(`(async () => {
           __teleport(16, 8)
@@ -318,6 +514,15 @@ async function main() {
         check('inspección defensiva: circuits.inspect() responde y mech expone glidesAt para camera',
             comp.inspectVal === true && comp.glidesFn === 'function',
             JSON.stringify(comp))
+        const powerIntoWins = await evaluate(`(() => {
+          const orig = __circ.powerInto
+          __circ.powerInto = (x, y) => (x === 64 && y === 8) ? 7 : 0
+          const v = window.__mech.powerAt(64, 8)
+          __circ.powerInto = orig
+          return v
+        })()`)
+        check('powerInto manda sobre powerAt cuando la facade lo expone (semántica A)',
+            powerIntoWins === 7, String(powerIntoWins))
 
         // --- Arte: todos los ids con entrada ---
         const art = await evaluate(`(() => {
@@ -415,6 +620,12 @@ async function main() {
                 !res?.error && expect(counts),
                 JSON.stringify({ res: { already: res?.already, installed: res?.installed, counts } }).slice(0, 500))
             if (demoId === 'demo-puerta') {
+                // IV-C/5: el bucle final de installDemoWorlds itera los pares
+                // reales de put() y deja el estado en mechanisms.
+                const st = await evaluate(`({ door: __mech.at(10, 7), piston: __mech.at(14, 7), platform: __mech.at(21, 7) })`)
+                check('IV-C/5 demo-puerta: mechanisms refleja lo registrado (puerta, pistón facing este, plataforma)',
+                    st.door?.kind === 'door' && st.piston?.facing === 0 && st.platform?.kind === 'platform',
+                    JSON.stringify(st))
                 await evaluate(`__teleport(9, 7)`)
                 await sleep(600)
                 try { await shot(path.join(EVIDENCE, 'demo-puerta.png')) } catch {}

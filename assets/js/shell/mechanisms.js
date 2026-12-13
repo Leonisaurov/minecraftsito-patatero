@@ -37,6 +37,8 @@ export const DIRS = [[1, 0], [0, -1], [-1, 0], [0, 1]]
 export const FACING_NAMES = ['east', 'south', 'west', 'north']
 export const CABLE_CYCLE = ['cable', 'cable-h', 'cable-v', 'cable-x']
 export const DOOR_IDS = ['puerta', 'puerta-abierta']
+// Bloques con menú propio que la llave rota en vez de abrir (IV-C/4).
+export const MENU_IDS = new Set(['horno', 'cofre', 'trabajo', 'bloque-comandos'])
 export const PISTON_IDS = ['piston', 'piston-adhesivo']
 export const CONFIG_IDS = new Set([
     'repetidor', 'temporizador',
@@ -59,13 +61,15 @@ const TITLES = {
     fabrica: 'Fábrica', segadora: 'Segadora', 'bloque-comandos': 'Bloque de comandos',
     puerta: 'Puerta', 'puerta-abierta': 'Puerta',
 }
-// Vegetación pasable que un pistón puede reemplazar sin drop (documentado).
+// Vegetación SIN estado que un pistón puede reemplazar sin drop (documentado).
+// Corrección crítico IV-C/2: ningún bloque con estado por coordenada es
+// destino válido — puerta-abierta y las etapas de cultivo salen de aquí
+// (están en STATEFUL_IMMOVABLE): empujar contra ellos atasca el pistón
+// sin tocar ni sobrescribir nada.
 const DEST_OK = new Set([
-    'air', 'agua', 'puerta-abierta',
+    'air', 'agua',
     'flor', 'cat-flower', 'flor-azul', 'flor-amarilla', 'arbusto',
-    'trigo', 'trigo-2', 'trigo-3', 'trigo-4', 'papa-1', 'papa-2', 'papa-3',
-    'zanahoria-1', 'zanahoria-2', 'zanahoria-3', 'papa-silvestre',
-    'piedra-suelta', 'antorcha',
+    'papa-silvestre', 'piedra-suelta', 'antorcha',
 ])
 // Bloques con estado por coordenada: SIEMPRE inmóviles (contrato §10).
 const STATEFUL_IMMOVABLE = new Set([
@@ -153,23 +157,32 @@ export function installMechanisms({
     const circuitsFacade = () => {
         try { return circuits ?? shellNow()?.circuits ?? null } catch { return null }
     }
-    const rawPowerAt = (x, y) => {
+    const clampLevel = v => Math.max(0, Math.min(15, Math.round(Number(v)) || 0))
+    /**
+     * Potencia que ALIMENTA la tesela. Semántica real de circuits (A):
+     * `powerAt(x,y)` es el nivel del nodo en ESA tesela exacta, y la
+     * fachada `powerInto(x,y)` es la potencia que las vecinas entregan
+     * HACIA (x,y) respetando puertos orientados y canales de cable.
+     * Precedencia: powerInto > powerAt exacto. El máximo de vecinas queda
+     * SOLO como fallback pre-integración cuando no hay facade circuits
+     * (vecinas alimentan por proximidad); al integrarse manda powerInto.
+     */
+    const powerAt = (x, y) => {
         const c = circuitsFacade()
-        if (c && typeof c.powerAt === 'function') {
-            try { return Math.max(0, Math.min(15, Math.round(Number(c.powerAt(x, y)) || 0))) } catch {}
+        if (c && typeof c.powerInto === 'function') {
+            try { return clampLevel(c.powerInto(x, y)) } catch {}
         }
-        if (c && typeof c.levelAt === 'function') {
-            try { return Math.max(0, Math.min(15, Math.round(Number(c.levelAt(x, y)) || 0))) } catch {}
+        if (c && (typeof c.powerAt === 'function' || typeof c.levelAt === 'function')) {
+            try { return clampLevel((c.powerAt ?? c.levelAt).call(c, x, y)) } catch {}
+            return 0
         }
-        return localPower.get(keyOf(x, y)) ?? 0
+        const local = (lx, ly) => localPower.get(keyOf(lx, ly)) ?? 0
+        return Math.max(
+            local(x, y),
+            local(x + 1, y), local(x - 1, y),
+            local(x, y + 1), local(x, y - 1),
+        )
     }
-    /** Señal que llega a la tesela: la propia y la de vecinas (placa/cable
-     * adyacentes alimentan puerta/pistón/plataforma). */
-    const powerAt = (x, y) => Math.max(
-        rawPowerAt(x, y),
-        rawPowerAt(x + 1, y), rawPowerAt(x - 1, y),
-        rawPowerAt(x, y + 1), rawPowerAt(x, y - 1),
-    )
 
     // ---- entidades (jugador + host de A si está) --------------------------
     const rects = () => {
@@ -294,7 +307,9 @@ export function installMechanisms({
             if (!Number.isFinite(x) || !Number.isFinite(y))
                 continue
             const st = rec.kind === 'door'
-                ? { kind: 'door', x, y, facing: clampFacing(rec.facing), manualOpen: rec.manualOpen === true, open: false, blockedClose: false }
+                // Corrección crítico IV-C/6: el estado inicial refleja el id
+                // persistido (puerta-abierta ⇒ abierta) hasta el primer tick.
+                ? { kind: 'door', x, y, facing: clampFacing(rec.facing), manualOpen: rec.manualOpen === true, open: blockIdAt(x, y) === 'puerta-abierta', blockedClose: false }
                 : rec.kind === 'piston'
                     ? { kind: 'piston', x, y, facing: clampFacing(rec.facing), sticky: rec.sticky === true, extended: false, jammed: false, lastReason: '' }
                     : rec.kind === 'platform'
@@ -356,8 +371,16 @@ export function installMechanisms({
     function setFacing(x, y, dir) {
         const next = clampFacing(Math.round(Number(dir)) || 0)
         const st = states.get(keyOf(x, y))
-        if (st)
+        if (st) {
             st.facing = next
+            // Corrección crítico IV-C/3: rotar una plataforma re-ancla el
+            // origen en su tesela ACTUAL (off=0) por cualquier vía
+            // (rotateAt, setAt o panel): sin esto, off=+3 con otro facing
+            // caminaba hasta 6 teselas desde el nuevo origen.
+            if (st.kind === 'platform') {
+                st.ox = st.x; st.oy = st.y; st.off = 0; st.timer = 0
+            }
+        }
         facings.set(keyOf(x, y), next)
         setConfigField(x, y, 'facing', next)
         scheduleSave()
@@ -454,7 +477,10 @@ export function installMechanisms({
         for (let i = 1; i <= 5; i++) {
             const tx = st.x + dx * i, ty = st.y + dy * i
             const id = blockIdAt(tx, ty)
-            if (id == null || DEST_OK.has(id)) {
+            // Corrección crítico IV-C/2: un id con estado por coordenada
+            // nunca es destino reemplazable, aunque sea pasable (puerta-
+            // abierta, cultivos): cae al chequeo de movilidad y atasca.
+            if (id == null || (DEST_OK.has(id) && !STATEFUL_IMMOVABLE.has(id) && !hasStateAt(tx, ty))) {
                 dest = { x: tx, y: ty }
                 break
             }
@@ -476,7 +502,10 @@ export function installMechanisms({
         allowed.add(keyOf(dest.x, dest.y))
         for (const p of line)
             allowed.add(keyOf(p.x, p.y))
-        const tiles = line.map(p => [p.x, p.y])
+        // Corrección crítico IV-C/1: el ocupante PURO de la celda destino
+        // también entra en el chequeo (antes el bloque se teletransportaba
+        // sobre él). Si no puede desplazarse +1 sin colisionar, jammed.
+        const tiles = [...line.map(p => [p.x, p.y]), [dest.x, dest.y]]
         const moves = tryMoveEntities(tiles, dx, dy, allowed)
         if (moves === false) {
             st.jammed = true; st.lastReason = 'entidad-en-destino'
@@ -513,7 +542,9 @@ export function installMechanisms({
             (frontId == null || DEST_OK.has(frontId)) &&
             movableForId(stuckId, px2, py2, hasStateAt(px2, py2))) {
             const allowed = new Set([keyOf(fx, fy), keyOf(px2, py2)])
-            const moves = tryMoveEntities([[px2, py2]], -dx, -dy, allowed)
+            // IV-C/1 también aquí: un ocupante puro de la celda frontal
+            // impide la tracción (desplazarlo −1 colisionaría con el pistón).
+            const moves = tryMoveEntities([[px2, py2], [fx, fy]], -dx, -dy, allowed)
             if (moves !== false) {
                 setBlock(fx, fy, stuckId)
                 addGlide(fx, fy, -dx, -dy, stuckId)
@@ -562,8 +593,10 @@ export function installMechanisms({
             return
         }
         // Lo apoyado viaja; si el nuevo AABB pisara un sólido, no se mueve.
+        // IV-C/1: el ocupante puro de la celda destino también debe poder
+        // desplazarse un paso en la misma dirección o la plataforma no va.
         const moves = rects()
-            .filter(r => onTopOf(r, st.x, st.y) || overlapsTile(r, st.x, st.y))
+            .filter(r => onTopOf(r, st.x, st.y) || overlapsTile(r, st.x, st.y) || overlapsTile(r, nx, ny))
             .map(r => ({ r, dx: dx * step, dy: dy * step }))
         for (const m of moves) {
             const shifted = { ...m.r, x: m.r.x + m.dx, y: m.r.y + m.dy }
@@ -636,11 +669,14 @@ export function installMechanisms({
         }
         const st = states.get(keyOf(x, y))
         if (st && (st.kind === 'door' || st.kind === 'piston' || st.kind === 'platform')) {
-            if (st.kind === 'platform') {
-                // La rotación re-ancla el origen en la tesela actual.
-                st.ox = st.x; st.oy = st.y; st.off = 0; st.timer = 0
-            }
+            // setFacing re-ancla la plataforma (IV-C/3) y rota el facing.
             setFacing(x, y, (st.facing + 1) % 4)
+            return true
+        }
+        // IV-C/4: horno/cofre/mesa también rotan con la llave (facing local
+        // persistido); el hook cierra su menú en el mismo tick.
+        if (MENU_IDS.has(id) && id !== 'bloque-comandos') {
+            setFacing(x, y, (getFacing(x, y, id) + 1) % 4)
             return true
         }
         // Seams de A/B si existen; si no, facing local (persistido).
@@ -742,6 +778,18 @@ export function installMechanisms({
         return false
     }
 
+    /** IV-C/4: cierra en el mismo tick el menú que otro hook acaba de abrir
+     * sobre el bloque que la llave ha rotado (se abriría en frame/after y
+     * se dibujaría el siguiente: cerrarlo aquí lo hace invisible). */
+    const closeBlockMenus = () => {
+        const sh = shellNow()
+        for (const name of ['furnace', 'chest', 'workbench', 'commandBlock']) {
+            try { sh?.[name]?.close?.() } catch {}
+        }
+        try { componentView?.hide?.() } catch {}
+        try { (overlay ?? sh?.overlay)?.invalidate?.() } catch {}
+    }
+
     const hook = ctx => {
         if (ctx.phase !== 'after')
             return
@@ -757,17 +805,24 @@ export function installMechanisms({
         const down = !!keys.mouseRight
         if (down && !rightWasDown &&
             !globalThis.__commands?.isOpen &&
-            !ctx.player?.is_inventory_open &&
-            !globalThis.__game?.isUiBlocking?.()) {
+            !ctx.player?.is_inventory_open) {
             const selected = ctx.camera?.selected_tile
             if (selected) {
                 const held = idOf(player.hand?.type)
                 // Con la llave EN MANO se rota (y no se abre ningún menú);
                 // sin llave, el interact propio (puerta/panel) intacto.
-                if (held === 'llave')
-                    rotateAt(selected.x, selected.y)
-                else
+                // IV-C/4: la llave NO pasa por el guard isUiBlocking porque
+                // el hook del horno (registrado antes) abre su menú en este
+                // mismo frame/after y deja isUiBlocking=true antes de que
+                // este hook corra; rotar + cerrar en el mismo tick lo hace
+                // invisible. Consola e inventario siguen vetando (arriba).
+                if (held === 'llave') {
+                    const rotated = rotateAt(selected.x, selected.y)
+                    if (rotated && MENU_IDS.has(blockIdAt(selected.x, selected.y)))
+                        closeBlockMenus()
+                } else if (!globalThis.__game?.isUiBlocking?.()) {
                     interactAt(selected.x, selected.y)
+                }
             }
         }
         rightWasDown = down
@@ -785,7 +840,7 @@ export function installMechanisms({
         at(x, y) {
             const st = states.get(keyOf(x, y))
             const id = blockIdAt(x, y)
-            if (!st && !ORIENTABLE_IDS.has(id) && !CONFIG_IDS.has(id) && !CABLE_CYCLE.includes(id))
+            if (!st && !facings.has(keyOf(x, y)) && !ORIENTABLE_IDS.has(id) && !CONFIG_IDS.has(id) && !CABLE_CYCLE.includes(id))
                 return null
             return {
                 x, y, id, kind: st?.kind ?? null,
