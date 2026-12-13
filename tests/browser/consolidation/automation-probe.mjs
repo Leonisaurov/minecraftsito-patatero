@@ -61,13 +61,16 @@ async function setupPage() {
   const api = globalThis.__mods.api
   const reg = api.getRegistries()
   globalThis.__power = {}
-  const auto = installAuto({
+  // Integración IV: el shell ya instala auto/machines (facades vivas);
+  // instalar una segunda instancia duplicaría el tick sobre los mismos
+  // nodos y perdería ítems entre hosts. Solo se instala si faltan.
+  const auto = shell.auto ?? installAuto({
     map: shell.map, player: shell.player, camera: shell.camera,
     overlay: shell.camera.overlay, worldId: shell.worldId,
     chests: shell.chest, furnaces: shell.furnace, farms: shell.farms,
     powerAt: (x, y) => globalThis.__power[x + ',' + y] ?? 0,
   })
-  const machines = installMachines({
+  const machines = shell.machines ?? installMachines({
     map: shell.map, player: shell.player, camera: shell.camera,
     overlay: shell.camera.overlay, worldId: shell.worldId,
   })
@@ -330,11 +333,17 @@ async function transportSetup() {
   B.place('cofre', sx + 1, sy)
   B.addToChest(sx, sy + 1, 'papa', 3)
   B.auto.setFacingAt(sx, sy, 'east')
-  globalThis.__power[sx + ',' + sy] = 15
+  // Integración IV: parada por señal REAL — fuente-senal simétrica al
+  // oeste alimenta la tolva (powerInto>0) vía circuits ya instalado.
+  B.place('fuente-senal', sx - 1, sy)
+  for (let i = 0; i < 60 && !(B.shell.circuits?.powerInto?.(sx, sy) > 0); i++) {
+    B.shell.circuits?.step?.()
+    await new Promise(r => setTimeout(r, 30))
+  }
   B.auto.stepTransport(); B.auto.stepTransport(); B.auto.stepTransport()
   const stoppedSource = B.chestTotal(sx, sy + 1, 'papa')
   const stoppedDest = B.chestTotal(sx + 1, sy, 'papa')
-  delete globalThis.__power[sx + ',' + sy]
+  B.setAir(sx - 1, sy)
   B.auto.stepTransport(); B.auto.stepTransport()
   const resumedDest = B.chestTotal(sx + 1, sy, 'papa')
   // --- cadena tolva -> conducto -> conducto -> cofre ---
@@ -569,8 +578,8 @@ async function demoPage() {
   B.addToChest(sx + 1, sy, 'papa', 7)
   const sensorDef = B.reg.signalComponents?.['sensor-bulto']
   const ctx = { x: sx, y: sy, env: { adapterAt: (x, y) => B.auto.adapterAt(x, y) } }
-  out.sensorLevel = sensorDef ? sensorDef.read(ctx) : null
   out.sensorEval = sensorDef ? sensorDef.eval({}, {}, ctx) : null
+  out.sensorLevel = out.sensorEval?.out ?? null
   // /patatometro con 3 papas en la prensa
   ads.in.insert({ id: 'papa', amount: 3 })
   const cmd = B.reg.commands?.get?.('patatometro')
@@ -610,9 +619,10 @@ async function persistCheckPage(saved) {
   const B = globalThis.__B
   const { tx, ty, fx, fy } = saved
   const tolvaPapa = B.auto.bufferAt(tx, ty)?.totalOf('papa') ?? 0
+  const chestAbove = B.chestTotal(tx, ty + 1, 'papa')
   const ads = B.machines.adaptersAt(fx, fy)
   return {
-    tolvaPapa,
+    tolvaPapa, chestAbove,
     fabricaIn: ads?.in.totalOf('lingote-cobre') ?? -1,
     recipeKey: B.machines.stateAt(fx, fy)?.recipeKey ?? null,
     blockTolva: B.idAt(tx, ty),
@@ -711,7 +721,10 @@ try {
   await sleep(900)
   await pageCall(setupPage)
   const persisted = await evaluate(`(${persistCheckPage.toString()})(${JSON.stringify(persistCoords)})`)
-  check('persistencia auto: buffer de tolva restaurado tras recargar', persisted.tolvaPapa === 1 && persisted.blockTolva === 'tolva', JSON.stringify(persisted))
+  // Integración IV: el host del shell tickea en vivo tras recargar y la
+  // tolva puede haber seguido extrayendo; lo exigible es restauración +
+  // conservación (buffer + cofre fuente = 3 papas), no una cifra fija.
+  check('persistencia auto: buffer de tolva restaurado tras recargar (conservación)', persisted.tolvaPapa >= 1 && persisted.tolvaPapa + persisted.chestAbove === 3 && persisted.blockTolva === 'tolva', JSON.stringify(persisted))
   check('persistencia machines: entrada y receta restauradas tras recargar', persisted.fabricaIn === 1 && !!persisted.recipeKey && persisted.blockFabrica === 'fabrica', JSON.stringify(persisted))
 
   const exceptions = getEvents().exception?.length ?? 0

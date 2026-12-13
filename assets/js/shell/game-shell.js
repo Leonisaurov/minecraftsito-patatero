@@ -285,13 +285,28 @@ export async function installShell(options = {}) {
     const autoEnv = { auto: null, machines: null }
     const circuits = installCircuits({ map, player, camera, world, worldId, env: {
         lightAt: (x, y) => lighting.levelAt(x, y),
-        timePhase: () => getWorldTime() / 24000,
+        // Fracción del ciclo 0..1 con módulo diario (getWorldTime crece
+        // sin límite; sin módulo el sensor-hora quedaría saturado a 15).
+        timePhase: () => (((getWorldTime() % 24000) + 24000) % 24000) / 24000,
         farms,
-        furnaceAt: (x, y) => furnace.at(x, y),
+        // furnace.at es get-or-create: sin esta guarda el sensor-horno
+        // leería un horno fantasma vacío en su propia tesela.
+        furnaceAt: (x, y) => {
+            const block = map.getXY?.(x, y)
+            const id = block?.id ?? block?.name
+            return id === 'horno' ? furnace.at(x, y) : null
+        },
         entities,
         player,
-        measureAt: (x, y) => autoEnv.auto?.measureAt?.(x, y) ?? autoEnv.machines?.measureAt?.(x, y) ?? 0,
-        adapterAt: (x, y) => autoEnv.auto?.adapterAt?.(x, y) ?? autoEnv.machines?.adapterAt?.(x, y) ?? null,
+        // measureAt devuelve undefined sin contenedor en la tesela: el
+        // sensor-inventario usa ese hueco para mirar las vecinas (un 0
+        // en la propia tesela lo cortocircuitaría). stateAt es lectura
+        // pura (adapterAt de machines aseguraría estado fantasma).
+        adapterAt: (x, y) => autoEnv.auto?.adapterAt?.(x, y) ?? autoEnv.machines?.stateAt?.(x, y)?.adapter ?? null,
+        measureAt: (x, y) => {
+            const adapter = autoEnv.auto?.adapterAt?.(x, y) ?? autoEnv.machines?.stateAt?.(x, y)?.adapter ?? null
+            return adapter?.measure?.() ?? undefined
+        },
         totalOfAt: (x, y, id) => autoEnv.auto?.adapterAt?.(x, y)?.totalOf?.(id)
             ?? autoEnv.machines?.adapterAt?.(x, y)?.totalOf?.(id) ?? 0,
     } })

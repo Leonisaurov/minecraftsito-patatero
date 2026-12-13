@@ -237,7 +237,11 @@ export function installAuto({
         try {
             if (powerAt)
                 return Number(powerAt(x, y)) || 0
-            return Number(globalThis.__game?.shell?.circuits?.powerAt?.(x, y)) || 0
+            // powerInto (vecinas que entregan hacia esta tesela respetando
+            // puertos/canales) es la lectura correcta para una máquina;
+            // powerAt sería el nivel del nodo en la propia tesela (0).
+            const circuitsFacade = globalThis.__game?.shell?.circuits
+            return Number(circuitsFacade?.powerInto?.(x, y) ?? circuitsFacade?.powerAt?.(x, y)) || 0
         } catch { return 0 }
     }
     const inRange = (x, y) => {

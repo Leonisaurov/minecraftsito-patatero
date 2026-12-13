@@ -166,7 +166,9 @@ function measureOfSlots(slots) {
         if (norm)
             fill += norm.amount / Math.max(1, stackLimitFor(norm.id))
     }
-    const ratio = fill / Math.max(1, list.length)
+    // Lleno sobre el TOTAL de ranuras (incluidas vacías): un solo stack
+    // lleno en un cofre de 27 debe leer ≈1, no 15 (semántica comparador).
+    const ratio = fill / Math.max(1, slots?.length ?? list.length)
     return Math.max(0, Math.min(15, Math.round(ratio * 15)))
 }
 

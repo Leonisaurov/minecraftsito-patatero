@@ -339,10 +339,16 @@ const sensorHorno = {
     // primero: un horno cocinando siempre arde, y es el progreso lo útil.
     eval(_st, _in, ctx) {
         let furnace = null
+        // Si hay proveedor por coordenada (furnaceAt), sus null son
+        // autoritativos: el fallback furnaces.at es get-or-create y
+        // devolvería un horno fantasma vacío en la propia tesela.
+        const byCoord = typeof ctx.env?.furnaceAt === 'function'
         for (const [dx, dy] of NEIGHBOURS_4) {
             const tx = ctx.x + dx
             const ty = ctx.y + dy
-            furnace = safe(() => ctx.env?.furnaceAt?.(tx, ty) ?? ctx.env?.furnaces?.at?.(tx, ty) ?? ctx.env?.furnaces?.get?.(tx, ty), null)
+            furnace = byCoord
+                ? safe(() => ctx.env.furnaceAt(tx, ty), null)
+                : safe(() => ctx.env?.furnaces?.at?.(tx, ty) ?? ctx.env?.furnaces?.get?.(tx, ty), null)
             if (furnace)
                 break
         }

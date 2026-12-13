@@ -306,37 +306,66 @@ async function main() {
             into.cruzAlEste > 0 && into.cruzAlNorte === 0 && into.cruzAlSur === 0 && into.sinVecinos === 0,
             JSON.stringify(into))
 
-        // --- Sensores por env --------------------------------------------------------------------------------
+        // --- Sensores por env REAL (integración IV: el shell ya instala
+        // circuits con env real; se ejercita de extremo a extremo) -------
         await clearArea(22, 28, 21, 25)
-        const sensors = await ev(`(() => {
+        const sensors = await ev(`(async () => {
           const C = window.__C
-          const S = window.__pState
+          const sh = window.__game.shell
+          const GA = await import('/assets/js/graphics/game_assets.js')
+          const prevTime = sh.getWorldTime()
           C.placeAt(23, 22, 'sensor-luz'); C.placeAt(24, 22, 'sensor-hora')
           C.placeAt(25, 22, 'sensor-inventario'); C.placeAt(26, 22, 'sensor-horno')
           C.placeAt(27, 22, 'sensor-jugador', 'east', { radius: 2 })
-          S.measure = { '24,22': 9 }
-          S.furnace = { '26,22': { burnRatio: 0, cookProgress: 0, outputAmount: 4 } }
-          for (let i = 0; i < 6; i++) C.step()
+          // Inventario real: cofre al sur del sensor con 1 stack y luego 10
+          sh.map.set_map({ x: 25, y: 23 }, GA.BLOCKS.cofre, 'player')
+          const chest = sh.chest.at(25, 23)
+          sh.map.set_map({ x: 26, y: 23 }, GA.BLOCKS.horno, 'player')
+          const furnace = sh.furnace.at(26, 23)
+          // Hora exacta: fase 0.25 => 4 (floor(0.25*16)
+          sh.setWorldTime(6000)
+          chest.add(GA.BLOCKS.tronco, 64)
+          for (let i = 0; i < 8; i++) C.step()
           const first = {
             luz: C.powerAt(23, 22), hora: C.powerAt(24, 22),
-            inv: C.powerAt(25, 22), hornoDone: C.powerAt(26, 22),
+            inv: C.powerAt(25, 22),
           }
-          S.light = 0; S.phase = 0.5; S.measure = { '24,22': 3 }
-          S.furnace = { '26,22': { burnRatio: 0.5, cookProgress: 0.5, outputAmount: 0 } }
-          for (let i = 0; i < 6; i++) C.step()
+          const invPoco = first.inv
+          // Más llenado => medida mayor o igual (monótona, acotada 0..15)
+          for (let s = 0; s < 9; s++) chest.add(GA.BLOCKS.tronco, 64)
+          // Horno listo: producto sin cocinar ni arder => 7 (tabla fija A)
+          furnace.cookTime = 0; furnace.burnTime = 0; furnace.burnTotal = 10
+          furnace.outputType = GA.ITEMS.empanadillas; furnace.outputAmount = 4
+          for (let i = 0; i < 8; i++) C.step()
+          first.hornoDone = C.powerAt(26, 22)
+          first.invLleno = C.powerAt(25, 22)
+          // Fase 0.5 => 8; horno cocinando al 50% => round(0.5*15)=8
+          sh.setWorldTime(12000)
+          furnace.cookTime = furnace.cookTotal / 2; furnace.burnTime = 5; furnace.burnTotal = 10
+          furnace.outputAmount = 0
+          for (let i = 0; i < 8; i++) C.step()
           const second = {
             luz: C.powerAt(23, 22), hora: C.powerAt(24, 22),
             inv: C.powerAt(25, 22), hornoCook: C.powerAt(26, 22),
           }
-          S.furnace = { '26,22': { burnRatio: 0.8, cookProgress: 0, outputAmount: 0 } }
-          for (let i = 0; i < 6; i++) C.step()
-          return { first, second, hornoBurning: C.powerAt(26, 22), jugadorFar: C.powerAt(27, 22) }
+          // Ardiendo sin cocinar => 15; luz de noche < luz de día
+          furnace.cookTime = 0; furnace.burnTime = 8; furnace.burnTotal = 10
+          sh.setWorldTime(19000)
+          for (let i = 0; i < 8; i++) C.step()
+          const out = {
+            first, second, hornoBurning: C.powerAt(26, 22),
+            jugadorFar: C.powerAt(27, 22), luzNoche: C.powerAt(23, 22), invPoco,
+          }
+          sh.setWorldTime(prevTime)
+          return out
         })()`)
-        check('sensores env: luz 0.5->8, hora 0.25->4, inventario measureAt=9, horno listo=7',
-            sensors.first.luz === 8 && sensors.first.hora === 4 && sensors.first.inv === 9 && sensors.first.hornoDone === 7,
+        check('sensores env real: hora 0.25->4, horno listo=7, inventario crece con llenado',
+            sensors.first.hora === 4 && sensors.first.hornoDone === 7
+            && sensors.first.invLleno >= sensors.invPoco && sensors.first.invLleno > 0 && sensors.first.invLleno <= 15,
             JSON.stringify(sensors))
-        check('sensores env: hora 0.5->8, horno cocinando 0.5->8, ardiendo->15, jugador lejos->0',
-            sensors.second.hora === 8 && sensors.second.hornoCook === 8 && sensors.hornoBurning === 15 && sensors.jugadorFar === 0,
+        check('sensores env real: hora 0.5->8, horno cocinando 50%->8, ardiendo->15, jugador lejos->0, luz noche<dia',
+            sensors.second.hora === 8 && sensors.second.hornoCook === 8 && sensors.hornoBurning === 15
+            && sensors.jugadorFar === 0 && sensors.luzNoche < sensors.first.luz,
             JSON.stringify(sensors))
 
         // --- Cmdblocks: cadena en L por facing + condicional (lógica pura) -----------------------------------
