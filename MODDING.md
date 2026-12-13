@@ -131,7 +131,11 @@ Resumen; firmas y validación exacta en `MOD_API.md`.
 | `registerGamemode(def)` | Modo de juego (flags `instantBreak`/`damage`/`hunger`) | `Survival.modeDef()` (`game/survival.js:131-145`) — ver limitación abajo |
 | `registerHud({id, create})` | Vista HUD montada en `camera.ui` | Montaje en `game-shell.js:254-299` |
 | `addHook(name, fn, {priority})` | Reacción a eventos del juego (`frame`, `game:boot`, `survival:*`…) | `notify()` (`api.js:565-579`) |
-| `registerEntity(def)` | Tipo de entidad con física propia y handlers | `EntityHost` (`game/entities.js`) vía `__game.shell.entities` |
+| `registerEntity(def)` | Tipo de entidad vivo (frames/behavior/drops/natural/hostile/interact) | `EntityHost` (`game/entities.js`) vía `__game.shell.entities` |
+| `registerBehavior(id, fn)` | IA reutilizable a 4 Hz para entidades | `EntityHost` (`entities.js:327-354`) |
+| `registerCrop(def)` | Cultivo plantable con etapas y drops | Host de granjas (`shell/farms.js`) |
+| `registerFood(id, hunger)` | Alimento con precedencia api > fachada > core | `Survival.tryEat` |
+| `registerParticleKind(id, def)` / `registerLightBlock(id, radius)` | Kind de partícula / bloque emisor de luz | `game/particles.js` / `game/lighting.js` |
 | `registerEffect(def)` | Efecto de estado con multiplicadores | `EffectHost` (`game/effects.js`) vía `__game.shell.effects` |
 | `registerCommand(name, handler)` | Comando de consola (función u objeto con metadatos `usage`/`description`/`args` tipados) | Puente `bridgeApi` (`shell/commands.js:149-218`) |
 | `registerView(tag, factory)` | Vista `ui/` nueva por tag | Registro de vistas |
@@ -197,15 +201,69 @@ registerEntity({
 ```
 
 - Se invoca con `/summon mi-bicho [x] [y]` (imprime `mi-bicho#<uid>`) o por
-  código con `__game.shell.entities.spawn(...)`. Máximo 200 instancias.
+  código con `__game.shell.entities.spawn(...)`. Máximo 400 instancias.
+- **Etapa III — campos vivos**: `frames:{idle:[],walk:[],hurt?}` (el host
+  alterna walk por distancia, muestra hurt 0.35 s y voltea con histéresis),
+  `behavior` (id de `registerBehavior` o función `fn(ctx, dt)`, ejecutado a
+  **4 Hz** con `ctx.ia` y `ctx.state`; con `behaviorParams` por especie),
+  `drops:[{item,amount,chance}]` (la muerte solo ocurre si todo cabe en la
+  bolsa —si no, queda a 1 HP y emite `entity:drop-blocked`—),
+  `natural:{biomes,weight,maxNearby,hours}` (spawner natural) y
+  `hostile:{damage,range,cooldownMs}` (daño por contacto). Ejemplo con
+  behavior registrado: la demo `patata-corredora` usa `patata-marco`
+  (`mods/test-mod/index.js:37-72`). El clic derecho sobre una entidad
+  ejecuta su `interact` **antes** que colocar; el combate del jugador usa
+  LOS muestreada y cooldown de 350 ms (`game.js:153-303`).
+- **Spawns y reglas**: el spawner (`shell/spawn.js`) intenta aparecer tus
+  tipos `natural` cada 2 s (4 intentos/tick, distancia 9–24 al jugador,
+  tope `maxNearby`, bioma y hora de `shell.time`) y retira los naturales a
+  >48 teselas —jamás `tamed`/`named`/`persistent`/`baby`—. Los hostiles
+  exigen además la gamerule `hostiles` (defecto `true`); `dayLength`
+  gobierna el ciclo (defecto 600 s, clamp [120, 3600]).
 - Las instancias de tipos `persistent !== false` se guardan **por mundo**
   en `mcp.world.entities.<worldId>` (dueño: `shell/entities.js`;
   `debug` efímero). Al recargar, los tipos no registrados (mod off) se
   saltan con aviso. Al desactivar tu mod, tus instancias vivas
   desaparecen (sin `onDeath`: ya no hay código tuyo que las atienda).
-- Limitación honesta: no hay criaturas vanilla más allá de la demo del
-  test-mod; el host es el sistema, pero el contenido jugable de entidades
-  es hoy el que aporten los mods.
+- Las 6 especies vanilla (`gallina…acechador`, `game/vanilla-animals.js`)
+  son contenido core registrado con esta misma API: son el ejemplo vivo de
+  behaviors/drops/natural/hostile/interact (alimentar y criar con cooldown
+  por pareja y especie persistido, leche con cubo, huevo periódico, lana).
+
+### Cultivos de mods (`registerCrop`), partículas y luz
+
+```js
+registerCrop({
+    id: 'mi-planta', seedItem: 'semilla-trigo',
+    stages: ['mi-planta-0', 'mi-planta-1', 'mi-planta-2'],
+    growSeconds: [40, 60],            // por transición; húmeda = ×2
+    drops: [{item: 'mi-fruto', amount: 1, chance: 1},
+            {item: 'semilla-trigo', amount: 1, chance: 0.5}],
+})
+registerParticleKind('mi-chispa', {color: '#ffd777', size: 0.12, gravity: 2, life: 0.6})
+registerLightBlock('mi-lampara', 5)   // o {radius: 5}; core: antorcha radio 4
+```
+
+- El host de granjas (`shell/farms.js`, dueño de
+  `mcp.world.farms.<worldId>`) materializa etapas por presupuesto (tick
+  1 Hz, 32 materializaciones/s, crédito offline con tope de 8 h). Si
+  desactivas el mod de un cultivo ya plantado, el registro se **congela**:
+  se conserva como dato, no crece ni transmuta, y su reloj se re-basa en
+  cada avance para que el tiempo off no madure la planta; al reactivar,
+  sigue donde estaba. Cosecharlo a mano lo rompe como bloque normal.
+- Tus kinds de partículas se mezclan con los core (`chip/sparkle/dust/
+  heart/hit/puff`, pool de 300) y tus bloques emisores con `antorcha` en el
+  mapa de luz recomputado solo al invalidarse. Firmas y validación en
+  `MOD_API.md`.
+
+### Audio: sin API de sonidos para mods
+
+No hay `registerSound` ni registro de sonidos: el audio es Web Audio
+sintetizado sin ficheros (`game/audio.js`, 15 recetas de sonido con throttle de
+30 ms y tope de 24 voces; volumen `sfxVolume` defecto 0.7; contexto tras
+el primer gesto; **sin música**). Lo único que un mod puede tocar es la
+fachada ya publicada, `__game.shell.audio.play(nombre, opts)` con los
+nombres existentes — no declarar esto como API de registro.
 
 ### Efectos de estado (`registerEffect`)
 
@@ -308,17 +366,20 @@ bloques con persistencia lo excluyen de forma explícita).
 | `mcp.world.entities.<worldId>` | `shell/entities.js:42-72` | Instancias persistentes (`persistent !== false`), con su `data` |
 | `mcp.world.furnaces.<id>` / `mcp.world.chests.<id>` | `shell/furnace.js`, `shell/chest.js` | Estado por coordenada; con el mod de un ítem desactivado se conserva **por id sin transmutar** (fantasma de `blockForId`, `shell/edits.js:163-179`) y una receta retirada en caliente congela la cocción hasta que el horno se rompa (`shell/furnace.js:237-249`) |
 | `mcp.world.cmdblocks.<id>` | `shell/command-block.js` | Texto/modo/último resultado por coordenada |
+| `mcp.world.farms.<worldId>` | `shell/farms.js:65-126` | Reloj agrícola + cultivos plantados por coordenada (crédito offline ≤ 8 h); cultivos de mod desactivado congelados (se re-basan, no maduran off) |
+| `mcp.world.time.<id>` | `shell/time.js:53-90` | Hora del mundo del ciclo día/noche (`dayLength` defecto 600 s); `/time set` flushea al instante vía `dayCycle.save()` |
 
 Todos los restores de estos sistemas tratan una versión futura como vacía
 sin sobrescribirla jamás (`status !== 'future'`, p. ej.
 `shell/furnace.js:55`, `shell/chest.js:55`, `shell/workbench.js:111`,
 `shell/command-block.js:105`).
 
-**Limitación del fantasma**: un ítem cuyo mod está desactivado se conserva
-por id, pero su gráfico es el de la celda base que reconstruye
+**Limitación restante del fantasma**: un ítem cuyo mod está desactivado se
+conserva por id, pero su gráfico es el de la base que reconstruye
 `blockForId` — visualmente puede no ser su textura real hasta que el mod
-vuelve y se resuelve contra su definición. El dato nunca se descarta ni se
-transmuta a otro tipo.
+vuelve o hasta **mover/reactivar** el stack (momento en el que se resuelve
+contra su definición). El dato nunca se descarta ni se transmuta a otro
+tipo; es una limitación visual, no de datos.
 
 ## Ejemplo mínimo completo
 

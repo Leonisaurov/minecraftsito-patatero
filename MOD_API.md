@@ -5,9 +5,10 @@ comportamientos salen del código actual (`assets/js/mods/api.js`); las citas
 `archivo:línea` son verificables en el árbol integrado. La guía práctica de
 creación de mods está en `MODDING.md`.
 
-El módulo exporta funciones sueltas y un objeto `api` con 22 métodos
-(`api.js:1028-1051`, incluidos `registerEntity`/`registerEffect` de la
-segunda consolidación). Los mods importan las funciones con ruta relativa
+El módulo exporta funciones sueltas y un objeto `api` con 27 métodos
+(`api.js:1405-1437`; la Etapa III añade `registerBehavior`,
+`registerParticleKind`, `registerLightBlock`, `registerCrop` y
+`registerFood`). Los mods importan las funciones con ruta relativa
 al documento (`../../assets/js/mods/api.js` desde `mods/<id>/`; ejemplo
 real: `mods/test-mod/index.js:3-5`). El
 loader importa además `warn`, `fail`, `onChange` y `setCurrentMod`
@@ -197,19 +198,44 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
 
 ## Entidades y efectos (segunda consolidación)
 
-### `registerEntity(def)` — `api.js:480-522`
+### `registerEntity(def)` — `api.js:617-692`
 
-- `def` = `{id, texture=id, width=1, height=1, health=10, gravity=22,
-  speed=2, collide=true, persistent=true, onSpawn, onUpdate, onDamage,
-  onDeath}`. Devuelve la entrada guardada o `null` tras avisar (nunca lanza).
-- Validación: objeto no-array; id válido y no duplicado; `texture` debe ser
-  un nombre de fichero plano `[A-Za-z0-9-]+` (sin barras ni extensión);
-  `width`/`height` en `[0.05, 8]`, `health` en `[0.01, 100000]`,
-  `gravity` en `[0, 200]`, `speed` en `[0, 50]` (números estrictos acotados,
-  `boundedNumber`); los handlers presentes deben ser funciones.
+- `def` = `{id, texture, width=1, height=1, health=10, gravity=22, speed=2,
+  collide=true, persistent=true, onSpawn, onUpdate, onDamage, onDeath,
+  interact?, frames?, behavior?, behaviorParams?, drops?, natural?,
+  hostile?}`. Devuelve la entrada guardada o `null` tras avisar (nunca lanza).
+- Validación: objeto no-array; id válido y no duplicado; `texture` (o el
+  primer frame de `frames.idle` si falta; en última instancia el id) debe ser
+  un nombre de fichero plano `[A-Za-z0-9-]+`; `width`/`height` en
+  `[0.05, 8]`, `health` en `[0.01, 100000]`, `gravity` en `[0, 200]`,
+  `speed` en `[0, 50]` (`boundedNumber`); los handlers presentes
+  (`onSpawn/onUpdate/onDamage/onDeath/interact`) deben ser funciones.
   `collide`/`persistent` solo son `false` si son exactamente `false`.
-- **Rollback**: `clearMod` retira el tipo (`api.js:991-998`) y la fachada
-  despawnea sus instancias vivas al recibir `mod-disabled`
+- **`frames`**: `{idle:[tex…], walk:[tex…], hurt?:tex}` saneado por
+  `sanitizeFrames`. Sin frames se dibuja `texture`; con frames, hurt
+  (0.35 s) manda, `walk` alterna por distancia recorrida si se mueve e
+  `idle` en reposo (`entities.js:153-165`).
+- **`behavior`**: id de `registerBehavior` (`[a-z0-9-]+`) o una función
+  `fn(ctx, dt)`; `behaviorParams` (alias `params`/`behaviorOptions`) objeto
+  por especie. Se ejecuta escalonado a 4 Hz con `ctx.ia`
+  (`entities.js:327-354,648-669`); sin behavior la entidad no hereda
+  inercia zombie: el host le pone `vx = 0` al perderlo.
+- **`drops`**: `[{item|id, amount=1, chance=1}]` saneado
+  (`api.js:519-547`: ids válidos, amount entero `1..64`, chance `[0,1]`).
+  La tirada se cachea una vez por instancia y la muerte **solo ocurre si
+  todos los drops caben enteros** en la bolsa (simulación secuencial):
+  si no caben, la entidad queda a 1 HP, se emite `entity:drop-blocked` una
+  vez y el golpe letal posterior, con sitio, mata y entrega lo tirado
+  (`entities.js:461-547,580-595`).
+- **`natural`**: `{biomes?, weight=1, maxNearby, hours?}` — apto para el
+  spawner natural de `shell/spawn.js` (bioma por `map.biomeAt`, hora
+  `day|night|[from,to]` en 0..24000 sobre `shell.time`, peso de elección;
+  saneado en `api.js:549-588`).
+- **`hostile`**: `{damage=1, range=8, cooldownMs=1000}` — daño por
+  contacto al jugador con cooldown propio (`entities.js:734-758`; saneado
+  en `api.js:590-603`).
+- **Rollback**: `clearMod` retira el tipo (`api.js:1341-1347` y ss.) y la
+  fachada despawnea sus instancias vivas al recibir `mod-disabled`
   (`shell/entities.js:88-105`).
 
 #### `EntityHost` (`assets/js/game/entities.js`)
@@ -221,26 +247,63 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
 - Física: gravedad del tipo × `effects.gravityOf(uid)`; colisión por ejes
   con `isSolidAt` si `collide !== false`; sub-steps por **distancia**
   recorrida (paso ≤ 0.25 teselas) con suelo temporal de 1/120 y tope de
-  240 pasos (`entities.js:308-345`); `w/h` siempre acotados a `[0.05, 8]`
-  en spawn, setters y restore (`entities.js:35-45`); velocidad X con cap
-  absoluto `min(150, max(4, speed*3))` y Y en `[-30, 30]`
-  (`entities.js:302-307`); máximo 200 instancias (`entities.js:28,190-191`).
+  240 pasos; `w/h` siempre acotados a `[0.05, 8]` en spawn, setters y
+  restore; velocidad X con cap absoluto `min(150, max(4, speed*3))` y Y en
+  `[-30, 30]`; máximo **400 instancias** por defecto (`entities.js:30,207`).
+- Dibujo (Etapa III): frame por estado — `hurt` 0.35 s tras recibir daño,
+  `walk` alternando por distancia recorrida (sin deslizamiento) e `idle`
+  en reposo; flip horizontal con **histéresis** (`FACE_HYSTERESIS = 0.15`:
+  no voltea con velocidades mínimas) y tinte rojo con hurt
+  (`entities.js:31-33,153-200,728-733`).
+- IA escalonada: el `behavior` corre a 4 Hz (`IA_INTERVAL = 0.25`) con
+  `ctx.ia` (utilidades de distancia al jugador, aleatoriedad sembrada…) y
+  `ctx.state` no persistido; `onUpdate` corre cada frame
+  (`entities.js:327-354,648-669`). Sin behavior tras perder el tipo, el
+  host fuerza `vx = 0` (sin inercia zombie).
 - Handlers: el ctx es `{entity, host, data, map, dt?, damage(n, src),
-  despawn(reason?)}` (`entities.js:158-168`); `onUpdate` puede fijar
+  despawn(reason?), player?, heldId?}`; `onUpdate` puede fijar
   `entity.vx/vy` y leer `entity.hitWall`/`on_ground`. En `damage()`,
-  `onDamage` puede vetar con `ctx.cancelled = true`
-  (`entities.js:246-260`) y el daño se multiplica por
-  `effects.damageTakenOf(uid)`. Si el tipo desaparece (mod off), la
-  instancia sale sin `onDeath` (`entities.js:277-288`).
+  `onDamage` puede vetar con `ctx.cancelled = true` y el daño se
+  multiplica por `effects.damageTakenOf(uid)`. Si el tipo desaparece (mod
+  off), la instancia sale sin `onDeath`. Hostiles (`def.hostile`): daño por
+  contacto al jugador con cooldown propio por instancia
+  (`entities.js:734-758`); la muerte respeta `dropsFit` (ver `drops` en
+  `registerEntity`).
+- Interact: `host.interact(uid, extra)` llama a `def.interact` (o al
+  `interact` del behavior) y devuelve su valor; el clic derecho sobre una
+  entidad lo ejecuta **antes** que colocar (`entities.js:553-574`,
+  `game.js:294-303,385-386`).
 - Persistencia: `serialize()` solo incluye tipos con
-  `persistent !== false` (`entities.js:356-372`); `restore()` salta con
-  aviso los tipos no registrados (`entities.js:374-399`).
+  `persistent !== false` (uid, posición, velocidad, tamaño, salud y
+  `data` clonado); `restore()` salta con aviso los tipos no registrados.
 - Fachada de juego: `__game.shell.entities` (`spawn`, `despawn`, `list`,
-  `get`, `damage`, `save`, `dispose` + `host`), instalada por
-  `shell/entities.js:33-153` con persistencia por mundo en
+  `get`, `damage`, `interact`, `save`, `dispose` + `host`), instalada por
+  `shell/entities.js` con persistencia por mundo en
   `mcp.world.entities.<worldId>` (debounce 700 ms + flush; `debug`
-  efímero). Ejemplo real: la demo `patata-corredora`
-  (`mods/test-mod/index.js:39-63`).
+  efímero). Ejemplo real: la demo `patata-corredora` con el behavior
+  `patata-marco` (`mods/test-mod/index.js:37-72`).
+
+#### Spawner natural y animales vanilla (core, no API de mods)
+
+- `shell/spawn.js` (`installSpawner`): tick cada 2 s con presupuesto de
+  **4 intentos**; solo tipos con `natural`, filtrados por bioma
+  (`map.biomeAt`), hora (`shell.time`), superficie válida, distancia al
+  jugador **9–24** y tope `maxNearby` en radio 24 (elección ponderada por
+  `weight`); los hostiles exigen además la regla `hostiles ≠ false`. Retira
+  a los naturales a >48 teselas; **jamás** retira `tamed`/`named`/
+  `persistent`/`baby` (`spawn.js:14-23,95-110`).
+- `game/vanilla-animals.js` registra como owner `core` las 6 especies
+  (`gallina`, `cerdo`, `vaca`, `oveja`, `papaseta`, `acechador` hostil
+  nocturno) con los 5 behaviors core (`wander/graze/flee/follow/idle`),
+  alimentación y cría acotada (cooldown por pareja **y** por especie
+  persistido en la meta del host), leche con cubo, huevo periódico de la
+  gallina y lana de la oveja (`vanilla-animals.js:12-27,38-39,363-440`).
+- Combate del jugador (`game.js:153-303`): con ataque mantenido, golpea a
+  la entidad viva a ≤2.5 teselas del lado de la mira **en vez de minar**,
+  con LOS muestreada (un muro niega el golpe y no resetea la minería),
+  cooldown compartido de 350 ms, daño `toolDamageFor` de `blocks.js` con
+  fallback (metadato del registro → tabla corta → 1 a puño) y knockback
+  `vx += facing*3` si sobrevive.
 
 ### `registerEffect(def)` — `api.js:532-575`
 
@@ -283,6 +346,81 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
 - Ejemplo real: `viento` (`speed: 1.5`, 30 s, hasta nivel 4) en
   `mods/test-mod/index.js:65-72`. Se aplica por comando con
   `/effect viento` (ver `COMMANDS.md`).
+
+### `registerBehavior(id, fn)` — `api.js:819-838`
+
+- Comportamiento reutilizable de entidad: `fn(ctx, dt)` puede escribir
+  `ctx.entity.vx/vy` y mutar `ctx.state` (memoria no persistida salvo que
+  lo copie a `ctx.data`). También se admite forma objeto
+  `{fn|behavior|update|onUpdate}`. Se ejecuta a 4 Hz desde `EntityHost`
+  si el tipo lo referencia por id o como función directa.
+- Devuelve la entrada o `null` (id inválido, duplicado o sin función).
+  Rollback por `clearMod` como el resto de registros.
+- Behaviors core registrados por las especies vanilla:
+  `wander/graze/flee/follow/idle` (`vanilla-animals.js:455-459`). Ejemplo:
+  `patata-marco` en `mods/test-mod/index.js:41-58`.
+
+### `registerParticleKind(id, def = {})` — `api.js:845-884`
+
+- Kind de partícula para `game/particles.js`: campos numéricos conocidos
+  `size/gravity/life/speed/count/spread` saneados a `[-1000, 1000]`,
+  `color` string ≤ 32, `texture` nombre plano. Un kind desconocido al
+  emitir cae al core más parecido (`chip`) salvo esos campos.
+- Kinds core: `chip/sparkle/dust/heart/hit/puff` (`particles.js:25-33`);
+  pool máximo 300 con swap-remove. Devuelve la entrada o `null`. Rollback
+  por `clearMod`.
+
+### `registerLightBlock(id, def = 4)` — `api.js:890-907`
+
+- Bloque emisor para `game/lighting.js`: acepta radio directo o
+  `{radius}`, en teselas, en `[0, 32]` (defecto 4). Core: `antorcha`
+  radio 4 (`lighting.js:31`); la luz se recomputa solo al invalidarse
+  (bloque vía `onSet`, hora o resize) sobre un offscreen del viewport.
+- Devuelve la entrada o `null`. Rollback por `clearMod`.
+
+### `registerCrop(def)` — `api.js:775-811` (espejo core en `game/crops.js`)
+
+- `def` = `{id, seedItem, seedAlternatives?, stages, growSeconds, drops}`:
+  id válido no duplicado, `seedItem` id válido, `stages` array no vacío de
+  nombres de bloque, `growSeconds` (un tiempo por transición; el registro
+  core lo normaliza a 30 s por defecto, `crops.js:94-102`), `drops` saneado.
+  Devuelve la entrada o `null`.
+- El registro core vive en `game/crops.js` (`registerCrop:68-119`) y se
+  espeja en `getRegistries().crops`; `shell/farms.js` lee siempre la
+  definición viva. Al desactivar el mod dueño, `clearMod` retira el cultivo
+  (`api.js:1350-1356`) y el host de granjas **congela** los plantados:
+  conserva el registro como dato, no crece, no transmuta y no crashea;
+  re-basa `plantedAt` en cada avance del reloj (incluido el crédito
+  offline) para que el tiempo off no madure el cultivo (`farms.js:24-32,116-124,150-157`).
+- Cultivos core y tiempos por transición (seco; húmedo = ×2 con agua
+  adyacente): trigo `[60,70,80]` = 210 s / 105 s, papa `[50,60]` = 110/55,
+  zanahoria `[45,55]` = 100/50 (`crops.js:16-20,211-243`). Suelos
+  `labrada`/`labrada-humeda`; la planta va sobre el suelo y se materializa
+  con presupuesto (tick 1 Hz, 32 materializaciones/s; crédito offline con
+  tope de 8 h) en `mcp.world.farms.<worldId>` (`farms.js:7-22,48-50`).
+
+### `registerFood(id, hunger)` — `api.js:759-773`
+
+- Alimento de mod: `hunger` número finito en `(0, 20]`. Devuelve la
+  entrada `{id, hunger, mod}` o `null`. Rollback por `clearMod`.
+- **Precedencia** al comer (`survival.tryEat`): registro de la API >
+  `Survival.registerFood` (fachada) > tabla core `FOODS` de
+  `game/blocks.js:223-231` (`empanadillas` 8, `papa` 3, `papa-cocida` 7,
+  `zanahoria` 4, `huevo` 2, `huevo-cocido` 5, `leche` 2 —la leche limpia
+  efectos si la fachada de efectos existe—). El trigo en grano no se come.
+
+### Durabilidad de herramientas (consumo, no registro nuevo)
+
+- Una entrada de bolsa/cofre/stash lleva `durability` opcional: sin campo
+  es una herramienta nueva con los usos plenos del tipo
+  (`TOOL_DURABILITY` core o `meta.tool.durability|uses` de un mod,
+  `blocks.js:179-193`). Las herramientas y el cubo tienen `stackLimit 1`
+  (`blocks.js:209-215`); la fusión es por **(id, durabilidad)** y lo
+  serializado se clampea a `[0, 100000]` espejado en bolsa, cofre y stash
+  (`inventory.js:39-59`, `chest.js:30-41`). A 0 la herramienta se rompe y
+  **no resucita** al restaurar (`inventory.js:609-611`, `chest.js:153-155`).
+  El daño de combate sale de `toolDamageFor` con la misma precedencia de
+  fallback que describe `game.js:183-202`.
 
 ## Hooks
 
@@ -370,7 +508,8 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
 - Devuelve el objeto `state` **vivo** (no una copia): `blocks`,
   `blockBases`, `items`, `textures`, `biomes`, `generators`, `recipes`,
   `smelts` (+ `smeltStacks`), `fuels` (+ `fuelStacks`), `gamemodes`,
-  `huds`, `entities`, `effects`, `commands`, `views`, `hooks`, `mods`
+  `huds`, `entities`, `effects`, `behaviors`, `particleKinds`,
+  `lightBlocks`, `crops`, `foods`, `commands`, `views`, `hooks`, `mods`
   (detalle del loader), `warnings`, `errors`, `generation`, `listeners`
   (`api.js:45-79`).
 - Mutar ese objeto fuera de los métodos de registro rompe los invariantes
@@ -386,11 +525,13 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
   para que la consola pode su copia), generadores (si era el activo, vuelve
   a `'default'` y emite `generation`), biomas, vistas, recetas, y entradas
   de `smelts`/`fuels` restaurando el top anterior de la pila si queda; más
-  `gamemodes`, `huds`, `entities`, `effects` y los listeners registrados
-  vía `onChange` (`api.js:991-1018`).
+  `gamemodes`, `huds`, `entities`, `effects`, `behaviors`,
+  `particleKinds`, `lightBlocks`, `crops`, `foods` y los listeners
+  registrados vía `onChange` (`api.js:1341-1403`).
 - Emite `{type: 'mod-disabled', mod, blocks, items, overrides, hooks,
   commands, commandRuns, generators, biomes, recipes, views, smelts,
-  fuels, gamemodes, huds, entities, effects}` (`api.js:1020-1024`).
+  fuels, gamemodes, huds, entities, effects, behaviors, particleKinds,
+  lightBlocks, crops, foods}`.
 - El loader lo invoca tras persistir la desactivación en
   `mcp.mods.v1` (`loader.js:144-158`): si la escritura falla, el registro
   en vivo no se revierte.

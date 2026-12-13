@@ -137,3 +137,26 @@ concluyó; no hubo cambios de rendimiento derivados de estos números. La
 texturas de herramientas/stick/carbon bajaron a 256 px, p. ej. `pico.png`
 1141 B y `stick.png` 884 B en disco (`tools/generate_graphics.py:1135-1142`)—,
 que llega como contenido, no como optimización medida.
+
+## Etapa III (Mundo Vivo): presupuestos nuevos y qué se midió
+
+La frase honesta de cons2 sigue intacta —«sin regresión detectada sobre
+el ruido del entorno headless»— y era sobre cons2, **sin optimizaciones
+aplicadas** a partir de aquella medición. En Etapa III no se rehizo el
+benchmark global: solo se midieron luz y partículas dentro de
+`world-probe`, y el resto son **presupuestos duros en código**, no
+cronómetros nuevos:
+
+| Sistema | Presupuesto (en código) |
+|---|---|
+| Entidades vivas | 400 instancias máx. en el host (`entities.js:30`); IA de behavior a 4 Hz escalonada (`entities.js:31,649`) en vez de por frame |
+| Spawner natural | Tick de 2 s con **4 intentos** (`spawn.js:28-29`); retirada de naturales >48 tiles en el mismo tick |
+| Granjas | Reloj aplicado 1 vez/s; **32 materializaciones/s** como máximo (`farms.js:49-50`), solo cultivos en pantalla o con etapa lista |
+| Luz | Offscreen invalidada por `onSet`/hora/resize; coste por frame ≈ 0 sin cambios y recompute reportado por C en **<0.5 ms** (`lighting.js:6-10`) |
+| Partículas | Pool de **300** vivas con swap-remove (`particles.js:6,25`) |
+| Audio | Throttle mínimo de 30 ms por sonido y tope de **24 voces** (`audio.js:46-58`) |
+
+No se inventan cifras nuevas: los JSON de benchmarks de cons2 se
+conservan fuera del repo (`.tmp`, worktree world-a
+`tests/results/perf-cons2-*.json`) y no están en este árbol; los números
+válidos siguen siendo los de la sección cons2 de arriba.

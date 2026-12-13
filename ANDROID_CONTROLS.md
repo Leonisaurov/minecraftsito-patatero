@@ -164,3 +164,11 @@ creativo o cualquier vista modal), el cluster se oculta y deja de emitir
   superar 0.55 (≈ 75 % del recorrido). Es el comportamiento diseñado de la
   curva `^1.6`, no un fallo; quien lo prefiera puede bajar `stickDeadzone`
   en Opciones (mínimo 0.05).
+- **Verificación Etapa III**: sin cambios de controles en esta etapa.
+  Alimentar/atacar animales y labrar/sembrar/cosechar reutilizan las
+  mismas vías ya verificadas (botón de ataque `f`, clic derecho virtual
+  para interactuar y apuntado absoluto/relativo), pero **no consta** una
+  suite táctil específica de animales/agricultura en `verify-c` (sin
+  referencias a animales o granjas en ese arnés): la interacción se
+  verifica por CDP en `animals-probe.mjs`/`agriculture-probe.mjs`, no con
+  dedos sobre el cluster. Declarado como limitación, no como cobertura.

@@ -26,6 +26,19 @@ en código; el detalle de la consolidación está en `COORDINATION.md` y
 - `assets/js/mods/` — `boot.js` (publica `window.__mods` antes que el juego),
   `loader.js` (catálogo, dependencias, `apiVersion` 1.x), `api.js` (registro
   central de contenido), `assets-bridge.js` (aplica/revierte texturas).
+- **Mundo Vivo (Etapa III)** — `game/entities.js` (host de entidades vivas:
+  frames, IA a 4 Hz, drops que no caben bloquean la muerte) con las especies
+  core en `game/vanilla-animals.js` y el spawner natural en `shell/spawn.js`
+  (tick 2 s, presupuesto de intentos, retirada >48 tiles); agricultura en
+  `game/crops.js` + `shell/farms.js` (reloj persistido, materialización por
+  presupuesto, cultivos congelados si su mod está off); ciclo día/noche en
+  `shell/time.js` (único dueño del setter vía `shell/commands.js`), luz en
+  `game/lighting.js` (offscreen invalidada por `onSet`/hora/resize) y
+  partículas en `game/particles.js` (pool 300 con swap-remove); audio
+  sintetizado sin ficheros en `game/audio.js` (fachada `shell.audio.play`,
+  sin API de registro para mods). El combate y el interact con entidades
+  viven en `game.js` (LOS muestreada, cooldown 350 ms) reutilizando las
+  mismas vías de ataque e interact de siempre.
 
 ## Entrada y bucle
 

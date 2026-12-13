@@ -1,7 +1,86 @@
 # CHANGELOG
 
 Entradas por consolidación. Los hashes son de la rama `integrate-on-remote`
-(`git log` al documentar cons2: HEAD `464b6b1`).
+(`git log` al documentar Etapa III: HEAD `c269489`).
+
+## Etapa III — Mundo Vivo (entidades vivas, agricultura, luz y audio)
+
+Contrato entre frentes: `e760e32`. Cierre de dos pendientes de cons2: el
+fantasma de bolsa conserva el id (limitación restante solo visual hasta
+mover/reactivar el stack) y `/reset` sigue sin vaciar la bolsa persistida
+(documentado en `MODDING.md`).
+
+### Frente A — Entidades vivas, comportamiento, spawner, combate y audio
+
+- `game/entities.js` ampliado: frames idle/walk/hurt por distancia con
+  flip por histéresis, IA de behavior a 4 Hz escalonada con `ctx.ia`,
+  daño por contacto hostil, `dropsFit` acumulativo (muerte bloqueada a
+  1 HP con bolsa llena, sin pérdida), `vx = 0` sin behavior y clamps
+  existentes. `api.registerBehavior` con rollback (`828692f`).
+- `shell/spawn.js`: spawner natural (tick 2 s, 4 intentos, bioma/hora,
+  distancia 9–24, `maxNearby`, retirada >48 tiles; jamás
+  tamed/named/persistent/baby). `game/vanilla-animals.js`: 6 especies
+  core con behaviors (wander/graze/flee/follow/idle), alimentación y cría
+  acotada (cooldown por pareja y por especie persistido en la meta del
+  host), leche con cubo, huevo periódico y lana de oveja. Cableado en el
+  integrador (`dc7500b`).
+- Combate en `game.js`: LOS muestreada, cooldown de 350 ms, knockback y
+  daño por `toolDamageFor` con fallback; interact derecho sobre entidad
+  antes que colocar. Audio sintetizado sin ficheros (`game/audio.js`:
+  15 recetas de sonido, throttle 30 ms, tope 24 voces, `sfxVolume` defecto 0.7,
+  contexto tras el primer gesto; sin música).
+- Correcciones: crítico III-A (LOS, cría persistida, `vx` zombie, drops;
+  `16caa4e`) y residual acumulativo de drops + cooldown de especie
+  persistido (`5007baa`).
+
+### Frente B — Agricultura, alimentos, durabilidad y minerales
+
+- `game/crops.js` + `api.registerCrop` con rollback (espejado en
+  `getRegistries().crops`); `shell/farms.js`: reloj agrícola con crédito
+  offline ≤ 8 h, tick de 1 Hz con presupuesto de 32 materializaciones/s y
+  congelación real de cultivos de mod desactivado. Bloques
+  `labrada`/`labrada-humeda` (agua adyacente ×2); azada (labrar por
+  INTERACT, sembrar/cosechar; cosecha por ATTACK). Tiempos: trigo
+  210 s/105 s, papa 110/55, zanahoria 100/50 (`e051fce`).
+- Tabla `FOODS` core + `api.registerFood` con precedencia
+  api > fachada > core y rollback; durabilidad por entrada (fusión por
+  (id, durabilidad), espejada en bolsa/cofre/stash con clamp
+  [0, 100000]; a 0 no resucita); menas `carbon-mineral` somero e
+  `hierro-mineral` profundo deterministas; fundición de papa/huevo
+  cocidos y lingote de hierro; recetas de azada, pico de hierro, espadas
+  y cubo. Reglas nuevas `dayLength` y `hostiles`. Crítico B:
+  durabilidad en cofre/stash y congelación off (`64b1e8d`), más
+  `registerFood` con rollback consultado primero por supervivencia
+  (commits de cierre entre ambos).
+- Costuras del integrador: delegación del registro de crops con rollback
+  en `clearMod`, cableado de farms, bloques decorativos pasables con drop
+  de `papa-silvestre` y azada como objeto largo en mano (`85a14b7`).
+
+### Frente C — Biomas, ciclo día/noche, luz, partículas, parallax y arte
+
+- Biomas `montana` (`heightAt ≥ 18`, superficie de piedra/nieve) y
+  `patatero` (solo sobre lo que era `llano`, parches con `papa-silvestre`),
+  con solape documentado en `map.js`; vegetación nueva pasable (arbusto,
+  flores, piedra suelta, papa-silvestre con drop de papa).
+- `shell/time.js`: ciclo día/noche persistente en
+  `mcp.world.time.<id>` (`dayLength` defecto 600, clamp [120, 3600]);
+  `/time set` y `shell.time` flushean la persistencia al instante vía
+  `dayCycle` (`55404f4`). Iluminación `game/lighting.js` (offscreen
+  invalidada por `onSet`/hora/resize, ambiente nocturno ≥ 0.45, emisores
+  por registro + antorcha radio 4) y partículas `game/particles.js`
+  (pool 300 swap-remove; sin dust fantasma tras teleporte, `d87ba73`).
+  Parallax en `camera.js` con capas pre-renderizadas de 2048 px.
+  Cierre del frente C cableado por el integrador (`29bba95`).
+- Arte: 45 texturas nuevas vía `tools/generate_graphics.py` (animales de
+  2 frames y frames resueltos por especie, cultivos y bloques/ítems de la
+  etapa) (`988da5c`, `94a1f37`).
+
+### Verificación Etapa III
+
+- `animals-probe` 34, `agriculture-probe` 46, `world-probe` y
+  `progression` 54 en la batería integrada; CI sobre `c269489` **en
+  curso** al documentar (las dos corridas previas de la rama figuran en
+  `failure` por ajustes de probes). Detalle en `TESTING.md`.
 
 ## Segunda consolidación — Entidades, efectos, persistencias y publicación
 

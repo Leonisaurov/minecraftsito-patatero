@@ -55,6 +55,9 @@ node /data/home/Develop/.tmp/consolidacion-20261211-O2pL0h/a/verify-a.mjs http:/
 | Entidades | `tests/browser/consolidation/entities-probe.mjs` | Host de entidades: spawn/física/colisión, persistencia, mod-off, `/summon` y efectos sobre entidades |
 | Progresión | `tests/browser/consolidation/progression.mjs` | Recorrido completo del juego: minería→herramientas→mesa/cofre/horno, persistencia de bolsa y stash de mesa, ciclo de vida mod-off (fantasma por id, guards de versión futura) |
 | Rendimiento cons2 | `tests/perf-cons2.mjs` | Frías/calientes, fases, bucle síncrono, escena pesada (ver `PERFORMANCE.md`; **no es PASS/FAIL**, produce JSON) |
+| **Etapa III — animales** | `tests/browser/consolidation/animals-probe.mjs` | Especies vanilla, behaviors, combate con LOS, interact/alimentar/criar, drops con bolsa llena (1 HP + `drop-blocked`), rollback de behavior/entidad/kind/luz |
+| **Etapa III — mundo** | `tests/browser/consolidation/world-probe.mjs` | Biomas montana/patatero, ciclo día/noche y persistencia de hora, luz (recompute <0.5 ms reportado), partículas y parallax |
+| **Etapa III — agricultura** | `tests/browser/consolidation/agriculture-probe.mjs` | Labrar/sembrar/cosechar, tiempos seco/húmedo, crédito offline, congelación de cultivos de mod desactivado y persistencia por mundo |
 
 Capturas `antes/despues` de cada frente quedaron en los mismos
 directorios (`a/`, `b/`, `c/`) junto a los arneses; no forman parte del
@@ -111,6 +114,15 @@ juego: son aserciones escritas contra estados intermedios.
 La misma batería corre en GitHub Actions (`.github/workflows/ci.yml`:
 `tests/assets-check.mjs` + `tests/run-all.mjs` con Chrome headless) en
 push a `integrate-on-remote`/`main` y en pull requests.
+
+## Resultados de la Etapa III (integrado, HEAD `c269489`)
+
+| Prueba | Resultado |
+|---|---|
+| `animals-probe.mjs` | **34 PASS** (reportado) |
+| `agriculture-probe.mjs` | **46 PASS** (reportado) |
+| `progression.mjs` | **54 PASS** (reportado; sin cambios de conteo desde cons2) |
+| Batería completa en CI (`gh run list`) | **En curso al documentar** el 2026-12-13 (run sobre `c269489`); las dos corridas anteriores en la rama figuran como `failure` (commits de ajuste de probes). No se afirma CI verde hasta que esa corrida cierre en `success` |
 
 ## Notas
 
