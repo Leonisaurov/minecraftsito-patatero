@@ -284,6 +284,8 @@ async function main() {
           const blocksMod = await import('/assets/js/game/blocks.js')
           const bTableHierro = typeof blocksMod.toolDamageFor === 'function'
             ? blocksMod.toolDamageFor('espada-hierro') : null
+          const bTableEspada = typeof blocksMod.toolDamageFor === 'function'
+            ? blocksMod.toolDamageFor('espada') : null
           const dmgEspada = svc.damageFor('espada')
           const dmgEspadaHierro = svc.damageFor('espada-hierro')
           const dmgBare = svc.damageFor('no-existe')
@@ -303,10 +305,10 @@ async function main() {
           const secondImmediate = svc.strike()
           const hpAfter = __game.shell.entities.get(e.uid)?.health ?? null
           const vxAfter = __game.shell.entities.get(e.uid)?.vx ?? null
-          return { dmgEspada, dmgEspadaHierro, bTableHierro, dmgBare, papaBefore, struck: first, secondImmediate, hp0, hpAfter, vxAfter, uid: e.uid }
+          return { dmgEspada, dmgEspadaHierro, bTableHierro, bTableEspada, dmgBare, papaBefore, struck: first, secondImmediate, hp0, hpAfter, vxAfter, uid: e.uid }
         })()`)
-        check('combate: daño espada=4/puño=1, primer golpe aplica y el segundo inmediato respeta cooldown 350ms',
-            combatChecks.dmgEspada === 4 && combatChecks.dmgBare === 1 && combatChecks.struck === true &&
+        check('combate: daño espada (tabla de B si existe, si no fallback=4)/puño=1, primer golpe aplica y el segundo inmediato respeta cooldown 350ms',
+            combatChecks.dmgEspada === (combatChecks.bTableEspada ?? 4) && combatChecks.dmgBare === 1 && combatChecks.struck === true &&
             combatChecks.secondImmediate === false && combatChecks.hpAfter === combatChecks.hp0 - 1,
             JSON.stringify(combatChecks))
         check('combate: espada-hierro = tabla de B si existe (toolDamageFor), si no fallback documentado =5',
