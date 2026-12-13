@@ -17,6 +17,9 @@
  * adyacente de `__game.shell.circuits.powerAt` cuando el host está
  * instalado y dispara edge/level con el presupuesto compartido; tras cada
  * ejecución con éxito avisa a circuits.noteCommandSuccess (salida de señal).
+ * El edge usa `circuits.roseSince(tesela, lastSeenTick)`: los relojes de
+ * circuits y de este tick son independientes y un pulso de 1 tick entre
+ * muestreos no se pierde (signal-level sigue leyendo el nivel presente).
  */
 import { addHook, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
@@ -176,8 +179,10 @@ export function installCommandBlock(options = {}) {
     }
 
     // --- UI ---------------------------------------------------------------
-    // Potencia adyacente vista en el tick anterior, por coordenada (flanco).
+    // Potencia adyacente vista en el tick anterior, por coordenada (flanco),
+    // y tick lógico de circuits visto en el último muestreo (roseSince).
     const prevSignal = new Map()
+    const lastSeenTick = new Map()
     const textProps = (size, color, font = 'monospace') =>
         ({ font_size: size, font, color })
 
@@ -254,8 +259,10 @@ export function installCommandBlock(options = {}) {
             syncFromInput()
             current.trigger = nextIn(COMMAND_BLOCK_TRIGGERS, current.trigger)
             triggerButton.set_text(`Disparo: ${current.trigger}`)
-            if (current.trigger === 'signal-edge' || current.trigger === 'signal-level')
+            if (current.trigger === 'signal-edge' || current.trigger === 'signal-level') {
                 prevSignal.delete(`${currentCoord.x},${currentCoord.y}`)
+                lastSeenTick.delete(`${currentCoord.x},${currentCoord.y}`)
+            }
             scheduleSave()
             overlay.invalidate?.()
         },
@@ -410,6 +417,7 @@ export function installCommandBlock(options = {}) {
                 continue
             blocks.remove(entry.x, entry.y)
             prevSignal.delete(entry.key)
+            lastSeenTick.delete(entry.key)
             changed = true
             if (currentCoord && currentCoord.x === entry.x && currentCoord.y === entry.y) {
                 panel.visibility = VISIBILITY.GONE
@@ -497,6 +505,10 @@ export function installCommandBlock(options = {}) {
             return { executed: 0 }
         signalRunning = true
         let executed = 0
+        let circuitsTick = 0
+        try {
+            circuitsTick = Number(circuits.stats?.().tick ?? circuits.tick ?? 0) || 0
+        } catch {}
         try {
             purgeBroken()
             const budget = budgetForTick()
@@ -509,7 +521,30 @@ export function installCommandBlock(options = {}) {
                 const power = adjacentPower(circuits, entry.x, entry.y)
                 const key = entry.key
                 const prev = prevSignal.get(key) ?? 0
-                const due = signalDue(state, power, prev)
+                let due
+                if (state.trigger === 'signal-level') {
+                    due = power > 0
+                } else if (typeof circuits.roseSince === 'function') {
+                    // Edge por flancos registrados en circuits: un pulso de
+                    // 1 tick entre dos muestreos de este reloj no se pierde.
+                    const seen = lastSeenTick.get(key) ?? 0
+                    let rose = false
+                    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                        try {
+                            if (circuits.roseSince(entry.x + dx, entry.y + dy, seen) === true) {
+                                rose = true
+                                break
+                            }
+                        } catch {}
+                    }
+                    due = rose
+                } else {
+                    due = signalDue(state, power, prev)
+                }
+                // El muestreo consume los flancos hasta circuitsTick (también
+                // si luego no hay texto o el presupuesto no da, igual que el
+                // borde clásico de prevSignal).
+                lastSeenTick.set(key, circuitsTick)
                 if (!due) {
                     prevSignal.set(key, power)
                     continue

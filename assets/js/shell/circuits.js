@@ -31,9 +31,11 @@
  * (`noteCommandSuccess`, que la shell del bloque invoca vía onExecuted).
  *
  * Fachada `__game.shell.circuits`:
- * `{host, powerAt, levelAt, inspect, setInspect, at, list, placeAt,
- * removeAt, rotateAt, interactAt, noteCommandSuccess, step, setAutoTick,
- * stats, warnings, save, dispose, tick}`.
+ * `{host, powerAt, levelAt, powerInto, roseSince, inspect, setInspect, at,
+ * list, placeAt, removeAt, rotateAt, interactAt, noteCommandSuccess, step,
+ * setAutoTick, stats, warnings, save, dispose, tick}`.
+ * `powerAt` = nivel del nodo en la tesela exacta; `powerInto` = entrega
+ * direccional desde las vecinas (semántica completa junto a levelAtFn).
  *
  * Cableado para game-shell (orquestador, NO aplicado aquí):
  *   import { installCircuits } from './circuits.js'
@@ -168,7 +170,7 @@ export function installCircuits(options = {}) {
 
     const stub = {
         host: null, tick: 0,
-        powerAt: () => 0, levelAt: () => 0,
+        powerAt: () => 0, levelAt: () => 0, powerInto: () => 0, roseSince: () => false,
         inspect: () => false, setInspect: () => false,
         at: () => null, list: () => [],
         placeAt: () => false, removeAt: () => false, rotateAt: () => false,
@@ -345,7 +347,7 @@ export function installCircuits(options = {}) {
             key: nodeKey, x: rec.x, y: rec.y, channel, channelDef,
             type: rec.type, virtual: false, rec, virtualObj: null,
             def: defResolved ?? defById(rec.type),
-            out: {}, in: {}, level: 0,
+            out: {}, in: {}, level: 0, riseTick: null,
             pollEvery: 0, nextPoll: 0, readTiles: [],
         }
         nodes.set(nodeKey, node)
@@ -370,7 +372,7 @@ export function installCircuits(options = {}) {
             key: nodeKey, x: vobj.x, y: vobj.y, channel: null, channelDef: null,
             type: VIRTUAL_DEF.id, virtual: true, rec: null, virtualObj: vobj,
             def: VIRTUAL_DEF,
-            out: {}, in: {}, level: 0,
+            out: {}, in: {}, level: 0, riseTick: null,
             pollEvery: 0, nextPoll: 0, readTiles: [],
         }
         nodes.set(nodeKey, node)
@@ -673,9 +675,12 @@ export function installCircuits(options = {}) {
             node.def = current
         }
         if (node.def?.kind === 'wire' && !node.virtual) {
+            const prevLevel = node.level
             const next = computeWire(node)
             const changed = next !== node.level
             node.level = next
+            if (prevLevel === 0 && next > 0)
+                node.riseTick = tick
             node.in = {}
             if (changed)
                 markDownstream(node)
@@ -721,10 +726,13 @@ export function installCircuits(options = {}) {
             }
         }
         node.out = nextOut
+        const prevLevel = node.level
         if (def && (def.portsOut?.length ?? 0) > 0)
             node.level = clampLevel(Math.max(0, ...Object.values(nextOut)))
         else
             node.level = clampLevel(node.rec?.state?.level ?? Math.max(0, ...Object.values(inVals)))
+        if (prevLevel === 0 && node.level > 0)
+            node.riseTick = tick
         scheduleWake(node)
         if (changed)
             markDownstream(node)
@@ -827,18 +835,66 @@ export function installCircuits(options = {}) {
         return clampLevel(level)
     }
 
+    /**
+     * Semántica de lecturas:
+     *  - powerAt(x,y): nivel del nodo EN esa tesela (0 si no hay nodo).
+     *  - levelAt(x,y): igual que powerAt. Con port/canal concreto: nivel de
+     *    ESE puerto de salida (componente) o de ESE canal (cable: 'all',
+     *    'h', 'v'); un cable-x devuelve el nivel de su canal pedido (0 si el
+     *    canal no coincide con ningún nodo de la tesela).
+     *  - powerInto(x,y): potencia que las teselas VECINAS entregan HACIA
+     *    (x,y) respetando dirección: un componente vecino solo entrega si
+     *    tiene un portOut orientado hacia (x,y) según su facing; un cable
+     *    vecino entrega su nivel si su canal permite la dirección hacia
+     *    (x,y) (cable-x: canal h para E/O, canal v para N/S). Los drivers
+     *    simétricos (fuente, palanca, sensores…) entregan a los 4 lados. 0
+     *    sin nodos vecinos que conduzcan hacia (x,y).
+     *  - roseSince(x,y,tick): true si algún nodo de (x,y) registró un
+     *    flanco ascendente (nivel 0→>0, en `riseTick`) con tick posterior
+     *    al dado. Permite detectar pulsos de 1 tick entre muestreos.
+     */
     function levelAtFn(x, y, port) {
         const list = nodesAt(Math.floor(Number(x)), Math.floor(Number(y)))
         if (port !== undefined) {
             for (const node of list) {
+                if (node.channel !== null && node.channel !== undefined) {
+                    if (node.channel === port)
+                        return clampLevel(node.level)
+                    continue
+                }
                 if (node.out && port in node.out)
                     return clampLevel(node.out[port])
-                if (node.def?.kind === 'wire')
-                    return clampLevel(node.level)
             }
             return 0
         }
         return powerAtFn(x, y)
+    }
+
+    function powerIntoFn(x, y) {
+        const tx = Math.floor(Number(x))
+        const ty = Math.floor(Number(y))
+        if (!Number.isFinite(tx) || !Number.isFinite(ty))
+            return 0
+        let best = 0
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            for (const node of nodesAt(tx + dx, ty + dy)) {
+                const drives = drivesTo(node, tx, ty)
+                if (!drives)
+                    continue
+                best = Math.max(best, drives === 'wire' ? (node.level ?? 0) : (node.out?.[drives] ?? 0))
+            }
+        }
+        return clampLevel(best)
+    }
+
+    function roseSinceFn(x, y, sinceTick) {
+        const since = Number(sinceTick)
+        const from = Number.isFinite(since) ? Math.floor(since) : 0
+        for (const node of nodesAt(Math.floor(Number(x)), Math.floor(Number(y)))) {
+            if (node.riseTick !== null && node.riseTick !== undefined && node.riseTick > from)
+                return true
+        }
+        return false
     }
 
     function atFn(x, y) {
@@ -1285,6 +1341,8 @@ export function installCircuits(options = {}) {
         interactAt,
         powerAt: powerAtFn,
         levelAt: levelAtFn,
+        powerInto: powerIntoFn,
+        roseSince: roseSinceFn,
         at: atFn,
         list: listFn,
     }
@@ -1294,6 +1352,8 @@ export function installCircuits(options = {}) {
         get tick() { return tick },
         powerAt: powerAtFn,
         levelAt: levelAtFn,
+        powerInto: powerIntoFn,
+        roseSince: roseSinceFn,
         inspect: inspectFn,
         setInspect,
         at: atFn,

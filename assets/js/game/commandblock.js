@@ -284,6 +284,11 @@ export async function executeBlock(state, coordInput, servicesInput = {}, budget
         state.lastError = null
         return { ok: true, skipped: true, executed: 0, depth, result: '', error: null }
     }
+    // CONDITIONAL (decisión fijada Etapa IV, corrección post-crítico):
+    // `conditional` SOLO bloquea con prevOk === false explícito, es decir,
+    // cuando hay un predecesor en la cadena que falló. Un bloque inicial
+    // (depth 0, sin predecesor: prevOk undefined) actúa como eslabón
+    // inicial y ejecuta aunque sea conditional.
     if (state.conditional === true && options.prevOk === false) {
         state.lastResult = ''
         state.lastError = null

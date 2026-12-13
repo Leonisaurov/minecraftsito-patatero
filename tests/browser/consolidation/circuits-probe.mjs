@@ -126,10 +126,15 @@ async function main() {
           C.placeAt(10, 17, 'cable')
           C.placeAt(10, 15, 'cable')
           for (let i = 0; i < 8; i++) C.step()
-          return { east: C.powerAt(11, 16), north: C.powerAt(10, 17), south: C.powerAt(10, 15) }
+          return {
+            east: C.powerAt(11, 16), north: C.powerAt(10, 17), south: C.powerAt(10, 15),
+            levelH: C.levelAt(10, 16, 'h'), levelV: C.levelAt(10, 16, 'v'),
+          }
         })()`)
         check('cable-x: canal h alimenta este sin tocar norte/sur',
             crossH.east === 14 && crossH.north === 0 && crossH.south === 0, JSON.stringify(crossH))
+        check('levelAt con canal en cable-x: canal v === 0 aunque h esté encendido',
+            crossH.levelV === 0 && crossH.levelH > 0, JSON.stringify(crossH))
         const crossV = await ev(`(() => {
           const C = window.__C
           C.removeAt(9, 16)
@@ -270,6 +275,37 @@ async function main() {
             comparator.frontLevel === 13 && comparator.blocked === 0 && comparator.open === 13,
             JSON.stringify(comparator))
 
+        // --- powerInto: entrega direccional desde vecinas -----------------------------------
+        await clearArea(8, 14, 14, 18)
+        await clearArea(18, 23, 14, 18)
+        const into = await ev(`(() => {
+          const C = window.__C
+          C.placeAt(9, 16, 'fuente-senal')
+          C.placeAt(10, 16, 'cable-x')
+          C.placeAt(11, 16, 'cable')
+          C.placeAt(10, 17, 'cable')
+          C.placeAt(10, 15, 'cable')
+          C.placeAt(20, 16, 'inversor', 'east')
+          for (let i = 0; i < 8; i++) C.step()
+          return {
+            fuenteAlEste: C.powerInto(10, 16),
+            cruzAlEste: C.powerInto(11, 16),
+            cruzAlNorte: C.powerInto(10, 17),
+            cruzAlSur: C.powerInto(10, 15),
+            inversorNivel: C.powerAt(20, 16),
+            inversorAlEste: C.powerInto(21, 16),
+            inversorAlOeste: C.powerInto(19, 16),
+            sinVecinos: C.powerInto(0, 25),
+          }
+        })()`)
+        check('powerInto: fuente al oeste entrega al este; inversor (salida frontal) entrega al este y NO al oeste pese a nivel 15',
+            into.fuenteAlEste === 15 && into.inversorNivel === 15 &&
+            into.inversorAlEste === 15 && into.inversorAlOeste === 0,
+            JSON.stringify(into))
+        check('powerInto: cable-x entrega al este por canal h y 0 al norte/sur por canal v sin señal',
+            into.cruzAlEste > 0 && into.cruzAlNorte === 0 && into.cruzAlSur === 0 && into.sinVecinos === 0,
+            JSON.stringify(into))
+
         // --- Sensores por env --------------------------------------------------------------------------------
         await clearArea(22, 28, 21, 25)
         const sensors = await ev(`(() => {
@@ -335,6 +371,15 @@ async function main() {
           }
           const passRun = await run(false)
           const failRun = await run(true)
+          // CONDITIONAL en depth 0 (decisión fijada): sin predecesor ejecuta
+          // como eslabón inicial (solo un prevOk===false explícito bloquea).
+          const firstOrder = []
+          const firstState = mod.createCommandBlockState({ x: 50, y: 20 })
+          firstState.mode = 'impulse'; firstState.conditional = true; firstState.text = 'say FIRST'
+          const firstRes = await mod.executeBlock(firstState, { x: 50, y: 20 }, {
+            runCommand: async t => { firstOrder.push(t); return 'ok' },
+          }, mod.createBudget())
+          const condFirst = { order: firstOrder, executed: firstRes.executed, ok: firstRes.ok }
           // Compat: estado viejo sin facing -> cadena en +x como antes.
           const legacyStates = new Map()
           const L1 = mod.createCommandBlockState({ x: 40, y: 20 })
@@ -350,7 +395,7 @@ async function main() {
             getBlockId: (x, y) => (legacyStates.has(x + ',' + y) ? 'bloque-comandos' : 'air'),
             getStateAt: (x, y) => legacyStates.get(x + ',' + y) ?? null,
           }, mod.createBudget())
-          return { passRun, failRun, legacyOrder }
+          return { passRun, failRun, legacyOrder, condFirst }
         })()`)
         check('cadena cmdblock en L por facing (sur→este) ejecuta A,B,C',
             JSON.stringify(chain.passRun.order) === '["say A","say B","say C"]' && chain.passRun.ok === true,
@@ -358,6 +403,9 @@ async function main() {
         check('cmdblock condicional: si el predecesor falla, el condicional no entra',
             JSON.stringify(chain.failRun.order) === '["say A"]' && chain.failRun.executed === 1,
             JSON.stringify(chain.failRun))
+        check('cmdblock condicional en depth 0 (sin predecesor) ejecuta como eslabón inicial',
+            JSON.stringify(chain.condFirst.order) === '["say FIRST"]' && chain.condFirst.executed === 1 && chain.condFirst.ok === true,
+            JSON.stringify(chain.condFirst))
         check('compat cmdblock viejo (sin facing): cadena en +x como antes',
             JSON.stringify(chain.legacyOrder) === '["say L1","say L2"]', JSON.stringify(chain.legacyOrder))
 
@@ -472,6 +520,31 @@ async function main() {
         const scoreAfterRetrigger = await pollScore(13)
         check('signal-edge: nuevo flanco tras bajar la señal redispara (12->13)',
             scoreAfterRetrigger === 13, String(scoreAfterRetrigger))
+
+        // Pulso de 1 tick entre dos muestreos del reloj de command-block:
+        // detector-flanco -> cable adyacente al bloque; la señal vuelve a 0
+        // ANTES de que tickSignals vuelva a muestrear esa tesela.
+        const pulseMissed = await ev(`(async () => {
+          const C = window.__C
+          await window.__game.shell.commandBlock.tickSignals()
+          const seenTick = C.stats().tick
+          C.removeAt(7, 14)
+          C.placeAt(6, 14, 'detector-flanco', 'east')
+          C.placeAt(7, 14, 'cable')
+          C.placeAt(5, 14, 'fuente-senal')
+          for (let i = 0; i < 4; i++) C.step()
+          return {
+            seenTick, tickNow: C.stats().tick,
+            rose: C.roseSince(7, 14, seenTick),
+            cableNow: C.powerAt(7, 14),
+          }
+        })()`)
+        check('pulso de 1 tick apagado antes del siguiente muestreo: roseSince lo recuerda y el nivel ya es 0',
+            pulseMissed.rose === true && pulseMissed.cableNow === 0 && pulseMissed.tickNow > pulseMissed.seenTick,
+            JSON.stringify(pulseMissed))
+        const scoreAfterPulse = await pollScore(14)
+        check('signal-edge: el pulso entre muestreos dispara igualmente el cmdblock (13->14)',
+            scoreAfterPulse === 14, String(scoreAfterPulse))
 
         // --- Registro de componente de mod + rollback ---------------------------------------------------------------
         const modReg = await ev(`(async () => {
