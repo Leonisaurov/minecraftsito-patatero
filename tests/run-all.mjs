@@ -31,6 +31,9 @@ const SUITES = [
   ['world', ['tests/browser/consolidation/world-probe.mjs', BASE + '/']],
   ['progression', ['tests/browser/consolidation/progression.mjs', BASE]],
   ['agriculture', ['tests/browser/consolidation/agriculture-probe.mjs', BASE + '/']],
+  ['circuits', ['tests/browser/consolidation/circuits-probe.mjs', BASE + '/']],
+  ['automation', ['tests/browser/consolidation/automation-probe.mjs', BASE + '/']],
+  ['mechanisms', ['tests/browser/consolidation/mechanisms-probe.mjs', BASE + '/']],
 ]
 
 function run(cmd, args, logName) {
