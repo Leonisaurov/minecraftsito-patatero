@@ -407,3 +407,363 @@ son contenido vanilla registrado por las MISMAS APIs de mods.
   entidades/farms), `game.js` seams no cedidos, `tests/run-all.mjs`,
   docs y skill. Orden: B (cultivos/minerales base para C/A) y A pueden
   solapar trabajo; C integra texturas que A/B consumen por contrato.
+
+---
+
+# Etapa IV — Ingeniería, circuitos y automatización (desde f6d68d8)
+
+Checkpoint Mundo Vivo: `checkpoint-stage3-f6d68d8` (local + remoto).
+Base verificada: HEAD `f6d68d8` local = remoto, `origin/main=38bd29c`
+intacta. Sin reconstruir entidades/agricultura/luz/inventario/comandos/
+mods: se amplían sus contratos. Nada de assets de Minecraft; todo el
+arte es original vía `tools/generate_graphics.py`.
+
+## Decisiones cerradas del orquestador (no renegociar sin evidencia)
+
+1. **Señal 0..15** entera por puerto. Combinación de entradas = máximo.
+   Cable atenúa 1 por tesela recorrida (un nodo cable = máx de vecinos
+   menos 1 si el vecino que aporta es cable del mismo canal, mínimo 0).
+   Semántica documentada en `docs` (CIRCUITS.md lo escribe documentador;
+   A deja la definición ejecutable en `game/signals.js`).
+2. **Tick lógico 100 ms** (10 Hz), independiente del render, por hook
+   `frame/after` con acumulador (patrón `shell/farms.js:240`). Cola de
+   sucios con **presupuesto 1500 evaluaciones/tick**; el resto pasa al
+   tick siguiente (nunca recursión ilimitada, nunca congelar). Orden
+   determinista (y, x, puerto). Los osciladores usan `wakeAt` en estado,
+   no bucles dentro del tick. Un ciclo realimentado quema su presupuesto
+   y difiere: el juego sigue.
+3. **Componentes por definición**, no por casos especiales por bloque:
+   `api.registerSignalComponent(def)` (mod). Def:
+   `{id, kind:'wire'|'source'|'gate'|'sensor'|'actuator', orientable?,
+   portsIn:[{name,dx,dy}], portsOut:[{name,dx,dy}], init?(st),
+   eval?(st,inVals,ctx)->{port:level}, onInteract?(st,ctx)->bool,
+   pollEvery? (ticks, sensores), solid?/passable? vía blocks.js}`.
+   `ctx={x,y,facing,env,tick,services}`. Facing rota puertos
+   (0=este,1=sur,2=oeste,3=norte). Estado por coordenada JSON pequeño,
+   persistido (clave circuits). Vanilla se registra con owner `core`
+   por las mismas APIs antes de instalar el host.
+4. **Cruces sin unir**: `cable` (todo), `cable-h` (E/O), `cable-v`
+   (N/S), `cable-x` (dos canales aislados: h E/O y v N/S en la misma
+   tesela; nodos (x,y,'h') y (x,y,'v')). Un puerto conecta con el cable
+   vecino si el canal del cable mira hacia el puerto. Cables se
+   conectan entre sí solo si ambos canales permiten la dirección.
+5. **Radio activa**: circuitos/automatización/máquinas solo tickean a
+   ≤64 teselas del jugador; fuera quedan suspendidos (estado persiste,
+   reanudación = recomputar sucios al entrar). **Sin producción
+   offline nueva**: nada de ítems creados por tiempo ausente (el reloj
+   agrícola de Etapa III conserva su crédito existente, intacto).
+   Topes duros con aviso: nodos de señal, transfers/tick de transporte,
+   pasos de máquina/tick (valores en cada host, documentados).
+6. **Bloques de comandos**: estado nuevo `{facing:'east'|'south'|
+   'west'|'north', trigger:'auto'|'manual'|'signal-edge'|
+   'signal-level', conditional:bool}`. Valores ausentes (mundos viejos)
+   = `facing:'east'`, trigger auto si modo repeat / manual si no,
+   conditional false → comportamiento anterior exacto. La cadena sigue
+   `facing` (no solo +X); condicional = el predecesor debe tener
+   `lastResult.ok`. Salida de señal: el bloque expone potencia 15 un
+   tick tras ejecutar con éxito (puerto virtual leído por circuits).
+   Presupuesto global 8 comandos/tick se mantiene (compartido).
+7. **Comandos nuevos reales** (nada decorativo): `/scoreboard`,
+   `/tag`, `/testfor`, `/execute if|unless|as|positioned … run …`
+   sobre el registro tipado existente, sin eval, profundidad ≤8.
+8. **Interfaz universal de almacenamiento** (`game/containers.js`, B):
+   adaptadores sobre bolsa/cofre/horno/máquinas/buffers con
+   `slots(), canInsert(stack)->n, insert(stack)->moved,
+   extract(filter,amount)->stack|null, canExtract(filter,amount),
+   totalOf(id), measure()->0..15, revision`. Stack normalizado
+   `{id, amount, durability?, meta?}` (meta opaco JSON si la entrada lo
+   trae; id = string). Transferencia atómica `transferOnce(src,dst,
+   filter,amount)`: simula destino ANTES de extraer; nunca pierde ni
+   duplica. Fusionar solo misma (id, durabilidad efectiva, meta igual).
+9. **Máquinas por registro**: `api.registerMachine(def)` (mod);
+   host genérico de B. Def: `{id, blockId, inSlots, outSlots,
+   processSeconds, process?(ctx)->bool completo, recipeId?}`.
+   `fabrica` vanilla usa el matcher puro de crafteo compartido
+   (extraer sin romper la UI de la mesa). El horno NO se rehace: la
+   automatización usa sus reglas exactas vía adaptador.
+10. **Movilidad**: metadata por id en `game/blocks.js`
+    (`movableFor(id)`), más chequeo dinámico: todo bloque con estado
+    por coordenada (horno, cofre, cmdblock, cultivos/labrada, máquinas,
+    tolvas/conductos, puertas, pistones, circuitos, plataformas) es
+    inmóvil SIEMPRE. Pistón que no puede empujar todo ≠ empuja nada
+    (sin pérdidas). `api.registerBlockMobility(id, movable)` para mods.
+11. **Puerta**: dos ids `puerta` (sólida) / `puerta-abierta` (pasable);
+    el host intercambia vía `set_map` origen `mod`. Abierta si
+    `manualOpen || power>0`. Cerrar con jugador/entidad solapando la
+    tesela ⇒ no cierra (sin atrapar). Drop de ambas = ítem `puerta`.
+12. **Cobre** con utilidad real: mena `cobre-mineral` determinista
+    (franja media, offset de ruido propio, patrón carbón/hierro),
+    drop `cobre-crudo`, fundición → `lingote-cobre`, cables y
+    componentes lo consumen. Recetas acotadas: ningún componente
+    básico cuesta >2 lingotes de cobre ni >1 de hierro.
+
+## API de mods — nombres finales (los implementa A en `mods/api.js`)
+
+- `registerSignalComponent(def)` — def del punto 3; sensores = defs
+  `kind:'sensor'` con `pollEvery` y lectura de `ctx.env`. Rollback:
+  al `clearMod`, sus nodos dejan de evaluar (nivel 0), su estado
+  persistido se conserva ignorado (patrón freezeUnknown) y vuelve al
+  reactivar.
+- `registerMachine(def)` — punto 9. Rollback: la máquina deja de
+  procesar; buffers persisten; interfaces se desmontan.
+- `registerContainerAdapter(blockId, factory)` — factory(ctx) ->
+  adapter del punto 8 para bloques de mod con almacenamiento.
+- `registerBlockMobility(id, movable)` — punto 10.
+- Sin registries nuevos redundantes: transport nodes (tolva/conducto)
+  son bloques cuyas conexiones salen de adaptadores + movilidad;
+  reglas de transporte de mods = una máquina con `process` propio o
+  un componente sensor/actuator. `getRegistries()` gana
+  `signalComponents`, `machines`, `containerAdapters`, con owners y
+  rollback en el orden de `clearMod` existente.
+- `__game.shell.circuits {host, powerAt(x,y), levelAt, inspect(on?),
+  at(x,y), setInspect}` y `__game.shell.scoreboard {get,set,add,
+  objectives,list,tags}` son las fachadas públicas para mods/jugador.
+
+## Contratos por frente
+
+### A — Señales, lógica, sensores, comandos programables
+Archivos: `game/signals.js` (nuevo: registro core de defs puras +
+planificador), `shell/circuits.js` (nuevo: host, persistencia clave
+`mcp.world.circuits.<id>` v1, tick 10 Hz por hook, env de sensores),
+`game/commandblock.js`, `shell/command-block.js` (facing/trigger/
+conditional + selectores mínimos en su panel con primitivas ui/),
+`shell/commands.js`, `shell/console.js` (solo autocompletado nuevo),
+`shell/scoreboard.js` (nuevo; clave `mcp.world.scoreboard.<id>`),
+`mods/api.js`, `tests/browser/consolidation/circuits-probe.mjs`.
+Prohibido: `game.js`, `camera.js`, `ui/*`, `game/blocks.js`,
+`game/containers.js`, `shell/auto.js`, `shell/mechanisms.js`.
+
+- Componentes core (ids): `cable, cable-h, cable-v, cable-x, palanca,
+  boton, placa-presion, fuente-senal, lampara-senal, repetidor,
+  inversor, temporizador, detector-flanco, compuerta-and,
+  compuerta-or, compuerta-xor, memoria-sr, contador, comparador,
+  sensor-jugador, sensor-criatura, sensor-luz, sensor-hora,
+  sensor-cultivo, sensor-inventario, sensor-horno`. Puertos orientados
+  por `facing` (salida al frente salvo drivers simétricos documentados
+  en la def). Botón: pulso 10 ticks al interactuar. Placa: 15 si
+  jugador o entidad ocupa su tesela (lectura local, sin escanear el
+  mundo). Temporizador: onda cuadrada periodo configurable 2..16
+  ticks (interact cicla). Repetidor: retardo 1..4 ticks (interact
+  cicla) y diodo (solo lee su puerto trasero). Contador: flanco
+  ascendente suma; salida analógica = valor mod 16; reset con señal
+  en su puerto `rst`. Comparador: si front>=side sale front, si no 0.
+  Memoria SR: set/reset por pulsos, conserva estado.
+- Sensores por `env` (pollEveryTicks ≥2, presupuesto por tick):
+  jugador (0 si nadie en radio r configurable 1..5; analógico por
+  cercanía), criatura (entidades vivas en radio), luz (nivel de
+  `lighting.lightAt` si existe; si no, hora+profundidad aprox
+  documentada), hora (fase del ciclo día/noche 0..15), cultivo
+  (maduro adyacente o en su tesela vía farms), inventario
+  (`env.measureAt(x,y)` de B; 0 si no hay adaptador), horno (lit=15?
+  no: burning>0 ⇒ 15, cocinando⇒progreso*15, done⇒7 — tabla fija en
+  la def, documentada). Eventos: `onSet` marca sensores de cultivo/
+  inventario sucios. Ningún escaneo global por frame.
+- Scheduler: nodos = componentes + canales de cable. Sucios iniciales
+  por cambios de bloque (map.onSet), polls de sensores e interacciones.
+  `powerAt` lee la última saliniveles computada (0 si nodo ausente).
+  Tope de nodos 20000 (aviso `warnings` del host, sin throw).
+- Cmdblocks: migración defensiva de estado v1→v2 al leer; cadena por
+  facing con `depth<8` y mismo budget; destrucción del predecesor
+  corta la cadena; ciclos de cadena se cortan por depth. Señal:
+  `powerAt` adyacente >0; edge = flanco ascendente por tick lógico;
+  level = ejecuta mientras haya potencia (sujeto al budget 8).
+- Comandos: `/scoreboard objectives add|remove|list`, `players
+  set|add|remove|get <target> <obj> [n]` (target: `jugador`, `#uid`,
+  o nombre falso); `/tag <target> add|remove|list`; `/testfor
+  <target>` (jugador siempre; #uid si existe); `/execute` con
+  subcomandos encadenables `if|unless block <x> <y> <id>`,
+  `if|unless entity <target>`, `if|unless score <t> <obj> matches
+  <rango>`, `as <target>`, `positioned <x> <y>`, `run <cmd…>` —
+  parser en el handler, contexto con `at` para coordenadas `~`.
+  Todo valor NaN/fuera de rango ⇒ error honesto, sin estado corrupto.
+- Done: probe propio verde + mesa de verdad en el log; sin tocar
+  la sensación de movimiento ni el bucle de `game.js`.
+
+### B — Transporte, máquinas, cobre, agricultura automática
+Archivos: `game/containers.js` (nuevo), `shell/auto.js` (nuevo:
+tolva/conducto/clasificador hosts + tick + persistencia clave
+`mcp.world.auto.<id>`), `shell/machines.js` (nuevo: host genérico),
+`game/blocks.js` (metadatos: cobre, componentes, transporte,
+`movableFor`, pasos en PASSABLE/HARDNESS/dropFor/toolDamage n/a),
+`game/map.js` (SOLO rama de mena de cobre), `game/crafting.js`
+(recetas nuevas + matcher puro exportado reutilizable por mesa y
+fábrica), `game/chest.js` (exportar fusión + `extractSlot(filter,
+amount)`), `game/furnace.js` (solo accesores aditivos si el
+adaptador los necesita), `shell/farms.js` (seams `harvestInto`/
+`plantInto` sin duplicar reglas; `harvestAt`/`plantAt` públicos
+conservan comportamiento), `ui/AutoViews.js` (nuevo), `mods/test-mod/*`
+(demo §17), `tests/browser/consolidation/automation-probe.mjs`.
+Prohibido: `mods/api.js`, `game/signals.js`, `shell/circuits.js`,
+`shell/mechanisms.js`, `game/camera.js`, `tools/generate_*.py`.
+
+- IDs: `tolva, conducto, clasificador, fabrica, segadora` (bloques),
+  `cobre-mineral` (bloque), `cobre-crudo, lingote-cobre` (ítems).
+  Su sólido/pasable/drop lo fija B en blocks.js según contrato §11-12
+  (tolva+conductos+clasificador+fábrica+segadora sólidos; conducto
+  tiene contenedor interno 1 stack de tránsito por tesela).
+- Tolva: buffer 5 slots; cada intervalo (def. 4 ticks lógicos de A si
+  existe circuits, si no acumulador propio 400 ms — decide B y lo
+  documenta; prohibido depender de dos relojes): extrae 1 ítem del
+  adaptador del bloque superior y empuja 1 al de su `facing` (defecto
+  sur/abajo). Señal >0 ⇒ parada. Facing por `llave` de C (seam:
+  `auto.rotateAt(x,y)`) o al colocar. Al romperse: el contenido se
+  entrega a la bolsa o el bloque no se rompe (regla cofre).
+- Conducto: recibe ítems en su tránsito entrante; cada paso mueve 1
+  ítem a la tesela de su facing si es conducto (con hueco), contenedor
+  o máquina aceptante; si no, queda (clog visible). Ítem con
+  procedencia: no vuelve a la tesela anterior salvo cambio de facing;
+  TTL 64 saltos ⇒ se detiene. Orden determinista (y,x). Presupuesto
+  200 transfers/tick lógico.
+- Clasificador: como conducto + filtro (hasta 9 ids en su UI): si el
+  ítem casa ⇒ facing; si no ⇒ derecha del facing (rotación fija).
+  Sin filtro = todo a facing. Nada desaparece: sin salida válida,
+  el ítem espera en el clasificador.
+- Horno automático = adaptador sobre Furnace existente: inserción
+  por tipo (fundible→input, combustible→fuel; ambos⇒input primero),
+  extracción solo de output. Sensores de estado los lee A vía env.
+- Fábrica: inSlots 9 (rejilla 3×3 espejo), outSlots 4; UI con bolsa;
+  selector de receta = cuadrícula de iconos-resultado de recetas
+  registradas compatibles (regla de menús Minecraft del repo: nada
+  de listas de texto con ids). Procesa en `processSeconds` con
+  progreso; consume solo al completar y si hay hueco (patrón mesa).
+- Segadora: escanea caja 5×5 (tick 1 Hz con presupuesto 1 cosecha/2 s):
+  cultivo maduro (farms) ⇒ `harvestInto` a su buffer (9 slots);
+  replanta si hay semilla en buffer (`plantInto`). Sin suelo labrado
+  no planta. Ahorra: nunca inventa semillas.
+- Máquinas de mod: host llama `def.process(ctx)` por tick de proceso;
+  ctx expone adaptadores in/out y `complete()`; si el mod está off,
+  host salta sus máquinas (datos conservados). Demo test-mod:
+  máquina `prensa-patata` (bloque, UI con InventoryGrid de la bolsa +
+  in/out; papa×2 → `pure-papa` en 3 s; salida de señal al terminar
+  vía componente `actuator` simple si A lo cablea — si no, evento
+  documentado), sensor `sensor-bulto` (cuenta `papa` en el contenedor
+  adyacente ⇒ analógico), ítem `pure-papa` con `registerFood` (5),
+  comando `/patatometro` (cuenta papas en la prensa más cercana).
+  La demo vive SOLO en `mods/test-mod/` con APIs públicas.
+- Cobre: `cobre-mineral` entre carbón y hierro en profundidad (rama
+  nueva determinista, sin tocar salidas de menas existentes salvo la
+  celda ocupada por la nueva mena — documentar solape en CHANGELOG
+  vía documentador). Drop `cobre-crudo`; smelt core
+  cobre-crudo→lingote-cobre. Recetas cable y componentes según tope
+  del punto 12 (nombres exactos de ids en la lista de C).
+- Conservación: fuzz en su probe (semilla fija, ops aleatorias
+  insert/extract/transfer entre adaptadores: el total por
+  (id,durabilidad,meta) se conserva salvo consumo legítimo del horno/
+  fábrica contado explícitamente).
+
+### C — Mecanismos físicos, arte, interfaces, demos, inspección
+Archivos: `tools/generate_graphics.py`, `assets/images/*` (nuevos),
+`assets/js/graphics/game_assets.js` (entradas de TODOS los ids nuevos),
+`game/camera.js` (solo: pasada de dibujo tras terreno para brillo de
+cables/lámparas, glides de pistón, ítems en tránsito, overlay de
+inspección, sombra de contacto; sin tocar física ni cámara),
+`shell/mechanisms.js` (nuevo: puertas/pistones/plataformas; clave
+`mcp.world.mech.<id>`), `shell/demo-worlds.js` (nuevo),
+`ui/ComponentView.js` (nuevo: config de temporizador/repetidor/
+sensor-radio/facing con slots y pasos cuadrados), `game/vanilla-
+animals.js` (solo tercer frame de marcha donde mejore de verdad +
+consumo), `game/held.js` (llave en mano si hace falta),
+`shell/controls.js` + `inputs.js` SOLO si la tecla de inspección lo
+exige (verificar antes; defecto: comando `/inspect` de A + ajuste).
+Prohibido: `mods/api.js`, `shell/circuits.js`, `shell/auto.js`,
+`shell/commands.js`, `game/blocks.js`, `game/map.js`.
+
+- IDs físicos: `puerta, puerta-abierta, piston, piston-adhesivo,
+  plataforma` (bloques), `llave` (ítem). Plataforma solo horizontal
+  o vertical según facing (sin diagonales), velocidad 1 tesela/0.45 s,
+  recorrido ±3 desde origen, transporta lo apoyado; si el destino
+  aplastaría (celda sólida para el AABB afectado) no se mueve.
+- Pistón: empuja ≤4 bloques movibles (§10 del contrato); destino
+  debe ser aire o vegetación pasable (la vegetación se reemplaza sin
+  drop, documentado). Animación 150 ms (glide visual; la lógica salta
+  al destino tras validar). Entidades apoyadas sobre bloques
+  empujados se desplazan con ellos; entidad en destino que no puede
+  moverse ⇒ no empuja. Adhesivo: al retraer tira 1 bloque pegado si
+  es movible y hay hueco.
+- `llave`: INTERACT con llave en mano rota facing (pistón, tolva,
+  conducto, puerta, plataforma, cmdblock si A expone seam, máquina);
+  con llave sobre un cable cicla tipo cable→h→v→x; sin llave, el
+  interact propio (palanca etc.). Debe coexistir con la apertura de
+  menús: clic derecho sobre bloque con menú sigue abriendo su menú
+  salvo que se sostenga la llave (entonces rota; documentar).
+- Inspección: `/inspect on|off` (setting persistido en circuits) →
+  el overlay dibuja nivel (número/pips), flechas de flujo en
+  conductos y «atascado» en pistones fallidos solo en teselas
+  visibles. Apagado = coste cero (salida temprana).
+- ComponentView: panel estilo inventario (slots con iconos reales)
+  para: repetidor (retardo 1-4), temporizador (periodo), sensores
+  (radio), facing (rotar), y borrado de configuración. Se abre con
+  clic derecho sin colocar (patrón horno). Los ciclos por interact
+  sin UI siguen funcionando (Android sin menús obligatorios).
+- Arte obligatorio (generador, PNGs commiteados): bloques cable×4,
+  palanca, boton, placa-presion, fuente-senal, lampara-senal(+encendida),
+  repetidor, inversor, compuerta-and/or/xor, memoria-sr, contador,
+  comparador, temporizador, detector-flanco, sensor-jugador,
+  sensor-criatura, sensor-luz, sensor-hora, sensor-cultivo,
+  sensor-inventario, sensor-horno, tolva, conducto, clasificador,
+  fabrica, segadora, puerta, puerta-abierta, piston, piston-adhesivo,
+  plataforma, cobre-mineral; ítems cobre-crudo, lingote-cobre, llave,
+  pure-papa (demo). Estados activo/inactivo legibles a tamaño tesela.
+- Demos `?world=demo-*` (efímeros, patrón debug-world): `demo-puerta`
+  (placa→puerta, sin atrapar), `demo-logica` (AND/OR/NOT/XOR +
+  memoria + temporizador), `demo-almacen` (tolva+conductos+
+  clasificador entre cofres), `demo-fundicion` (tolva→horno→cofre),
+  `demo-granja` (segadora con labrada/trigo maduro y semillas),
+  `demo-programable` (cadena cmdblock en L con condicional + señal),
+  `demo-mod` (prensa del test-mod si está activo; si no, marcador
+  de lámpara y nota en evidencia), `demo-contador` (contador binario
+  4 bits con lámparas + memoria). Layouts por código con las APIs de
+  A/B (sin estados mágicos fuera de registro). Cada demo deja
+  capturas en `~/Develop/.tmp/etapa4-evidence/`.
+- Mundo vivo: tercer frame de marcha en gallina/cerdo/vaca/oveja
+  (papaseta y acechador intactos si no mejora) y sombra de contacto
+  bajo entidades en camera. Sin cambiar especies ni IA.
+
+## Persistencia nueva (todas vía `shell/storage.js`, patrón existente)
+
+| Clave | Dueño | Contenido |
+|---|---|---|
+| `mcp.world.circuits.<id>` | A | por coordenada: `{type, facing, state}` + setting inspect |
+| `mcp.world.scoreboard.<id>` | A | objetivos, puntuaciones, etiquetas |
+| `mcp.world.cmdblocks.<id>` (v2) | A | lo anterior + facing/trigger/conditional (migra v1) |
+| `mcp.world.auto.<id>` | B | tolva/conducto/clasificador: buffer, facing, filtro, cooldown |
+| `mcp.world.machines.<id>` | B | máquinas: buffers, receta, progreso |
+| `mcp.world.mech.<id>` | C | puerta manualOpen/facing, pistón/plataforma facing+origen |
+
+Derivado NO persistido: niveles de señal, colas, glides, atascos.
+Flush en pagehide/visibilitychange + debounce 700 ms (patrón horno).
+El mundo `debug` y los `demo-*` nunca persisten (efímeros).
+
+## Reparto de archivos (resumen duro)
+
+- A: `game/signals.js`, `shell/circuits.js`, `game/commandblock.js`,
+  `shell/command-block.js`, `shell/commands.js`, `shell/console.js`,
+  `shell/scoreboard.js`, `mods/api.js`, probe circuits.
+- B: `game/containers.js`, `shell/auto.js`, `shell/machines.js`,
+  `game/blocks.js`, `game/map.js` (solo cobre), `game/crafting.js`,
+  `game/chest.js`, `game/furnace.js` (aditivo), `shell/farms.js`
+  (seams), `ui/AutoViews.js`, `mods/test-mod/*`, probe automation.
+- C: `tools/generate_graphics.py`, `assets/images/*`,
+  `graphics/game_assets.js`, `game/camera.js` (dibujo),
+  `shell/mechanisms.js`, `shell/demo-worlds.js`, `ui/ComponentView.js`,
+  `game/vanilla-animals.js` (frames), probe mechanisms. Assets de
+  fuentes: si `fontTools` no está, solo documentar (pendiente III).
+- Orquestador: `shell/game-shell.js` (instala circuits/auto/machines/
+  mechanisms/demo-worlds y cablea env/powerAt), `game.js` (solo hunks
+  que A/B/C propongan y se aprueben), `tests/run-all.mjs`,
+  workflows CI/Pages (artefactos + página de evidencias copiada),
+  `evidencias.html` (la construye C capturando; el orquestador la
+  publica), docs raíz y skill.
+- Orden de integración: contratos → A → B → C (paralelo en worktrees;
+  C pinta por ids de contrato sin esperar a A/B). Cada frente con
+  `critico` (modo B) 0 CONFIRMADO antes de integrar el siguiente.
+
+## Verificación por frente (Done)
+
+Cada agente: `node --check` en sus archivos tocados, su probe en
+`tests/browser/consolidation/` verde con PASS/FAIL impreso, y
+capturas reales del juego (no renders aislados como única evidencia)
+en `~/Develop/.tmp/etapa4-evidence/`. El orquestador corre la batería
+completa tras cada integración y el benchmark comparativo al final
+(`tests/perf-cons2.mjs` con tags `etapa3`/`etapa4` + escenarios de
+circuitos/transporte 100/1000/5000 nodos).
