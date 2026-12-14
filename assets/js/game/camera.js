@@ -260,6 +260,66 @@ export class Camera extends Entity {
             ctx.translate(-px % 1, this.position.y % 1)
         const rx = Math.floor(px)
         const ry = Math.floor(this.position.y)
+
+        // Fondo de subsuelo (Etapa V.5): todo lo que queda por debajo del
+        // primer bloque sólido de cada columna se pinta oscuro ANTES de las
+        // teselas. Sin esto, cualquier túnel, cueva o pozo era un agujero al
+        // cielo: al minar hacia abajo aparecía el paisaje de fondo y una mina
+        // parecía una ventana. Una pasada de getXY por columna y un rect por
+        // columna; las teselas sólidas se dibujan encima.
+        try {
+            // Pared de fondo: textura de tierra oscurecida (patrón en caché)
+            // en vez de un plano negro liso. Un `createPattern` con la imagen
+            // real mantiene la estética pixel-art sin dibujar celda a celda.
+            const dirt = BLOCKS.tierra?.img
+            if (this._wallPattern === undefined || this._wallPatternSrc !== dirt) {
+                this._wallPatternSrc = dirt
+                this._wallPattern = null
+                try {
+                    this._wallPattern = dirt ? ctx.createPattern(dirt, 'repeat') : null
+                    // El patrón vive en espacio de usuario (1 unidad = 1
+                    // tesela): sin reescalarlo, una textura de 16 px cubriría
+                    // 16 teselas y se vería como un plano liso.
+                    const w = dirt?.naturalWidth || dirt?.width
+                    const h = dirt?.naturalHeight || dirt?.height
+                    if (this._wallPattern && typeof DOMMatrix === 'function' && w && h)
+                        this._wallPattern.setTransform?.(new DOMMatrix([1 / w, 0, 0, 1 / h, 0, 0]))
+                } catch {}
+            }
+            const wall = this._wallPattern
+            for (let x = -1; x <= cols + 1; x++) {
+                const bx = rx + x - offX
+                // Primera tesela sólida visible de la columna.
+                let topRow = -1
+                for (let y = -1; y <= rows; y++) {
+                    const by = ry - y + this.tile_offset
+                    if (idOf(this.map.getXY(bx, by)) !== 'air') {
+                        topRow = y
+                        break
+                    }
+                }
+                // Línea de superficie del terreno generado: un pozo abierto
+                // desde arriba también enseña pared de fondo y no el paisaje.
+                let surfRow = -1
+                try {
+                    const h = this.map.heightAt?.(bx)
+                    if (Number.isFinite(h))
+                        surfRow = ry - Math.round(h) + this.tile_offset
+                } catch {}
+                let start = topRow
+                if (surfRow >= 0 && (start < 0 || surfRow < start))
+                    start = surfRow
+                if (!(start >= -1 && start < rows + 2))
+                    continue
+                const h = rows + 2 - start
+                if (wall) {
+                    ctx.fillStyle = wall
+                    ctx.fillRect(x, start, 1, h)
+                }
+                ctx.fillStyle = wall ? 'rgba(9,12,20,0.70)' : '#161a24'
+                ctx.fillRect(x, start, 1, h)
+            }
+        } catch {}
         // Etapa IV-C (solo dibujo): facades defensivas resueltas una vez por
         // frame. Sin circuits/mechanisms (pre-integración) todo es null y el
         // bucle de terreno es el histórico, sin coste apreciable.

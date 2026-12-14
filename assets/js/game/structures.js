@@ -75,6 +75,20 @@ function levelColumns(ctx, surfaces, x0, x1, floorY, fillId) {
 const clampVariant = rng => Math.floor(rng() * 3)
 
 /**
+ * Despeja copas de árbol que cuelgan sobre una estructura: los troncos pueden
+ * quedar fuera de la huella y las hojas tapaban casas, pozos y ruinas.
+ */
+function clearCanopy(ctx, x0, x1, fromY, rows = 6) {
+    for (let x = x0; x <= x1; x++) {
+        for (let y = fromY; y <= fromY + rows; y++) {
+            const id = ctx.blockAt?.(x, y)
+            if (id === 'hojas' || id === 'tronco')
+                ctx.set(x, y, 'air')
+        }
+    }
+}
+
+/**
  * Casa de `w` columnas con la puerta a la izquierda (row de paso libre en
  * floorY+1), cama y (opcional) cofre dentro. Devuelve
  * {floorY, doorX, bedAt, chestAt|null, insideX}.
@@ -83,38 +97,40 @@ const clampVariant = rng => Math.floor(rng() * 3)
 function buildHouse(ctx, surfaces, ox, w, estilo, { chestTable = null, loot = null } = {}) {
     const floorY = surfaces[ox + 1] ?? surfaces[ox]
     levelColumns(ctx, surfaces, ox, ox + w - 1, floorY, 'tierra')
+    // Jerarquía de materiales (Etapa V.5): cimiento de piedra, pared de tablón
+    // en la llanura y de tronco en el bosque, viga y cumbrera de tronco, techo
+    // de hojas. Antes pared y techo compartían textura (wood/wood) y la casa
+    // se leía como un bloque macizo de ladrillo.
     const wall = estilo === 'bosque' ? 'tronco' : 'wood'
-    const roof = estilo === 'bosque' ? 'hojas' : 'wood'
-    const corner = estilo === 'bosque' ? 'tronco' : 'tronco'
-    // Suelo firme de la casa.
+    const roof = 'hojas'
+    const upper = ox + w - 1
+    // Suelo: tablón dentro, cimiento de piedra en los bordes.
     for (let x = ox; x < ox + w; x++)
-        ctx.set(x, floorY, estilo === 'bosque' ? 'tronco' : 'wood')
-    // Paredes: izquierda con puerta (hueco en floorY+1), derecha completa.
+        ctx.set(x, floorY, 'wood')
+    ctx.set(ox, floorY, 'cobblestone')
+    ctx.set(upper, floorY, 'cobblestone')
+    // Esquinas de tronco hasta el alero (sostienen el techo) y paredes de 2
+    // de alto. Alero y cumbrera en 2 filas: la casa entera mide 5 teselas y
+    // cabe en el viewport (con 3 filas de techo no se veía nunca completa).
     for (let dy = 1; dy <= 2; dy++) {
-        ctx.set(ox + w - 1, floorY + dy, wall)
-        if (dy === 2)
-            ctx.set(ox, floorY + dy, wall)
+        ctx.set(ox, floorY + dy, 'tronco')
+        ctx.set(upper, floorY + dy, 'tronco')
     }
-    ctx.set(ox, floorY + 2, wall)
-    // Puerta en la pared izquierda: hueco de paso en floorY+1 con
-    // esquina de tronco en el suelo.
-    ctx.set(ox, floorY + 1, 'air')
-    ctx.set(ox, floorY, 'tronco')
-    void corner
-    // Techo apoyado en las paredes + cumbrera sobre el centro.
-    for (let x = ox; x < ox + w; x++)
+    ctx.set(ox, floorY + 1, 'air')     // puerta
+    // Alero de una tesela por lado (hojas) y cumbrera corta.
+    for (let x = ox - 1; x <= upper + 1; x++)
         ctx.set(x, floorY + 3, roof)
     const mid = ox + Math.floor(w / 2)
     ctx.set(mid, floorY + 4, roof)
     if (w >= 6)
         ctx.set(mid - 1, floorY + 4, roof)
     // Interior despejado (por si el terreno traía árbol/raíz en la foto).
-    for (let x = ox + 1; x < ox + w - 1; x++) {
+    for (let x = ox + 1; x < upper; x++) {
         ctx.set(x, floorY + 1, 'air')
         ctx.set(x, floorY + 2, 'air')
     }
     // Cama sobre el suelo, junto a la pared derecha; cofre a su lado.
-    const bedAt = { x: ox + w - 2, y: floorY + 1 }
+    const bedAt = { x: upper - 1, y: floorY + 1 }
     ctx.set(bedAt.x, bedAt.y, 'cama')
     let chestAt = null
     if (chestTable) {
@@ -124,6 +140,12 @@ function buildHouse(ctx, surfaces, ox, w, estilo, { chestTable = null, loot = nu
     }
     if (loot === 'horno')
         ctx.set(ox + 2, floorY + 1, 'horno')
+    // Antorcha EN EL SUELO junto a la cama: colgada de una pared inexistente
+    // flotaba en el aire (solo hay postes en las esquinas).
+    if (w >= 5)
+        ctx.set(upper - 2, floorY + 1, 'antorcha')
+    // Copas de árbol que cuelgan sobre el tejado.
+    clearCanopy(ctx, ox - 1, upper + 1, floorY + 6, 6)
     return {
         floorY, doorX: ox, bedAt, chestAt,
         insideX: ox + 1, insideY: floorY + 1, w, estilo,
@@ -246,29 +268,43 @@ function buildVillage(ctx, estilo) {
     return { settlementId: sid, houses: homes.length, farm, stall }
 }
 
-/** Ruina: muros rotos de cobblestone, una cama podrida y cofre de botín. */
+/** Ruina: muros rotos de cobblestone, escombros, vegetación y botín. */
 function buildRuina(ctx) {
     const ox = ctx.x
-    const surfaces = snap(ctx, ox, ox + 6)
-    const floorY = surfaces[ox + 3]
-    levelColumns(ctx, surfaces, ox, ox + 6, floorY, 'tierra')
-    for (let x = ox; x <= ox + 6; x++) {
-        ctx.set(x, floorY, 'cobblestone')
+    const w = 9
+    const surfaces = snap(ctx, ox, ox + w - 1)
+    const floorY = surfaces[ox + Math.floor(w / 2)]
+    levelColumns(ctx, surfaces, ox, ox + w - 1, floorY, 'tierra')
+    // Suelo derruido: piedra con huecos de tierra y cascotes sueltos.
+    const holes = new Set([2, 5, 7])
+    for (let x = ox; x < ox + w; x++) {
+        ctx.set(x, floorY, holes.has(x - ox) ? 'tierra' : 'cobblestone')
         ctx.set(x, floorY + 1, 'air')
         ctx.set(x, floorY + 2, 'air')
+        ctx.set(x, floorY + 3, 'air')
     }
-    // Muro trasero roto (alturas 3-1-2-0) y dos pilares laterales.
-    const wallHeights = [3, 2, 1, 0, 2, 1, 3]
-    wallHeights.forEach((h, i) => {
-        for (let dy = 1; dy <= h; dy++)
+    // Muro trasero con perfil de derrumbe: alto en los extremos, hundido en el
+    // centro. Sin agujeros en mitad del muro (quedaban trozos flotando).
+    const heights = [3, 3, 2, 1, 0, 1, 2, 3, 3]
+    for (let i = 0; i < w; i++) {
+        for (let dy = 1; dy <= heights[i]; dy++)
             ctx.set(ox + i, floorY + dy, 'cobblestone')
-    })
-    ctx.set(ox, floorY + 1, 'cobblestone')
-    ctx.set(ox + 6, floorY + 1, 'cobblestone')
-    ctx.set(ox + 2, floorY + 1, 'cama')
-    ctx.set(ox + 4, floorY + 1, 'cofre')
-    ctx.chest?.(ox + 4, floorY + 1, 'ruina')
-    ctx.set(ox + 1, floorY + 1, 'piedra-suelta')
+    }
+    // Escombros: cascotes sueltos sobre el suelo derruido.
+    ctx.set(ox + 3, floorY + 1, 'piedra-suelta')
+    ctx.set(ox + 6, floorY + 1, 'piedra-suelta')
+    // Vegetación que reclama el sitio (en bioma seco no crece).
+    let biome = ''
+    try { biome = ctx.biomeAt?.(ox) ?? '' } catch {}
+    if (biome !== 'seco') {
+        ctx.set(ox + 1, floorY + 1, 'arbusto')
+        ctx.set(ox + 7, floorY + 1, 'flor-azul')
+    }
+    // Botín: cama podrida y cofre al abrigo de las dos columnas altas.
+    ctx.set(ox + 5, floorY + 1, 'cama')
+    ctx.set(ox + 2, floorY + 1, 'cofre')
+    ctx.chest?.(ox + 2, floorY + 1, 'ruina')
+    clearCanopy(ctx, ox, ox + w - 1, floorY + 4, 6)
     return { floorY }
 }
 
@@ -283,34 +319,51 @@ function buildCabana(ctx) {
     return h
 }
 
-/** Mina vieja: boca de entrada con postes, galería somera con menas y cofre. */
+/**
+ * Mina vieja: pozo vertical con escalera de mano, marco de tronco en la boca,
+ * forro de cobblestone, antorcha a media profundidad y veta al fondo.
+ * Un pozo se lee como mina en 2D y no necesita una ladera; la galería
+ * horizontal anterior solo funcionaba si había colina y si no parecía un muro.
+ */
 function buildMina(ctx) {
     const ox = ctx.x
-    const surfaces = snap(ctx, ox, ox + 8)
-    const floorY = surfaces[ox + 1]
-    levelColumns(ctx, surfaces, ox, ox + 8, floorY, 'tierra')
-    // Suelo de la galería y techo de cobblestone a 2 de altura interior.
-    for (let x = ox; x <= ox + 8; x++) {
-        ctx.set(x, floorY, 'cobblestone')
-        ctx.set(x, floorY + 1, 'air')
-        ctx.set(x, floorY + 2, 'air')
-        ctx.set(x, floorY + 3, 'cobblestone')
+    const depth = 7
+    const surfaces = snap(ctx, ox - 1, ox + 3)
+    const surfaceY = surfaces[ox + 1] ?? surfaces[ox]
+    const bottom = surfaceY - depth
+    // Pozo de 2 de ancho, con escalera de mano en la columna izquierda.
+    for (let y = bottom + 1; y <= surfaceY; y++) {
+        ctx.set(ox + 1, y, 'air')
+        ctx.set(ox + 2, y, 'air')
+        ctx.set(ox + 1, y, 'ladder')
     }
-    // Boca: postes de tronco y dintel en el extremo izquierdo.
-    ctx.set(ox, floorY + 1, 'tronco')
-    ctx.set(ox, floorY + 2, 'tronco')
-    ctx.set(ox + 1, floorY + 3, 'tronco')
-    // Mena visible en el fondo y los laterales de la galería.
-    ctx.set(ox + 8, floorY + 1, 'carbon-mineral')
-    ctx.set(ox + 8, floorY + 2, 'hierro-mineral')
-    ctx.set(ox + 6, floorY + 1, 'cobre-mineral')
-    ctx.set(ox + 3, floorY + 2, 'carbon-mineral')
-    ctx.set(ox + 5, floorY + 1, 'antorcha')
-    ctx.set(ox + 2, floorY + 1, 'cofre')
-    ctx.chest?.(ox + 2, floorY + 1, 'mina')
-    // Escalones de acceso nivelados a la entrada.
-    ctx.set(ox - 1, floorY - 1, 'cobblestone')
-    return { floorY }
+    // Forro de piedra a ambos lados y suelo firme al fondo.
+    for (let y = bottom; y <= surfaceY + 1; y++) {
+        ctx.set(ox, y, 'cobblestone')
+        ctx.set(ox + 3, y, 'cobblestone')
+    }
+    ctx.set(ox + 1, bottom, 'cobblestone')
+    ctx.set(ox + 2, bottom, 'cobblestone')
+    // Boca: marco de tronco con dintel a ambos lados del pozo.
+    ctx.set(ox, surfaceY + 1, 'tronco')
+    ctx.set(ox + 3, surfaceY + 1, 'tronco')
+    ctx.set(ox, surfaceY + 2, 'tronco')
+    ctx.set(ox + 3, surfaceY + 2, 'tronco')
+    ctx.set(ox + 1, surfaceY + 2, 'tronco')
+    ctx.set(ox + 2, surfaceY + 2, 'tronco')
+    // Vetas en el forro (se ven al bajar) y antorcha a media profundidad.
+    ctx.set(ox, bottom + 2, 'carbon-mineral')
+    ctx.set(ox + 3, bottom + 3, 'hierro-mineral')
+    ctx.set(ox + 3, bottom + 5, 'cobre-mineral')
+    ctx.set(ox, bottom + 4, 'carbon-mineral')
+    ctx.set(ox + 2, bottom + 1, 'antorcha')
+    // Cofre al fondo, junto al pie de la escalera.
+    ctx.set(ox + 2, bottom + 1, 'cofre')
+    ctx.chest?.(ox + 2, bottom + 1, 'mina')
+    // Escombros junto a la boca, en la superficie.
+    ctx.set(ox - 1, surfaceY + 1, 'piedra-suelta')
+    clearCanopy(ctx, ox - 1, ox + 4, surfaceY + 3, 7)
+    return { floorY: surfaceY }
 }
 
 /** Santuario patatero: plataforma, pilares con antorcha y cofre votivo. */
