@@ -5,8 +5,8 @@
 //   (base por defecto http://127.0.0.1:8931/)
 // Si game-shell aún no cablea vanilla/audio/spawner (integración del
 // orquestador), la sonda los instala vía import dinámico (idempotente).
-import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents } from '../../lib/cdp.mjs'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents, tempProfile } from '../../lib/cdp.mjs'
+import { rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -17,7 +17,7 @@ const check = (name, ok, detail = '') => {
     ok ? pass++ : fail++
 }
 
-const profile = mkdtempSync(path.join(os.tmpdir(), 'mcp-animprobe-'))
+const profile = tempProfile('animprobe-profile-')
 const bootExpr = `window.__probe = (async () => {
   const api = window.__mods.api
   const vanilla = await import('/assets/js/game/vanilla-animals.js')

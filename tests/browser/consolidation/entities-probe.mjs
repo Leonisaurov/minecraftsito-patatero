@@ -6,8 +6,8 @@
 // installEffects (integración del orquestador), la sonda los instala vía
 // import dinámico — install es idempotente, así que tras el cableado
 // oficial la sonda reutiliza la fachada publicada.
-import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents } from '../../lib/cdp.mjs'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents, tempProfile } from '../../lib/cdp.mjs'
+import { rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -18,7 +18,7 @@ const check = (name, ok, detail = '') => {
     ok ? pass++ : fail++
 }
 
-const profile = mkdtempSync(path.join(os.tmpdir(), 'mcp-entprobe-'))
+const profile = tempProfile('entprobe-profile-')
 const bootExpr = id => evaluate(`(async () => {
   if (!__game.shell.entities) {
     const m = await import('/assets/js/shell/entities.js')

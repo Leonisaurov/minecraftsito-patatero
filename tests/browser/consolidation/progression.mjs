@@ -12,7 +12,7 @@
 // sobre los slots (InventoryView.slotPos). Al final incluye la fase de
 // ciclo de vida (mod-off, seams de efectos, stash huérfano) con asserts
 // dirigidos. Capturas en tests/results/progression/*.png (no commitear).
-import { launch, navigate, evaluate, waitFor, shot, sleep, send, key, close, getEvents } from '../../lib/cdp.mjs'
+import { launch, navigate, evaluate, waitFor, shot, sleep, send, key, close, getEvents, tempProfile } from '../../lib/cdp.mjs'
 import { mkdir } from 'node:fs/promises'
 
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8922').replace(/\/*$/, '')
@@ -242,10 +242,7 @@ async function returnToSurface(surfX, surfY, timeoutMs = 60000) {
 // Etapa V: aislamiento del arnés frente a las sistemas nuevas (escaneo de
 // estructuras y cerebros de habitantes) que alteran el terreno primitivo
 // que esta sonda comprueba. No cambia el juego en partidas normales.
-import { mkdtempSync } from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-const probeProfile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/progression-profile-'))
+const probeProfile = tempProfile('progression-profile-')
 await launch({ url: 'about:blank', width: 1280, height: 720, profile: probeProfile })
 await navigate(`${BASE}/game.html?noautostruct=1&nonpcs=1&nofauna=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)

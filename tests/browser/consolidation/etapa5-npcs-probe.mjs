@@ -3,8 +3,8 @@
 // Uso: node tests/browser/consolidation/etapa5-npcs-probe.mjs [base]
 // Si game-shell aún no cablea npcs (lo hace el orquestador al integrar),
 // la sonda instala entidades/npcs por import dinámico (idempotente).
-import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents } from '../../lib/cdp.mjs'
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents, tempProfile } from '../../lib/cdp.mjs'
+import { rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -15,9 +15,7 @@ const check = (name, ok, detail = '') => {
     ok ? pass++ : fail++
 }
 
-const tmpRoot = path.join(os.homedir(), 'Develop', '.tmp')
-mkdirSync(tmpRoot, { recursive: true })
-const profile = mkdtempSync(path.join(tmpRoot, 'mcp-npcprobe-'))
+const profile = tempProfile('npcprobe-profile-')
 
 const bootExpr = id => evaluate(`(async () => {
   if (!__game.shell.entities) {

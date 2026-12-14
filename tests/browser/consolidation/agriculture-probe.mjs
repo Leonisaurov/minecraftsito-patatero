@@ -10,11 +10,8 @@
 // valores concretos para los asserts dirigidos de desgaste/comida.
 // El host de granjas se instala a mano (patrón verify-b): game-shell lo
 // cableará el orquestador al integrar.
-import { launch, navigate, evaluate, waitFor, shot, sleep, send, key, close } from '../../lib/cdp.mjs'
+import { launch, navigate, evaluate, waitFor, shot, sleep, send, key, close, tempProfile } from '../../lib/cdp.mjs'
 import { mkdir } from 'node:fs/promises'
-import { mkdtempSync } from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8932').replace(/\/*$/, '')
 const OUT = new URL('../../results/agriculture/', import.meta.url).pathname
@@ -231,7 +228,7 @@ async function walkToX(tx, timeoutMs = 40000) {
 // Perfil ÚNICO por ejecución: run-all encadena probes con el mismo puerto
 // y localStorage del perfil por defecto podía arrastrar mundos/estado de
 // Etapa V (estructuras/habitantes) a este arnés de terreno primitivo.
-const probeProfile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/agriculture-profile-'))
+const probeProfile = tempProfile('agriculture-profile-')
 await launch({ url: 'about:blank', width: 1280, height: 720, profile: probeProfile })
 await navigate(`${BASE}/game.html?noautostruct=1&nonpcs=1&nofauna=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)

@@ -9,10 +9,8 @@
 //      activo, isUiBlocking() false y splash retirado)
 // Sin dependencias. Escribe tests/results/boot-phases-<tag>.json y una tabla.
 //   node tests/boot-phases.mjs http://127.0.0.1:8801/ v6 [N]
-import { launch, evaluate, waitFor, send, sleep, close, OUT } from './lib/cdp.mjs'
-import { mkdtempSync } from 'node:fs'
+import { launch, evaluate, waitFor, send, sleep, close, tempProfile, OUT } from './lib/cdp.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8801').replace(/\/*$/, '')
@@ -33,7 +31,7 @@ const fmt = v => v == null ? '—' : v.toFixed(1).padStart(8)
 
 async function oneRun(i) {
   // Perfil NUEVO por corrida: caché HTTP y disco fríos de verdad.
-  const profile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/v6/a/boot-profile-'))
+  const profile = tempProfile('boot-profile-')
   await launch({ url: 'about:blank', width: 1280, height: 720, profile })
   try {
     // Page.navigate directo: `navigate()` espera readyState=complete, que

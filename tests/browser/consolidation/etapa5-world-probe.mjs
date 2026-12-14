@@ -9,9 +9,9 @@
 // Autónomo: levanta su propio servidor estático en el puerto 8993 (o usa
 // la base pasada por argumento, como el resto de probes).
 // Uso: node tests/browser/consolidation/etapa5-world-probe.mjs [base]
-import { launch, evaluate, navigate, waitFor, sleep, close, send, getEvents, clearEvents } from '../../lib/cdp.mjs'
+import { launch, evaluate, navigate, waitFor, sleep, close, send, getEvents, clearEvents, tempProfile } from '../../lib/cdp.mjs'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
+import { rmSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,7 +29,7 @@ const check = (name, ok, detail = '') => {
 }
 
 mkdirSync(EVIDENCE, { recursive: true })
-const profile = mkdtempSync(path.join(EVIDENCE, 'profile-'))
+const profile = tempProfile('etapa5-world-profile-')
 
 const installExpr = `window.__boot5 = async () => {
   const S = await import('/assets/js/shell/structures.js')

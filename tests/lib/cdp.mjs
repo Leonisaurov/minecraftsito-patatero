@@ -4,9 +4,13 @@
 //   CHROME_PATH     ruta al ejecutable de Chromium/Chrome
 //   MCP_TEST_OUT    directorio de resultados (defecto: <repo>/tests/results)
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, rmSync } from 'node:fs'
+import {
+  existsSync, readdirSync, rmSync, mkdtempSync, mkdirSync,
+  readFileSync, statSync, writeFileSync,
+} from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 
 const CHROMIUM_CANDIDATES = [
@@ -28,6 +32,10 @@ let endpoint = null
 const pending = new Map()
 const events = { console: [], log: [], exception: [], network: [], all: [] }
 let stderrTail = ''
+// V.6: perfiles temporales creados por el arnés. Registro único para borrarlos
+// en cleanupSync/close/exit, aunque la suite muera con SIGKILL (el barrido de
+// la siguiente ejecución se encarga entonces, leyendo el .pid de cada perfil).
+const managedProfiles = new Set()
 
 export const getEvents = () => events
 export const clearEvents = () => {
@@ -41,14 +49,33 @@ export const clearEvents = () => {
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
- * Q-V5-010: cada perfil de Chromium pesa ~100 MB. Al matar una suite por
- * timeout o con una excepción no capturada no se llama a close(), y el perfil
- * queda huérfano. Limpieza síncrona en PROCESS_ON_EXIT/uncaught y barrido de
- * perfiles cuyo PID ya no vive al arrancar un launch (o el runner).
+ * Q-V5-010 + V.6: cada perfil de Chromium pesa ~100 MB. Al matar una suite por
+ * timeout, límite de pasos o SIGKILL no se llama a close(), y el perfil queda
+ * huérfano. Dos defensas: (1) tempProfile() registra TODOS los perfiles que
+ * crea el arnés y cleanupSync() los borra en exit/uncaught/close; (2) cada
+ * perfil lleva un .pid, y sweepOrphanProfiles() (llamado por launch) barre
+ * OUT y ~/Develop/.tmp/*profile* borrando los que ya no tienen dueño vivo.
  */
 function removeProfile(profile) {
   if (!profile) return
   try { rmSync(profile, { recursive: true, force: true }) } catch {}
+  managedProfiles.delete(profile)
+  if (currentProfile === profile) currentProfile = null
+}
+
+/** Crea un perfil gestionado, dentro de OUT; si OUT no escribible, en .tmp. */
+export function tempProfile(prefix = 'mcp-profile-') {
+  const base = String(prefix).replace(/-+$/, '')
+  let dir = null
+  try {
+    mkdirSync(OUT, { recursive: true })
+    dir = mkdtempSync(path.join(OUT, `${base}-`))
+  } catch {
+    dir = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp', `${base}-`))
+  }
+  try { writeFileSync(path.join(dir, '.pid'), String(process.pid)) } catch {}
+  managedProfiles.add(dir)
+  return dir
 }
 
 export function cleanupSync() {
@@ -56,7 +83,9 @@ export function cleanupSync() {
   child = null
   try { ws?.close() } catch {}
   ws = null
+  for (const p of [...managedProfiles]) removeProfile(p)
   removeProfile(currentProfile)
+  managedProfiles.clear()
   currentProfile = null
 }
 
@@ -65,18 +94,50 @@ function alivePid(pid) {
   try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' }
 }
 
-export function sweepOrphanProfiles(outDir = OUT) {
+const TWO_HOURS = 2 * 60 * 60 * 1000
+function orphanProfile(dir, name, now) {
+  // Perfil viejo sin .pid: legado de suites no migradas. Sólo se toca si
+  // tiene más de 2 h, para no borrar el perfil de una suite en marcha.
+  const pidFile = path.join(dir, '.pid')
+  if (existsSync(pidFile)) {
+    let pid = NaN
+    try { pid = Number(readFileSync(pidFile, 'utf8').trim()) } catch {}
+    return !alivePid(pid) && pid !== process.pid
+  }
+  const legacy = /^chrome-profile-(\d+)$/.exec(name)
+  if (legacy) {
+    const pid = Number(legacy[1])
+    return !alivePid(pid) && pid !== process.pid
+  }
+  if (/(^|[-_])profile/i.test(name)) {
+    try { return now - statSync(dir).mtimeMs > TWO_HOURS } catch { return false }
+  }
+  return false
+}
+
+export function sweepOrphanProfiles() {
+  const now = Date.now()
+  const roots = [
+    OUT,
+    path.join(os.homedir(), 'Develop/.tmp'),
+  ]
+  const seen = new Set()
   let removed = 0
-  try {
-    for (const name of readdirSync(outDir)) {
-      const m = /^chrome-profile-(\d+)$/.exec(name)
-      if (!m) continue
-      const pid = Number(m[1])
-      if (pid === process.pid || alivePid(pid)) continue
-      removeProfile(`${outDir}/${name}`)
+  for (const root of roots) {
+    let names = []
+    try { names = readdirSync(root) } catch { continue }
+    for (const name of names) {
+      const dir = path.join(root, name)
+      if (seen.has(dir)) continue
+      seen.add(dir)
+      let isDir = false
+      try { isDir = statSync(dir).isDirectory() } catch { continue }
+      if (!isDir || managedProfiles.has(dir)) continue
+      if (!orphanProfile(dir, name, now)) continue
+      removeProfile(dir)
       removed++
     }
-  } catch {}
+  }
   return removed
 }
 
@@ -154,7 +215,7 @@ export async function launch({
   profile = null,
 } = {}) {
   endpoint = port ?? await freePort()
-  sweepOrphanProfiles(OUT)
+  sweepOrphanProfiles()
   profile ??= path.join(OUT, `chrome-profile-${process.pid}`)
   currentProfile = profile
   await mkdir(profile, { recursive: true })

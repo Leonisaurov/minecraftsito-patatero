@@ -9,8 +9,8 @@
 // circuits/auto de A/B no existen aún en esta rama: se inyecta un stub de
 // facade (__game.shell.circuits) ANTES de instalar mechanisms; el cableado
 // real lo cierra el orquestador (texto exacto en la entrega de C).
-import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents, shot } from '../../lib/cdp.mjs'
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
+import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents, shot, tempProfile } from '../../lib/cdp.mjs'
+import { rmSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -23,7 +23,7 @@ const check = (name, ok, detail = '') => {
 }
 
 mkdirSync(EVIDENCE, { recursive: true })
-const profile = mkdtempSync(path.join(EVIDENCE, 'profile-'))
+const profile = tempProfile('mechanisms-profile-')
 
 const installExpr = `window.__installMech = async () => {
   if (!window.__circ) {
