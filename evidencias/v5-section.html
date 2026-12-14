@@ -15,6 +15,13 @@
       </div>
       <figcaption><strong>390×844 (vertical, móvil).</strong> Antes: el mundo ocupaba 390×390 px arriba y quedaban 454 px de relleno; las ranuras del hotbar medían 17 px. Después: 7 columnas × 16 filas visibles y HUD con suelo de tamaño en píxeles.</figcaption>
     </figure>
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v5/hud-390x844-antes.png" alt="Antes: Corazones diminutos antes, iconos de 17 px después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/hud-390x844-despues.png" alt="Después: Corazones diminutos antes, iconos de 17 px después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>HUD de supervivencia en vertical.</strong> </figcaption>
+    </figure>
   </div>
   <h2>Personaje animado</h2>
   <p class="lead">El protagonista era un único sprite estático: sólo se espejaba y se le rotaba el objeto en mano. Ahora hay una hoja de 30 poses generada con <code>tools/generate_player.py</code> y una máquina de estados (<code>game/player-anim.js</code>) con cadencia ligada a la distancia recorrida, así que los pies no patinan.</p>
@@ -99,6 +106,28 @@
         <div><img src="evidencias/v5/noche-despues.png" alt="Después: Noche: cielo plano antes, estrellas y luna después"><span>Después</span></div>
       </div>
       <figcaption><strong>Noche.</strong> </figcaption>
+    </figure>
+  </div>
+  <h2>Interfaces coherentes: una sola familia visual</h2>
+  <p class="lead">El inventario era pergamino con marco de madera, el creativo morado y el horno gris: tres lenguajes visuales distintos. Ahora todas las GUIs comparten métrica (mismo ancho y márgenes), cabecera con banda de madera y tipografía, cierre de 44 px y la misma paleta de ranuras.</p>
+  <div class="grid">
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v5/gui-horno-antes.png" alt="Antes: Horno gris antes, pergamino con cabecera de madera después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/gui-horno-despues.png" alt="Después: Horno gris antes, pergamino con cabecera de madera después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Horno.</strong> </figcaption>
+    </figure>
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v5/gui-creativo-antes.png" alt="Antes: Creativo morado antes, misma paleta que el inventario después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/gui-creativo-despues.png" alt="Después: Creativo morado antes, misma paleta que el inventario después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Inventario creativo.</strong> </figcaption>
+    </figure>
+    <figure class="wide">
+      <img src="evidencias/v5/guis-fila.png" alt="Inventario, creativo, mesa, horno y cofre abiertos en secuencia">
+      <figcaption><strong>Las cinco GUIs en fila.</strong> </figcaption>
     </figure>
   </div>
   <h2>Controles táctiles</h2>

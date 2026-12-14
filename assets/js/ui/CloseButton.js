@@ -26,7 +26,10 @@ export class CloseButton extends Button {
         super({
             size: size ?? new Cord(34, 34),
             position,
-            bgcolor: bgcolor ?? MENU_THEME.buttonDanger,
+            // Madera oscura (paleta de `ui/GuiChrome.js`), no el rojo de
+            // «peligro»: el cierre no es destructivo y era el único botón
+            // rosado en medio de GUIs pergamino/madera.
+            bgcolor: bgcolor ?? '#5a3a1e',
             border: border ?? { width: 1, color: MENU_THEME.panelEdgeLight },
             text: '',
             textProperties,
@@ -35,7 +38,7 @@ export class CloseButton extends Button {
         })
         // `Button.click` muta `bgcolor` al oscurecerlo: se conserva el base
         // como string para que el dibujo no dependa de ese fundido.
-        this._baseBgcolor = typeof bgcolor === 'string' ? bgcolor : MENU_THEME.buttonDanger
+        this._baseBgcolor = typeof bgcolor === 'string' ? bgcolor : '#5a3a1e'
         // setRect respeta este mínimo: la X es el único botón táctil de los
         // menús y debe medir al menos 44 px aunque `k` sea pequeño.
         this.isCloseButton = true
