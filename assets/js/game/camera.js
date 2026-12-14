@@ -101,6 +101,56 @@ function cloudsCanvas(color) {
 }
 
 /**
+ * Cielo nocturno: estrellas pre-renderizadas en una tira de BG_W. La opacidad
+ * la fija la hora en el momento del dibujo (no se cachea el alpha), así la
+ * misma tira sirve para anochecer, noche cerrada y amanecer.
+ */
+function starsCanvas(seed) {
+    const c = makeCanvas(BG_W, 380)
+    if (!c) return null
+    const g = c.getContext('2d')
+    const rnd = mulberry32(seed)
+    for (let i = 0; i < 90; i++) {
+        const x = Math.round(rnd() * BG_W)
+        const y = Math.round(10 + rnd() * 300)
+        const big = rnd() > 0.86
+        const a = 0.35 + rnd() * 0.55
+        g.fillStyle = `rgba(255,255,255,${a.toFixed(2)})`
+        const s = big ? 3 : 2
+        g.fillRect(x, y, s, s)
+        if (big) {
+            g.fillStyle = `rgba(255,255,255,${(a * 0.4).toFixed(2)})`
+            g.fillRect(x - 1, y + 1, 1, 1)
+            g.fillRect(x + s, y + 1, 1, 1)
+            g.fillRect(x + 1, y - 1, 1, 1)
+            g.fillRect(x + 1, y + s, 1, 1)
+        }
+    }
+    return c
+}
+
+/** Luna pixel-art (disco con muescas) con halo suave. */
+function drawMoon(g, cx, cy, r, alpha) {
+    g.save()
+    g.globalAlpha = alpha
+    const halo = g.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 3.5)
+    halo.addColorStop(0, 'rgba(226,236,255,0.22)')
+    halo.addColorStop(1, 'rgba(226,236,255,0)')
+    g.fillStyle = halo
+    g.fillRect(cx - r * 3.5, cy - r * 3.5, r * 7, r * 7)
+    g.fillStyle = '#e9eefb'
+    g.beginPath()
+    g.arc(cx, cy, r, 0, Math.PI * 2)
+    g.fill()
+    // Muescas (pixel-art): cráteres y borde comido a la derecha.
+    g.fillStyle = '#cdd6ea'
+    g.fillRect(cx - r * 0.45, cy - r * 0.5, r * 0.34, r * 0.34)
+    g.fillRect(cx + r * 0.1, cy + r * 0.12, r * 0.26, r * 0.26)
+    g.fillRect(cx - r * 0.2, cy + r * 0.42, r * 0.2, r * 0.18)
+    g.restore()
+}
+
+/**
  * Único punto de ataque: comparten cooldown el clic izquierdo (camera.click) y
  * el teclado/táctil (game.js). Así no hace falta tocar player.js ni duplicar
  * temporizadores. Devuelve true sólo cuando se ejecutó la acción.
@@ -602,6 +652,7 @@ export class Camera extends Entity {
                 far: ridgeCanvas(1234, 190, 130, rgb(far)),
                 near: ridgeCanvas(987, 230, 90, rgb(near)),
                 clouds: cloudsCanvas(cloudColor),
+                stars: starsCanvas(0x57A25),
             }
             this._bgKey = key
         }
@@ -635,6 +686,23 @@ export class Camera extends Entity {
         drawLayer(bg.clouds, 0.12, 0.04, 0.22, drift * 0.02)
         drawLayer(bg.far, 0.35, 0.34, 0.34)
         drawLayer(bg.near, 0.6, 0.46, 0.36)
+
+        // Noche: estrellas y luna. La opacidad sale de la hora (dayF), así que
+        // aparecen en el atardecer y se van al amanecer sin campos extra.
+        const dayF = Math.min(1, Math.max(0, (bg.sky[0] + bg.sky[1] + bg.sky[2]) / 560))
+        const nightF = Math.min(1, Math.max(0, (0.9 - dayF) / 0.5))
+        if (nightF > 0.02) {
+            ctx.save()
+            ctx.globalAlpha = nightF
+            if (bg.stars)
+                drawLayer(bg.stars, 0.06, 0.0, 0.62, drift * 0.004)
+            // Luna: parallax muy lento, arriba a la derecha.
+            const moonR = Math.max(10, height * 0.035)
+            const moonW = Math.max(size * 1.9, height * 2)
+            const moonOff = -(((camX * 0.03 * tilePx) + drift * tilePx * 0.0015) % moonW + moonW) % moonW
+            drawMoon(ctx, ox + size * 0.74 + moonOff * 0.08, oy + height * 0.14, moonR, 0.95)
+            ctx.restore()
+        }
     }
 
     /**
