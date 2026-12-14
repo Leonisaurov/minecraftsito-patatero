@@ -66,8 +66,12 @@ export function installStructures({
     // Integración V: un segundo instalador (sondas que reinstalan con map)
     // NO debe crear un host paralelo con su propio escaneo y la misma
     // clave de persistencia — devolvemos la facade viva (patrón mechanisms).
-    if (existing && typeof existing.dispose === 'function')
+    if (existing && typeof existing.dispose === 'function') {
+        // Reinstalar sin dispose (sondas): drenar lo pendiente por si esta
+        // llamada trajo la facade de cofre que faltaba (crítico C r3).
+        try { existing.drainLootPending?.() } catch {}
         return existing
+    }
     if (!map || !player)
         return { dispose() {}, buildAt: () => null, placementAt: () => null, list: () => [], scanNow: () => null, candidateFor: () => null }
 
@@ -307,11 +311,23 @@ export function installStructures({
         if (!cf || typeof cf.at !== 'function')
             return 0
         let drained = 0
+        let progress = false
         for (const placement of placements) {
             if (!placement.lootPending?.length)
                 continue
             const keep = []
+            const seenAts = new Set()
             for (const entry of placement.lootPending) {
+                // Crítico C r3: dedup por `at` también al drenar (datos
+                // legacy con entradas repetidas) y nada que entregar si el
+                // cofre ya quedó marcado en una entrega anterior.
+                if (seenAts.has(entry.at))
+                    continue
+                seenAts.add(entry.at)
+                if ((placement.chests ?? []).includes(entry.at)) {
+                    progress = true // limpia la entrada obsoleta al guardar
+                    continue
+                }
                 const [x, y] = String(entry.at).split(',').map(Number)
                 if (!Number.isFinite(x) || !Number.isFinite(y)) {
                     keep.push(entry)
@@ -331,6 +347,8 @@ export function installStructures({
                 for (const roll of entry.rolled ?? []) {
                     const want = roll.amount ?? 1
                     const got = Math.max(0, adapter.insert({ id: roll.id, amount: want }))
+                    if (got > 0)
+                        progress = true
                     if (got < want)
                         remaining.push({ id: roll.id, amount: want - got })
                 }
@@ -344,7 +362,10 @@ export function installStructures({
             }
             placement.lootPending = keep
         }
-        if (drained)
+        // Crítico C r3: guardar ante CUALQUIER progreso (parcial incluido):
+        // si el resto persistido volviera a ser la tirada completa, la
+        // recarga re-entregaría lo ya insertado (duplicado).
+        if (drained || progress)
             saveNow()
         return drained
     }
@@ -672,6 +693,7 @@ export function installStructures({
         surfaceY,
         placements: () => placements.map(p => ({ ...p })),
         getPlacement: id => byId.get(id) ?? null,
+        drainLootPending,
         save,
         dispose() {
             disposed = true
