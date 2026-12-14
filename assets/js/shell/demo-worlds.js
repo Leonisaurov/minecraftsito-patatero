@@ -21,10 +21,12 @@
 import { Cord } from '../ui/measures/cord.js'
 import { getRegistries } from '../mods/api.js'
 import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
+import { installDemoAgricultor, installDemoComercio, installDemoHerreria } from './economy.js'
 
 export const DEMO_IDS = [
     'demo-puerta', 'demo-logica', 'demo-almacen', 'demo-fundicion',
     'demo-granja', 'demo-programable', 'demo-mod', 'demo-contador',
+    'demo-agricultor', 'demo-comercio', 'demo-herreria',
 ]
 const DEMO_NAMES = {
     'demo-puerta': 'Puerta y placa',
@@ -35,6 +37,9 @@ const DEMO_NAMES = {
     'demo-programable': 'Cadena programable',
     'demo-mod': 'Máquina de mod',
     'demo-contador': 'Contador binario',
+    'demo-agricultor': 'Agricultor patatero',
+    'demo-comercio': 'Comercio patatero',
+    'demo-herreria': 'Herrería patatera',
 }
 
 export function resolveDemoWorld(id) {
@@ -90,6 +95,9 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
     }
 
     const F = 7 // fila de fixtures sobre el suelo
+    // Spawn propio para las demos de Etapa V (su builder aplana su parcela
+    // en el terreno real, no en la plataforma genérica de arriba).
+    let spawnOverride = null
     switch (id) {
         case 'demo-puerta': {
             // Muro con puerta en x=10, placa delante, palanca y pistón+bloques.
@@ -215,6 +223,22 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
             give('contador', 1); give('cable', 8)
             break
         }
+        case 'demo-agricultor':
+        case 'demo-comercio':
+        case 'demo-herreria': {
+            // Builders de Etapa V-B (shell/economy.js): resuelven facades
+            // perezosas y devuelven el uid del habitante (o null sin host).
+            const builder = id === 'demo-agricultor' ? installDemoAgricultor
+                : id === 'demo-comercio' ? installDemoComercio : installDemoHerreria
+            try {
+                const bx = Math.floor(player.position.x ?? 0) + 9
+                const by = typeof map.heightAt === 'function'
+                    ? Math.floor(map.heightAt(bx)) + 2 : F + 1
+                builder({ map, player })
+                spawnOverride = { x: bx, y: by }
+            } catch {}
+            break
+        }
         default:
             break
     }
@@ -234,8 +258,8 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
     } catch {}
 
     // Spawn con los primeros fixtures en cámara (tiles=5: se ve ±3).
-    player.position.x = 6
-    player.position.y = F
+    player.position.x = spawnOverride?.x ?? 6
+    player.position.y = spawnOverride?.y ?? F
     const counts = {}
     for (const name of placed)
         counts[name] = (counts[name] ?? 0) + 1

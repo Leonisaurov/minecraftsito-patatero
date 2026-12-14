@@ -32,6 +32,8 @@ import { publishGlobals, lookup, clearGlobals } from './globals.js'
 import { installDebugWorld } from './debug-world.js'
 import { installMechanisms } from './mechanisms.js'
 import { installDemoWorlds, resolveDemoWorld } from './demo-worlds.js'
+import { installEconomy } from './economy.js'
+import { installSettlements } from './settlements.js'
 
 const SHELL = Symbol.for('mcp.shell.installed')
 
@@ -307,6 +309,11 @@ export async function installShell(options = {}) {
     const lighting = installLighting({ map, camera })
     const particles = installParticles({ map, camera, player })
     const farms = installFarms({ map, player, camera, world, worldId })
+    // Etapa V-B: asentamientos + economía (se autopublican en shell;
+    // resolveBuilderCtx de los demos los lee de __game.shell). van ANTES
+    // de installDemoWorlds para que sus builders encuentren las facades.
+    const settlements = installSettlements({ map, worldId, world, player, camera })
+    const economy = installEconomy({ map, player, worldId, world, camera, overlay, entities, inventory: player.inventory })
     // Etapa IV-C: mecanismos físicos (resuelve circuits perezosamente por
     // tick a través de su facade; tolera cualquier orden de instalación) y
     // mundos demo efímeros ?world=demo-* (null fuera de esos mundos).
@@ -440,6 +447,8 @@ export async function installShell(options = {}) {
         lighting,
         particles,
         farms,
+        settlements,
+        economy,
         mechanisms,
         demoWorlds,
         circuits,
@@ -472,6 +481,8 @@ export async function installShell(options = {}) {
             lighting.dispose?.()
             particles.dispose?.()
             farms.dispose?.()
+            economy?.dispose?.()
+            settlements?.dispose?.()
             mechanisms.dispose?.()
             circuits.dispose?.()
             auto.dispose?.()
