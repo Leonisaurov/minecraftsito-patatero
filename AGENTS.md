@@ -59,6 +59,44 @@ Rama de trabajo: `integrate-on-remote`. Base = rewrite del usuario (`game/`, `gr
 - Sin Firebase, sin sistema `view/` anterior, sin depender del `ui.js` legacy, sin monkey-patching de `map.get`/`set_map` (ni del parche de instancia `position_layout.click` de camera.js: la semántica nueva de `View.click` lo hace innecesario), sin `tryImport` de rutas fantasma, sin `dt % 0.1`, sin worktrees sin integrar. Eliminados además `graphics/graphics.js` (duplicado legacy de `game_assets.js`, sin importadores) e `Inventory.give()` (código muerto: cero llamadores, `/give` usa `add_item`).
 - Arte generado: `python3 tools/generate_graphics.py` y `python3 tools/generate_variants.py` (sin dependencias). Se eliminaron `assets/js/game/crosshair_assets.js` (duplicaba `UI_GRAPHICS.crosshair`, que `camera.js` sí usa) y `assets/js/js-cookie.js` (bundle de jsDelivr sin imports ni uso de cookies).
 
+<!-- Etapa V.5 -->
+## Vista, subsuelo y presentación (Etapa V.5)
+
+- **Viewport**: `Camera.resize()` elige `tile_size = min(alto/5, ancho/7)` y expone `cols`, `rows`,
+  `view {x,y}`, `offset {x,y}`, `tile_offset` (vertical) y `tile_offset_x` (horizontal). La vista
+  LLENA la pantalla: ya no hay cuadrado central con letterbox (en 16:9 se perdía el 42 % del ancho).
+  Todo dibujo en espacio de tesela usa `tile_offset_x` para x. `tileAt` mapea al centro exacto:
+  `sx = (x-offset.x)/tile - tile_offset_x + position.x`,
+  `sy = -(y-offset.y)/tile + tile_offset + 1 + position.y` (el `+1` compensa la traslación
+  fraccionaria de `draw`). Las sondas usan `window.__tileScreen(bx,by)` (inyectado por
+  `tests/lib/cdp.mjs`); no repitas la fórmula a mano.
+- **Traslaciones**: `camera.draw` deja el contexto en el espacio de teselas para terreno y
+  entidades; `shell.particles` y `shell.lighting` aplican su PROPIO `normalize(offset, tile)`, así
+  que se invocan con la transformación ya deshecha (antes se aplicaba dos veces y las partículas
+  salían fuera de pantalla).
+- **Subsuelo**: antes de las teselas, `camera.draw` pinta una pared de fondo (patrón de tierra
+  oscurecido, creado una vez con `setTransform` a 1 tesela) desde la primera tesela sólida visible
+  o la línea de superficie generada. Sin esto, túneles, cuevas y pozos mostraban el paisaje del
+  fondo. No oscurece el aire abierto: la penumbra la pone `lighting` y el cielo su propio degradado.
+- **Selección**: `game/mining.js:drawSelection` (trazo negro exterior + claro interior, pulso al
+  cambiar de objetivo, rojo al rechazar) solo sobre bloques minables/sólidos y dentro de alcance.
+  `camera.draw` ya NO dibuja el contorno histórico.
+- **HUD contextual**: `camera.drawCrosshair` pinta además la acción disponible bajo la mira
+  (`INTERACT_LABELS`/`ENTITY_LABELS`, alcance 3.4, throttle 120 ms, oculta bajo menús).
+- **Cielo**: fondo parallax a pantalla completa con nubes, dos crestas tintadas por hora/bioma,
+  estrellas y luna (`starsCanvas`/`drawMoon`, sin assets) cuando la hora es nocturna.
+- **Estructuras** (`game/structures.js`): materiales con jerarquía (cimiento de piedra, pared de
+  tablón/tronco, techo de hojas, postes de tronco), casa de 5 teselas de alto, mina como pozo con
+  escalera de mano, ruina con perfil de derrumbe sin bloques flotantes y `clearCanopy` para que las
+  copas de los árboles no atraviesen tejados.
+- **Arranque**: `setUpdate()` arranca el bucle SIN esperar texturas ni fuente; el `<div id="boot-splash">`
+  cubre el primer frame y se retira con `html[data-boot="ready"]`. La fuente se sirve en subconjunto
+  (`assets/fonts/Caskaydia-subset.ttf`, generado por `tools/font_subset.py`) verificada por bitmap
+  en `tests/font-bitmap-verify.mjs`.
+- **Consola**: el wrap del registro se calcula con el ancho real del panel (`panelWidth()`), no con
+  `viewport-300`; el título se acorta por debajo de 520 px.
+
+
 ## Verificación
 
 - Arnés FUERA del repo: `/data/home/Develop/.tmp/menu-verify/` y `/data/home/Develop/.tmp/cam-col-verify/` (física/puntero). Servidor estático en la raíz, Chromium headless sobre `127.0.0.1`.
