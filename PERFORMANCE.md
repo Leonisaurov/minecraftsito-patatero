@@ -202,7 +202,32 @@ se extrapolan.
 
 ## Etapa V.5 (frente A): arranque, p50 por resolución y sesión larga
 
-### Arranque
+> **Corrección de V.6 (Q-V6-015).** La tabla siguiente se publicó como
+> «primer frame de canvas 3406 → 596 ms». **Es falso**: los 596 ms son el
+> **FCP de la pantalla de carga** (splash temático), no el primer fotograma
+> jugable. El propio arnés medía el primer `clearRect` del canvas en **3800 ms
+> después**, es decir *peor* que los 3406 ms de la base. No hay ninguna mejora
+> demostrada del arranque jugable en V.5; lo que mejoró fue la *percepción*
+> (documento con contenido temático en <800 ms) y el peso de la fuente. Los
+> números originales se conservan abajo sin retocar para que la corrección sea
+> auditable. La medición correcta, con las cinco fases separadas, está en la
+> sección «Etapa V.6» de este documento.
+
+### Fases del arranque: qué se mide y qué significa
+
+A partir de V.6 el arranque se mide **por fases separadas**, porque agregarlas
+en un solo número es lo que permitió la confusión anterior:
+
+| # | Fase | Marca | Qué significa |
+|---|---|---|---|
+| 1 | Documento | `responseStart`/`domContentLoaded` | el HTML llegó y se parseó |
+| 2 | Pantalla de carga | FCP + `__bootMarks.splash` | hay algo pintado (splash temático) |
+| 3 | Primer frame de canvas | primer `clearRect` | el canvas ya pinta, aunque el mundo no esté |
+| 4 | Primer frame de mundo completo | `__bootMarks.worldReady` | terreno + entidades + HUD dibujados |
+| 5 | Primer momento interactuable | `__bootMarks.interactive` | `setUpdate` activo, splash retirado y `isUiBlocking()` falso |
+
+La fase 2 es **presentación**; las fases 3-5 son **jugabilidad**. Sólo las
+fases 4 y 5 sirven para afirmar que el arranque jugable mejoró.
 
 Arnés: `/data/home/Develop/.tmp/pulido-V5/evidence/a/measure-boot.mjs`
 (con `PerformanceObserver` de paint y un `*Rect` interceptado en el contexto
