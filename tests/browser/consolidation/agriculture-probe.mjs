@@ -85,7 +85,7 @@ async function mouseTile(tile) {
     if (Math.abs(dx) <= 2) return null
     p.x = ${tile.x} + (dx > 0 ? -1.2 : 1.2)
     p.y = ${tile.y} + 0.2
-    p.velocity.x = 0; p.velocity.y = 0
+    if (pl.velocity) { pl.velocity.x = 0; pl.velocity.y = 0 }
     cam.position.x = p.x
     cam.position.y = p.y
     return { from: Math.round(p.x - dx), to: Math.round(p.x) }

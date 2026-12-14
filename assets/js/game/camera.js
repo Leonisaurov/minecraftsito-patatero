@@ -358,39 +358,26 @@ export class Camera extends Entity {
             const wall = this._wallPattern
             for (let x = -1; x <= cols + 1; x++) {
                 const bx = rx + x - offX
-                // Primera tesela sólida visible de la columna.
-                let topRow = -1
+                // Tramo de subsuelo: de la primera a la última tesela sólida
+                // visibles de la columna, es decir el aire ENCERRADO (cueva,
+                // túnel, cámara). Un pozo abierto desde arriba no tiene sólido
+                // por encima y sigue enseñando cielo, que es lo correcto.
+                // Plantas, muebles, cables y antorchas no cuentan como suelo.
+                let firstRow = -1
+                let lastRow = -1
                 for (let y = -1; y <= rows; y++) {
                     const by = ry - y + this.tile_offset
                     const id = idOf(this.map.getXY(bx, by))
-                    // Solo cuenta el "suelo": plantas, muebles, cables y
-                    // antorchas no delimitan la superficie; si contaran, la
-                    // franja bajo un trigal o un árbol se pintaba como
-                    // subsuelo (una caja negra junto al terreno).
-                    if (!NON_GROUND.has(id)) {
-                        topRow = y
-                        break
-                    }
+                    if (NON_GROUND.has(id))
+                        continue
+                    if (firstRow < 0)
+                        firstRow = y
+                    lastRow = y
                 }
-                // `heightAt()` es la altura de ruido teórica: en mundos con
-                // generador propio (debug, demos) no coincide con el terreno y
-                // pintaba una banda negra sobre el cielo. Se usa solo cuando
-                // la columna no tiene ningún sólido visible y su superficie
-                // queda dentro de la vista (pozo abierto desde arriba).
-                let surfRow = -1
-                try {
-                    const hh = this.map.heightAt?.(bx)
-                    if (Number.isFinite(hh))
-                        surfRow = ry - Math.round(hh) + this.tile_offset
-                } catch {}
-                let start = topRow
-                if (start < 0 && surfRow >= 0 && surfRow <= rows)
-                    start = surfRow
-                if (start < 0)
+                if (firstRow < 0 || lastRow <= firstRow)
                     continue
-                if (start >= rows + 2)
-                    continue
-                const h = rows + 2 - start
+                const start = firstRow
+                const h = lastRow - firstRow + 1
                 if (wall) {
                     ctx.fillStyle = wall
                     ctx.fillRect(x, start, 1, h)
