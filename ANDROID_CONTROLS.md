@@ -146,6 +146,36 @@ creativo o cualquier vista modal), el cluster se oculta y deja de emitir
 - `touch-action: none` en el cluster, el stick y los botones para que el
   navegador no se quede los gestos (`main.css:62,107,140,174`).
 
+## Construcción táctil de circuitos (Etapa IV)
+
+La ingeniería nueva reutiliza las vías táctiles ya verificadas, sin
+controles específicos nuevos:
+
+- **Apuntar para colocar cables/componentes**: el apuntado absoluto o
+  relativo (`inputs.js:146-176`, modo `touchAimMode`) fija la mira; los
+  botones del cluster hacen colocar (virtual right) y minar/atacar (tecla
+  `f` mantenida) como siempre (`controls.js:371-430`). Colocar un
+  `cable-h`/`cable-v`/`cable-x` es colocar cualquier bloque apuntando a su
+  tesela.
+- **Llave**: con la llave en la mano, el interact táctil/ratón rota el
+  facing o cicla `cable→cable-h→cable-v→cable-x` en vez de abrir menús
+  (`shell/mechanisms.js:38,671-676,812-819`). En táctil, el camino es el
+  mismo botón COLOCAR con la llave equipada en la hotbar.
+- **Interfaces** (paneles de tolva/clasificador/fábrica/scoreboard):
+  son vistas `ui/` sobre `camera.overlay`; con un menú bloqueante abierto
+  el cluster se oculta y deja de emitir (`controls.js:238-268`), y el
+  panel dibuja su propia hotbar. Interactuar con un componente
+  configurable (repetidor, temporizador, sensores) abre su panel; con la
+  llave en mano no abre: rota/cicla en su lugar.
+
+> **Limitación declarada**: **no hay suite táctil específica nueva de la
+> Etapa IV**. La construcción de circuitos se verifica por las sondas CDP
+> de escritorio (`circuits-probe.mjs`, `automation-probe.mjs`,
+> `mechanisms-probe.mjs`, esta última con clics sintéticos equivalentes
+> al interact táctil), no con dedos sobre el cluster en hardware. Por
+> eso esto se documenta como reutilización de vías verificadas, no como
+> cobertura táctil nueva — igual que ya constaba para la Etapa III.
+
 ## Limitaciones honestas
 
 - **Sin dispositivo real**: la verificación multitáctil de esta sesión es
@@ -172,3 +202,6 @@ creativo o cualquier vista modal), el cluster se oculta y deja de emitir
   referencias a animales o granjas en ese arnés): la interacción se
   verifica por CDP en `animals-probe.mjs`/`agriculture-probe.mjs`, no con
   dedos sobre el cluster. Declarado como limitación, no como cobertura.
+- **Verificación Etapa IV**: sin cluster nuevo; ver § Construcción táctil
+  de circuitos (llave, apuntado e interfaces reutilizan las vías
+  anteriores; la sonda de mecanismos ejerce los clics por CDP).

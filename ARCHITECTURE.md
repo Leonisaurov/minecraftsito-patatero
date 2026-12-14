@@ -39,6 +39,20 @@ en código; el detalle de la consolidación está en `COORDINATION.md` y
   sin API de registro para mods). El combate y el interact con entidades
   viven en `game.js` (LOS muestreada, cooldown 350 ms) reutilizando las
   mismas vías de ataque e interact de siempre.
+- **Ingeniería y automatización (Etapa IV)** — `game/signals.js` (defs
+  puras de componentes core y reglas de planificación: niveles 0..15,
+  atenuación en cables, facing 0–3); `game/containers.js` (contrato de
+  adaptadores y `transferOnce` atómico); `shell/circuits.js` (host de
+  señales: tick 100 ms, presupuesto 1500/tick, radio ≤64, tope 20000),
+  `shell/auto.js` (tolva/conducto/clasificador/segadora),
+  `shell/machines.js` (host de máquinas de mods + fábrica vanilla),
+  `shell/mechanisms.js` (puerta/pistón/plataforma/llave),
+  `shell/scoreboard.js` (marcador), `shell/command-block.js` + 
+  `game/commandblock.js` (cmdblocks v2 con cadena por facing) y
+  `shell/demo-worlds.js` (mundos `demo-*` efímeros, instalados tras los
+  hosts porque estos se suscriben a `map.onSet` sin hidratar previos).
+  Fachadas públicas en `__game.shell.{circuits,scoreboard,auto,machines}`.
+  Detalle de jugador en `AUTOMATION.md`/`CIRCUITS.md`/`TRANSPORT.md`/`MACHINES.md`.
 
 ## Entrada y bucle
 
@@ -67,7 +81,10 @@ Todo en `localStorage` vía `shell/storage.js` (v0→v1, versión futura nunca
 sobrescrita, corrupción nunca borrada): `mcp.worlds.v1`, `mcp.settings.v1`,
 `mcp.mods.v1`, `mcp.console.v1`, `mcp.world.edits.<id>` (delta del jugador,
 debounce 1.5 s + flush en `pagehide`), `mcp.world.survival.<id>`,
-`mcp.world.furnaces.<id>`. El terreno intacto no se serializa: se regenera
+`mcp.world.furnaces.<id>`, y en Etapa IV `mcp.world.circuits.<id>`,
+`mcp.world.scoreboard.<id>`, `mcp.world.auto.<id>`,
+`mcp.world.machines.<id>`, `mcp.world.mech.<id>` y
+`mcp.world.cmdblocks.<id>` (v2). El terreno intacto no se serializa: se regenera
 desde la semilla del mundo.
 
 ## Mods

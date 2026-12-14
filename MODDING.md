@@ -365,7 +365,12 @@ bloques con persistencia lo excluyen de forma explícita).
 | `mcp.world.workbench.<worldId>` | `shell/workbench.js:86-179` | Stash 3×3 por coordenada. Huérfano = se conserva y se restaura si reaparece una mesa en esa coordenada (sin pisar celdas ocupadas); en `debug`, solo stash de sesión en memoria |
 | `mcp.world.entities.<worldId>` | `shell/entities.js:42-72` | Instancias persistentes (`persistent !== false`), con su `data` |
 | `mcp.world.furnaces.<id>` / `mcp.world.chests.<id>` | `shell/furnace.js`, `shell/chest.js` | Estado por coordenada; con el mod de un ítem desactivado se conserva **por id sin transmutar** (fantasma de `blockForId`, `shell/edits.js:163-179`) y una receta retirada en caliente congela la cocción hasta que el horno se rompa (`shell/furnace.js:237-249`) |
-| `mcp.world.cmdblocks.<id>` | `shell/command-block.js` | Texto/modo/último resultado por coordenada |
+| `mcp.world.cmdblocks.<id>` | `shell/command-block.js` | Texto/modo/último resultado por coordenada; v2 añade `{facing, trigger, conditional}` (migración: `east`/`auto` si repeat si no `manual`) |
+| `mcp.world.circuits.<id>` | `shell/circuits.js` | Nodos de señal `{type,facing,state}` por coordenada + flag de inspección (Etapa IV) |
+| `mcp.world.scoreboard.<id>` | `shell/scoreboard.js` | Objetivos, puntuaciones y tags del marcador (Etapa IV; `debug` efímero) |
+| `mcp.world.auto.<id>` | `shell/auto.js` | Buffers/facing/procedencia de tolva, conducto, clasificador y segadora (Etapa IV) |
+| `mcp.world.machines.<id>` | `shell/machines.js` | Estado y buffers de máquinas por coordenada (Etapa IV; `debug`/`demo-*` efímeros) |
+| `mcp.world.mech.<id>` | `shell/mechanisms.js` | Puerta/pistón/plataforma/llave por coordenada (Etapa IV; `debug`/`demo-*` efímeros) |
 | `mcp.world.farms.<worldId>` | `shell/farms.js:65-126` | Reloj agrícola + cultivos plantados por coordenada (crédito offline ≤ 8 h); cultivos de mod desactivado congelados (se re-basan, no maduran off) |
 | `mcp.world.time.<id>` | `shell/time.js:53-90` | Hora del mundo del ciclo día/noche (`dayLength` defecto 600 s); `/time set` flushea al instante vía `dayCycle.save()` |
 
@@ -451,6 +456,98 @@ Notas que se derivan del código:
 - Combustibles core de referencia: `tronco`/`wood` 15 s, `stick` 5 s,
   `ladder` 5 s, `hojas` 2 s, `carbon`/`carbón` 80 s
   (`game/furnace.js:24-32`), salvo que el registro diga otra cosa.
+
+## Ingeniería (Etapa IV): componentes, sensores, máquinas y movilidad
+
+Cuatro registros nuevos para construir ingeniería desde un mod. La ficha
+precisa de cada uno (validación, ctx y rollback) está en `MOD_API.md`
+§ Ingeniería; la guía de jugador, en `CIRCUITS.md`, `TRANSPORT.md`,
+`MACHINES.md` y `AUTOMATION.md`.
+
+### Componente de señal: `registerSignalComponent(def)`
+
+```js
+import { registerSignalComponent } from '../../assets/js/mods/api.js'
+
+registerSignalComponent({
+    id: 'mi-sensor', kind: 'sensor', blockId: 'mi-sensor', pollEvery: 2,
+    portsIn: [], portsOut: [{ name: 'out', dx: 1, dy: 0 }],
+    eval(st, inVals, ctx) { return { out: 7 } },
+})
+```
+
+- `kind` ∈ `wire|source|gate|sensor|actuator`; `eval` devuelve
+  `{puerto: nivel}` o un número (primer puerto de salida), con `ctx =
+  {x, y, facing, facingNum, env, tick, services}`. `pollEvery` se clampea
+  a ≥2 ticks (un sensor sin él recibe 4).
+- Al desactivar el mod, la def desaparece: los nodos de ese mod dejan de
+  evaluar (nivel 0) y su estado persistido se conserva ignorado hasta
+  reactivar.
+- Demo real: `sensor-bulto` del test-mod (`mods/test-mod/index.js:201-212`)
+  cuenta `papa` adyacente vía `adapterAt`/`totalOfAt` y sale 0..15.
+
+### Máquina: `registerMachine(def)` (host en `shell/machines.js`)
+
+```js
+import { registerMachine } from '../../assets/js/mods/api.js'
+
+registerMachine({
+    id: 'mi-prensa', blockId: 'mi-prensa', inSlots: 2, outSlots: 2,
+    processSeconds: 3,
+    process(ctx) {
+        if ((ctx.progress ?? 0) < (ctx.processSeconds ?? 3)) return false
+        if (ctx.in.totalOf('papa') < 2) { ctx.resetProgress?.(); return false }
+        const out = { id: 'pure-papa', amount: 1 }
+        if (ctx.out.canInsert(out) < 1) { ctx.resetProgress?.(); return false }
+        /* extrae, inserta, y si falla devuelve (patrón completo en la demo) */
+        ctx.complete?.()
+        return true
+    },
+})
+```
+
+- El host llama a `process(ctx)` tras acumular `progress` en segundos
+  (salvo `manualProgress:true`); si devuelves `true` o llamas a
+  `complete()`, el progreso vuelve a 0. `ctx` trae `in`/`out` (adaptadores
+  con `totalOf/canInsert/insert/extract`), `consumeIn` y `pushOut`.
+- Regla de oro (la de la demo): **consume solo al completar y solo si la
+  salida tiene hueco**; si la inserción falla, devuelve lo extraído.
+  Demo completa: `prensa-patata` (`mods/test-mod/index.js:132-168`) más
+  el comando `/patatometro` (`index.js:214-242`).
+- Al desactivar el mod, la máquina deja de procesar pero **sus buffers
+  se conservan**. Presupuesto del host: 200 máquinas/tick, radio activo
+  ≤64 teselas.
+
+### Adaptador de contenedor: `registerContainerAdapter(blockId, factory)`
+
+Para que tolvas/conductos/las máquinas sepan usar tu bloque como
+contenedor: `factory(ctx)` devuelve un adaptador con el contrato de
+stack `{id, amount, durability, meta}` de `game/containers.js`
+(`slots/canInsert/insert/extract/totalOf`). Un adaptador por bloque;
+si ya existe uno, el registro avisa y devuelve `null`. Rollback en
+desactivación, como todo lo demás.
+
+### Movilidad ante pistones: `registerBlockMobility(id, movable)`
+
+`movable` boolean exacto. El pistón (`shell/mechanisms.js`) empuja ≤4
+movibles: ante cualquier inmóvil (por metadato o por estado en esa
+coordenada) **no mueve nada**. Las declaraciones de mods vía
+`registerBlockMobility` sí surten efecto en `movableFor` y en el pistón
+(detalle en `MOD_API.md`).
+
+### Fachadas para leer el mundo de ingeniería
+
+Desde cualquier mod (o la consola del navegador):
+`__game.shell.circuits` (`powerAt`, `levelAt`, `powerInto`, `roseSince`,
+`inspect/setInspect`; en juego también con el comando `/inspect`),
+`__game.shell.scoreboard`, `__game.shell.auto` (`adapterAt`, `measureAt`)
+y `__game.shell.machines` (`adapterAt`, `adaptersAt`, `list`). Firmas en
+`MOD_API.md` § Fachadas.
+
+Persistencia nueva por mundo: `mcp.world.circuits.<id>`,
+`mcp.world.scoreboard.<id>`, `mcp.world.auto.<id>`,
+`mcp.world.machines.<id>`, `mcp.world.mech.<id>` y
+`mcp.world.cmdblocks.<id>` (v2, con `{facing, trigger, conditional}`).
 
 ## Comprobación rápida de tu mod
 

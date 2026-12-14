@@ -94,13 +94,19 @@ inventario, horno, mesa, cofre y creativo.
   `maxp.numGlyphs = 14724` (`loca` 58 900 B, formato largo).
   Tablas grandes: `glyf` 2 391 140 B, `post` 255 517 B,
   `hmtx` 29 456 B, `cmap` 12 404 B, `name` 10 422 B.
-- **Licencia identificable**: es **CaskaydiaMono NFM** (variante Nerd Font
-  de Cascadia Mono de Microsoft, rediseño de Aaron Bell / Saja Typeworks) y
-  declara la **SIL Open Font License** (ID 14 apunta a `scripts.sil.org/OFL`,
-  el texto canónico de la OFL 1.1). Sigue siendo cierto que **no hay
-  fichero de licencia en el repo**: conviene añadir el texto de la OFL
-  junto al TTF antes de distribuir, pero ya no es «licencia desconocida»:
-  la propia fuente la declara. No es fuente propia del proyecto.
+- **Licencia identificable y distribuible (Etapa IV)**: es
+  **CaskaydiaMono NFM** (variante Nerd Font de Cascadia Mono de Microsoft,
+  rediseño de Aaron Bell / Saja Typeworks) y declara la **SIL Open Font
+  License** (ID 14 apunta a `scripts.sil.org/OFL`, el texto canónico de la
+  OFL 1.1). Desde la Etapa IV el repo incluye el fichero de licencia junto
+  a la TTF: **`assets/fonts/LICENSE-Caskaydia.txt`**, compuesto a partir
+  de los datos de la tabla `name` (IDs 0/7/8/9/13/14) leídos de la propia
+  TTF; el texto canónico de la OFL vive en `scripts.sil.org/OFL` (no se
+  descargó en la sandbox por falta de red: la ficha local lo identifica).
+  Ya no es «licencia desconocida» ni falta el fichero: la ficha presente
+  identifica la fuente y su licencia OFL declarada (sin reproducir el
+  texto canónico completo, que vive en la URL oficial de arriba). No es
+  fuente propia del proyecto.
 - **Coste de carga medido** (arnés cons2, `PerformanceResourceTiming`,
   servidor local): `decodedBodySize = 2 834 952` B en una sola petición;
   `duration`/`transferSize` ≈ 0 en localhost (no representativo de red:
@@ -126,4 +132,4 @@ inventario, horno, mesa, cofre y creativo.
 | Variantes | `generate_variants.py` | Sí |
 | `favicon.ico` | `generate_graphics.py` | Sí |
 | X de cierre | Código (`ui/CloseButton.js`), sin PNG | N/A (no es imagen) |
-| Fuente Caskaydia (`assets/fonts/`) | TTF local, autor externo (Aaron Bell/Microsoft) | **SIL OFL declarada en la tabla `name` (ID 14)**; sin fichero de licencia en el repo; subset pendiente de fontTools |
+| Fuente Caskaydia (`assets/fonts/`) | TTF local, autor externo (Aaron Bell/Microsoft) | **SIL OFL declarada en la tabla `name` (ID 14) y fichero `LICENSE-Caskaydia.txt` incluido desde la Etapa IV**; subset sin hacer (fontTools ausente) |

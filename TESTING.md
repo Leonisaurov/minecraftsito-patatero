@@ -12,6 +12,7 @@ conteos se citan tal como los reportó el orquestador).
 node tests/run-all.mjs            # batería completa (assets-check + navegador)
 node tests/assets-check.mjs       # solo sintaxis JS y integridad de recursos
 node tests/perf-cons2.mjs         # rendimiento cons2 (no es PASS/FAIL)
+node tests/perf-etapa4.mjs        # estrés Etapa IV (no es PASS/FAIL; produce JSON)
 ```
 
 ## Servir el juego
@@ -58,6 +59,10 @@ node /data/home/Develop/.tmp/consolidacion-20261211-O2pL0h/a/verify-a.mjs http:/
 | **Etapa III — animales** | `tests/browser/consolidation/animals-probe.mjs` | Especies vanilla, behaviors, combate con LOS, interact/alimentar/criar, drops con bolsa llena (1 HP + `drop-blocked`), rollback de behavior/entidad/kind/luz |
 | **Etapa III — mundo** | `tests/browser/consolidation/world-probe.mjs` | Biomas montana/patatero, ciclo día/noche y persistencia de hora, luz (recompute <0.5 ms reportado), partículas y parallax |
 | **Etapa III — agricultura** | `tests/browser/consolidation/agriculture-probe.mjs` | Labrar/sembrar/cosechar, tiempos seco/húmedo, crédito offline, congelación de cultivos de mod desactivado y persistencia por mundo |
+| **Etapa IV — circuitos** | `tests/browser/consolidation/circuits-probe.mjs` | Tablas AND/OR/XOR/NOT, temporizador/repetidor/detector, contador, comparador, memoria SR, `cable-x` por canales, presupuesto 1500/diferido, cmdblocks v2 (cadena por facing, conditional inicial, `signal-edge` sin fantasma) y `/scoreboard`/`/execute` |
+| **Etapa IV — automatización** | `tests/browser/consolidation/automation-probe.mjs` | Adaptadores (bolsa/cofre/horno/buffers) con durabilidad/meta, `transferOnce` atómico y **fuzz de conservación 600 transfers semilla 12345**, tolva/conducto/clasificador, fábrica y segadora |
+| **Etapa IV — mecanismos** | `tests/browser/consolidation/mechanisms-probe.mjs` | Puerta por señal, pistón ≤4 y atascos, plataforma lanzadera, llave (rota facing / cicla cables), inspección por fachada (`circuits.inspect()`, `glidesAt`) y demos `demo-*`. Ejercita los clics por CDP: es la vía de verificación de la construcción táctil de circuitos (sin suite táctil específica nueva, ver `ANDROID_CONTROLS.md`) |
+| **Etapa IV — rendimiento** | `tests/perf-etapa4.mjs` | Estrés circuitos (100/1000/5000), oscilador quemando presupuesto, transporte (10/100/500 conductos) y 200 fábricas; produce JSON, no PASS/FAIL (ver `PERFORMANCE.md` § Etapa IV) |
 
 Capturas `antes/despues` de cada frente quedaron en los mismos
 directorios (`a/`, `b/`, `c/`) junto a los arneses; no forman parte del
@@ -123,6 +128,20 @@ push a `integrate-on-remote`/`main` y en pull requests.
 | `agriculture-probe.mjs` | **46 PASS** (reportado) |
 | `progression.mjs` | **54 PASS** (reportado; sin cambios de conteo desde cons2) |
 | Batería completa en CI (`gh run list`) | **En curso al documentar** el 2026-12-13 (run sobre `c269489`); las dos corridas anteriores en la rama figuran como `failure` (commits de ajuste de probes). No se afirma CI verde hasta que esa corrida cierre en `success` |
+
+## Resultados de la Etapa IV (integrado, HEAD `7c0c2ee`)
+
+| Prueba | Resultado |
+|---|---|
+| `circuitos-probe.mjs` (`circuits`) | **50 PASS** (`tests/results/logs/18-circuits.log`) |
+| `automation-probe.mjs` (`automation`) | **38 PASS** (`19-automation.log`; incluye fuzz de conservación 600 transfers, semilla 12345) |
+| `mechanisms-probe.mjs` (`mechanisms`) | **34 PASS** (`20-mechanisms.log`) |
+| `perf-etapa4.mjs` | Sin veredicto: JSON de estrés en `evidencias/perf-etapa4-etapa4.json` (ver `PERFORMANCE.md` § Etapa IV) |
+| Batería completa `tests/run-all.mjs` | Verde salvo el *flake* histórico de pointer, ya corregido (las 404 de texturas demo que lo causaban quedaron generadas en esta etapa) |
+
+Las tres suites nuevas corren dentro de `run-all` desde el commit
+`d2a67a3` (`tests/run-all.mjs:34-36`). Evidencia pública con capturas
+reales y JSONs: `evidencias.html` + `evidencias/` en el repo.
 
 ## Notas
 

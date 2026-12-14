@@ -501,6 +501,137 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
   vistas al desactivar, porque `clearMod` retira antes los listeners del
   mod (ver `AGENTS.md`, §Registros y comandos).
 
+## Ingeniería (Etapa IV): señales, máquinas, adaptadores y movilidad
+
+Nuevas en `api.js:992-1175`; espejadas en `getRegistries()` como
+`signalComponents`/`signalComponentOwners`, `machines`/`machineOwners`,
+`containerAdapters`/`containerAdapterOwners` y
+`blockMobilities`/`blockMobilityOwners` (`api.js:83-89`). `clearMod`
+retira las cuatro familias del mod dueño y las anuncia en el payload
+`mod-disabled` (`api.js:1654-1709`). La guía de jugador está en
+`CIRCUITS.md`, `TRANSPORT.md`, `MACHINES.md` y `AUTOMATION.md`.
+
+### `registerSignalComponent(def)` — `api.js:1002-1073`
+
+- Def: `{id, kind:'wire'|'source'|'gate'|'sensor'|'actuator', blockId?,
+  orientable?, portsIn:[{name,dx,dy}], portsOut, channels?,
+  init?(st), eval?(st,inVals,ctx), onInteract?(st,ctx), pollEvery?}`
+  (`api.js:994-996`). `eval` devuelve `{puerto: nivel}` o un número (primer
+  puerto de salida). `ctx = {x, y, facing, facingNum, env, tick, services}`
+  (`game/signals.js:9`).
+- Valida id válido y no duplicado, `kind` en el conjunto cerrado, `blockId`
+  (defecto el propio `id`) sin colisión con otro componente, handlers
+  función y puertos saneados; cualquier fallo avisa y devuelve `null`
+  sin lanzar (`api.js:1004-1043`). `orientable` por defecto: `true` salvo
+  `wire` (`api.js:1059`).
+- `pollEvery`: si se declara se clampea a **≥2 ticks** (con aviso si se
+  clampea); un `sensor` sin `pollEvery` recibe 4 (`api.js:1044-1054`).
+- Rollback: al desactivar el mod la def desaparece; los nodos de ese mod
+  dejan de evaluar (nivel 0) y su estado persistido se conserva ignorado
+  hasta reactivar (`api.js:998-1000`).
+- Ejemplo real: `sensor-bulto` del test-mod
+  (`mods/test-mod/index.js:201-212`), sensor con `pollEvery:2`,
+  `portsOut:[{name:'out',dx:1,dy:0}]` y `eval` que cuenta adyacentes vía
+  `adapterAt`/`totalOfAt` (0 honesto sin adaptador, `index.js:173-200`).
+  Las 26 defs core viven en `game/signals.js:378-607`.
+
+### `registerMachine(def)` — `api.js:1080-1128`
+
+- Def: `{id, blockId?, inSlots=0, outSlots=0, processSeconds=1 (0..3600),
+  process?(ctx), recipeId?}` (`api.js:1075-1078`). `inSlots`/`outSlots`
+  deben ser enteros `0..64`; `process`, si viene, función; `recipeId`, si
+  viene, id válido. Fallo ⇒ aviso + `null` (`api.js:1097-1118`).
+- La ejecuta el host de `shell/machines.js`: `ctx = {x, y, def, state, in,
+  out, inputs, outputs, dt, progress, processSeconds, complete(stack?),
+  resetProgress(), consumeIn(f,n), pushOut(stack)}`; salvo
+  `manualProgress:true`, el host acumula `state.progress` antes de llamar
+  y lo pone a 0 si `process` devuelve `true` o llama a `complete()`
+  (`machines.js:6-15`). El host lee las defs **en vivo** del registro
+  central (`machines.js:17-21,97-113`), así que no hay que tocar el host.
+- Rollback: la máquina deja de procesar, pero sus buffers persisten como
+  datos (`api.js:1077-1078`; `machines.js:13-15`). Presupuesto del host:
+  200 máquinas/tick (`machines.js:39`); radio activo ≤64 (`machines.js:24,40`).
+- Ejemplo real: `prensa-patata` (`mods/test-mod/index.js:134-168`):
+  `inSlots/outSlots 2`, `processSeconds 3`, consume solo al completar y
+  solo con hueco en `out`, con devolución si algo falla.
+
+### `registerContainerAdapter(blockId, factory)` — `api.js:1135-1155`
+
+- `factory(ctx)` devuelve el adaptador del bloque (mismo contrato de
+  stack `{id, amount, durability, meta}` que `game/containers.js`).
+  Acepta también la forma objeto `{blockId|id, factory|create}`
+  (`api.js:1137-1139`).
+- Un adaptador por bloque: si el `blockId` ya tiene uno, avisa y devuelve
+  `null`. `factory` no-función ⇒ `null` (`api.js:1140-1149`). Rollback en
+  `clearMod` (un adaptador desaparece al desactivar su mod).
+- El transporte consume adaptadores vía `adapterAt(x,y)` de la fachada
+  `shell.auto` (`shell/auto.js:203,594`) y de `shell.machines`
+  (`machines.js:601-603`); `transferOnce` es atómico con rollback fiel al
+  origen (`game/containers.js:723,753-763`; detalle en `TRANSPORT.md`).
+
+### `registerBlockMobility(id, movable)` — `api.js:1162-1175`
+
+- `movable` debe ser `boolean` exacto; si no, aviso + `null`. La intención
+  declarada (`api.js:1157-1160`) es que `movableFor(id)` de
+  `game/blocks.js` lea este registro por encima de su tabla core.
+- La lectura es real: `movableFor` (`game/blocks.js`) y el fallback de
+  `shell/mechanisms.js` aceptan la clave plural `blockMobilities` con
+  entradas `{movable}` (además de las singulares); verificado en
+  `automation-probe.mjs` («movilidad registrada por API surte efecto en
+  movableFor»). Las tablas core de inmóviles mandan sobre la declaración.
+- Lo consume el pistón de `shell/mechanisms.js` vía `movableForId`
+  (tablas propias + `movableFor` importado, `mechanisms.js:89-108`):
+  empuja ≤4 movibles y, ante cualquier inmóvil (metadato o estado por
+  coordenada), no mueve nada (`mechanisms.js:20-21`). Rollback en `clearMod`.
+
+### Fachadas públicas de ingeniería (`__game.shell.*`)
+
+Instaladas por `shell/game-shell.js` tras los hosts. Firmas verificadas:
+
+- **`circuits`** (`shell/circuits.js:1346-1374`): `{host, tick, powerAt,
+  levelAt, powerInto, roseSince, inspect, setInspect, at, list, placeAt,
+  removeAt, rotateAt, interactAt, noteCommandSuccess, step/tickNow,
+  setAutoTick, stats, warnings, save, dispose}`.
+  - `powerAt(x,y)`: nivel del nodo en la tesela (`circuits.js:830,840`).
+  - `levelAt(x,y[,port/canal])`: fluida en `circuits.js:841-870`.
+  - `powerInto(x,y)`: entrega desde vecinas respetando puertos/canales
+    (`circuits.js:845,873`).
+  - `roseSince(x,y,sinceTick)`: flanco ascendente registrado tras ese tick
+    (`circuits.js:852,890`); invalido/seguro devuelve `false`.
+  - `inspect([bool])`/`setInspect(bool)`: flag de inspección de dibujo
+    (`circuits.js:1094-1103,1361-1362`). **No hay comando de consola
+    `/inspect` registrado** en `shell/commands.js` (verificado: la lista
+    de `registerCommand` no lo incluye); se activa solo por fachada.
+  - `noteCommandSuccess(x,y)`: marca la salida de señal del bloque de
+    comandos para el tick siguiente (`circuits.js:1078`).
+- **`scoreboard`** (`shell/scoreboard.js:16-18,358-371`): `{get, set, add,
+  removeScore, objectives, list, tags, addTag, removeTag, listTags,
+  hasTag, save, dispose, key}`; nombres `[A-Za-z0-9_.-]{1,32}`, valores en
+  rango int32, topes 256 objetivos / 4096 targets / 64 tags por target
+  (`scoreboard.js:24-32`). Clave `mcp.world.scoreboard.<id>` (el mundo
+  `debug` es efímero, `scoreboard.js:6-9,52`).
+- **`auto`** (`shell/auto.js:594-607`): `{adapterAt, bufferAt, measureAt,
+  canBreak, takeAll, open, close, isOpen, save, dispose}` (tolva/conducto/
+  clasificador/segadora; tipos en `auto.js:38`).
+- **`machines`** (`shell/machines.js:588-615`): `{states, registerMachine,
+  getDef, defs, tick(dt), ensureAt, at, stateAt, adaptersAt, adapterAt,
+  setRecipeAt, measureAt, canBreak, takeAll, open, close, isOpen, viewFor,
+  list, save, dispose}`.
+- **`mechanisms`** (`shell/mechanisms.js:849-937` aprox.): `at(x,y)`,
+  `powerAt`, `inspect/setInspect`, `glidesAt` — consumida defensivamente
+  por `camera.js:307` para la inspección.
+
+### Persistencia nueva (Etapa IV)
+
+| Clave | Dueño | Contenido |
+|---|---|---|
+| `mcp.world.circuits.<id>` (v1) | `shell/circuits.js:11,273` | Nodos `{type,facing,state}` por `x,y` + flag `inspect` |
+| `mcp.world.scoreboard.<id>` (v1) | `shell/scoreboard.js:6,52` | Objetivos, puntuaciones y tags por mundo |
+| `mcp.world.auto.<id>` (v1) | `shell/auto.js:19,75` | Buffers/facing/hops de tolva, conducto, clasificador, segadora |
+| `mcp.world.machines.<id>` (v1) | `shell/machines.js:23,213` | Estado y buffers de máquinas por coordenada |
+| `mcp.world.mech.<id>` (v1) | `shell/mechanisms.js:7,127` | Puerta/pistón/plataforma/llave por coordenada; `debug`/`demo-*` efímeros |
+| `mcp.world.cmdblocks.<id>` (v2) | `shell/command-block.js:9,137` | Estado v2 `{facing,trigger,conditional,...}` por coordenada |
+
 ## Estado global y desactivación
 
 ### `getRegistries()` — `api.js:105-107`
@@ -509,7 +640,8 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
   `blockBases`, `items`, `textures`, `biomes`, `generators`, `recipes`,
   `smelts` (+ `smeltStacks`), `fuels` (+ `fuelStacks`), `gamemodes`,
   `huds`, `entities`, `effects`, `behaviors`, `particleKinds`,
-  `lightBlocks`, `crops`, `foods`, `commands`, `views`, `hooks`, `mods`
+  `lightBlocks`, `crops`, `foods`, `signalComponents`, `machines`,
+  `containerAdapters`, `blockMobilities`, `commands`, `views`, `hooks`, `mods`
   (detalle del loader), `warnings`, `errors`, `generation`, `listeners`
   (`api.js:45-79`).
 - Mutar ese objeto fuera de los métodos de registro rompe los invariantes
@@ -526,8 +658,9 @@ Fundición del horno: `{input, inputCount = 1, output, count = 1, time}`.
   a `'default'` y emite `generation`), biomas, vistas, recetas, y entradas
   de `smelts`/`fuels` restaurando el top anterior de la pila si queda; más
   `gamemodes`, `huds`, `entities`, `effects`, `behaviors`,
-  `particleKinds`, `lightBlocks`, `crops`, `foods` y los listeners
-  registrados vía `onChange` (`api.js:1341-1403`).
+  `particleKinds`, `lightBlocks`, `crops`, `foods`, `signalComponents`,
+  `machines`, `containerAdapters` y `blockMobilities` (Etapa IV) y los
+  listeners registrados vía `onChange` (`api.js:1654-1709`).
 - Emite `{type: 'mod-disabled', mod, blocks, items, overrides, hooks,
   commands, commandRuns, generators, biomes, recipes, views, smelts,
   fuels, gamemodes, huds, entities, effects, behaviors, particleKinds,

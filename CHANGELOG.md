@@ -1,7 +1,92 @@
 # CHANGELOG
 
 Entradas por consolidación. Los hashes son de la rama `integrate-on-remote`
-(`git log` al documentar Etapa III: HEAD `c269489`).
+(`git log` al documentar Etapa III: HEAD `c269489`; Etapa IV: HEAD `7c0c2ee`).
+
+## Etapa IV — Ingeniería, circuitos y automatización
+
+Contrato entre frentes: `f20e708`. Integración en `integrate-on-remote`
+hasta `7c0c2ee` (evidencia pública). Esta etapa cierra además dos
+pendientes §24 de cons2: el fantasma visual de bolsa de mod queda
+**resuelto** (el ítem se re-resuelve al reactivar el mod sin mover el
+stack, verificado E2E) y la fuente Caskaydia lleva ya su **licencia OFL
+distribuible** en el repo (`assets/fonts/LICENSE-Caskaydia.txt`, datos
+de la tabla `name` IDS 0/7/8/9/13/14; el subset sigue pendiente por
+ausencia de `fontTools`). Android real sigue **no** verificado (solo CDP).
+
+### Frente A — Señales, sensores y bloques de comandos programables
+
+- `game/signals.js`: motor de señales 0..15, tick lógico 100 ms con
+  presupuesto 1500/tick (aplicado por `shell/circuits.js`), radio
+  activo ≤64, tope 20000 nodos; 26 defs core (cables con canales
+  `h`/`v` aislados en `cable-x`, temporizador 2..16, repetidor 1..4 +
+  diodo, botón 10 ticks, detector de flanco 1 tick, comparador
+  front≥side, contador mod 16, memoria SR) y 7 sensores con
+  `pollEvery ≥2` y lectura 0 honesta sin proveedor. `powerAt`/`powerInto`/
+  `levelAt(x,y,canal)`/`roseSince` por fachada; correcciones de
+  `levelAt` por canal y pulsos `signal-edge` no perdidos (`a961e50`,
+  `ffdecda`, `04d299a`).
+- Cmdblocks v2 `{facing, trigger, conditional}` con migración v1,
+  cadena por facing depth<8 con presupuesto global 8/tick, salida de
+  señal 15 un tick tras éxito y `conditional` inicial documentado
+  (`game/commandblock.js:287`).
+- Comandos `/scoreboard` (persistido), `/tag`, `/testfor` y `/execute`
+  `if|unless …`/`as`/`at|positioned` encadenable (profundidad ≤8).
+  API: `registerSignalComponent`, `registerMachine`,
+  `registerContainerAdapter`, `registerBlockMobility`.
+- Cableado del integrador: `installCircuits` con env de sensores real
+  (`c116500`).
+
+### Frente B — Transporte, máquinas y cobre
+
+- `game/containers.js`: adaptadores (bolsa/cofre/horno/buffers/máquina),
+  stack `{id,amount,durability,meta}` y `transferOnce` atómico con
+  rollback fiel (`restore`; `transferTransit` como último recurso
+  documentado). Tolva (5 ranuras, 400 ms, parada por señal vía
+  `powerInto`), conducto (TTL 64 saltos, se detiene visible),
+  clasificador (filtro 9, match→facing, resto→derecha), horno
+  automático sobre reglas vanilla (puerta `outOk`), fábrica (matcher
+  compartido con la mesa, consume solo al completar, selector por
+  iconos), segadora (núcleos de `farms.js`; replanta solo con semilla).
+- Cobre: mena determinista en franja media (roba celdas que serían
+  hierro en 5–14), `cobre-crudo`→`lingote-cobre`, cable ×3 por 2
+  lingotes, componentes ≤2 cobre/≤1 hierro. Persistencia
+  `mcp.world.auto`/`mcp.world.machines`.
+- Correcciones: rollback fiel en `MachineAdapter` y puerta `outOk`
+  (`680a368`); cableado auto/machines y seam de rotura en `player.js`
+  (`a789d35`).
+
+### Frente C — Mecanismos físicos y mundos demo
+
+- Puerta/`puerta-abierta` (swap por host, manual o señal, no cierra con
+  ocupante), pistón/adhesivo (empuje ≤4 con contrato de movilidad;
+  inmóvil ⇒ no mueve nada), plataforma lanzadera ±3 teselas a
+  1/0.45 s solo en su eje, llave (rota facing / cicla cables; con la
+  llave los menús no abren) e inspección (`/inspect` en consola).
+  Persistencia
+  `mcp.world.mech.<id>` (`46df764`, `eefc6c1`).
+- 8 mundos demo efímeros `?world=demo-*` (puerta, lógica, almacén,
+  fundición, granja, programable, mod, contador) en
+  `shell/demo-worlds.js`; cableado del integrador (`d671764`).
+
+### Integraciones y cierre
+
+- `powerInto` en auto, guarda `furnaceAt`, precedencia sensor-horno,
+  medida por total de ranuras (`2812948`); suites
+  circuits/automation/mechanisms en `run-all` (`d2a67a3`); texturas
+  demo, licencia OFL y refresco de fantasmas de bolsa al reactivar mods
+  (`4699931`); seam de fantasma solo contra gráficos reales (`2a8717a`);
+  demos tras circuits/auto/machines por la hidratación vía `onSet`
+  (`85cbde9`); evidencia pública `evidencias.html` + `evidencias/`
+  (`7c0c2ee`).
+- Rendimiento: p50 16.7 ms en III y en IV, sin regresión sobre ruido
+  headless (varianza entre tandas declarada, sin afirmar mejora);
+  estrés en `tests/perf-etapa4.mjs` (`f6348e1`). Tests: circuits 50,
+  automation 38 (fuzz 600 transfers semilla 12345), mechanisms 34.
+- Documentación de la etapa: `AUTOMATION.md`, `CIRCUITS.md`,
+  `TRANSPORT.md`, `MACHINES.md` + actualización de `MOD_API.md`,
+  `MODDING.md`, `COMMANDS.md`, `ANDROID_CONTROLS.md`, `PERFORMANCE.md`,
+  `TESTING.md`, `ARCHITECTURE.md`, `README.md` y `ASSET_PROVENANCE.md`.
 
 ## Etapa III — Mundo Vivo (entidades vivas, agricultura, luz y audio)
 

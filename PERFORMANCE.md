@@ -160,3 +160,42 @@ No se inventan cifras nuevas: los JSON de benchmarks de cons2 se
 conservan fuera del repo (`.tmp`, worktree world-a
 `tests/results/perf-cons2-*.json`) y no están en este árbol; los números
 válidos siguen siendo los de la sección cons2 de arriba.
+
+## Etapa IV (Ingeniería): comparativo honesto y presupuestos nuevos
+
+Mismo arnés que cons2 (`tests/perf-cons2.mjs`, JSONs públicos en
+`evidencias/perf-cons2-etapa3base.json` y
+`evidencias/perf-cons2-etapa4base.json`) más el arnés de estrés nuevo
+`tests/perf-etapa4.mjs` (JSON en `evidencias/perf-etapa4-etapa4.json` y
+copia en `tests/results/perf-etapa4-etapa4.json`).
+
+**Comparativo III → IV**: p50 de frame **16.7 ms en ambas** etapas
+(cons2 Etapa III base y Etapa IV base, mismo criterio p50 headless).
+Conclusión literal y rebajada, igual que en cons2: **sin regresión
+detectada sobre ruido headless**. Hay varianza de carga entre tandas
+declarada (el throttling de rAF y el raster software no aíslan
+culpables) y **no se afirma mejora alguna**. Los presupuestos de la
+Etapa IV son duros por código, no cronómetros del frame típico:
+
+| Sistema | Presupuesto (en código) |
+|---|---|
+| Señales | Tick lógico 100 ms; **1500 evaluaciones/tick** con diferido al siguiente (`signals.js:31-32`; `circuits.js:789`); tope **20000 nodos** (`signals.js:33`); radio activo **≤64** (`signals.js:34`); orden determinista |
+| Transporte | Paso de **400 ms** propio (`TRANSPORT_SECONDS`, `auto.js:44`); TTL de conducto 64 saltos (`auto.js:47`) |
+| Máquinas | **200 máquinas/tick** en el host (`machines.js:39`); radio activo ≤64 (`machines.js:40`) |
+| Bloques de comandos | **8 ejecuciones/tick** global compartido; cadena depth < 8 (`commandblock.js:18-19`) |
+
+**Estrés medido** (`evidencias/perf-etapa4-etapa4.json`, headless):
+
+- Circuitos de 100/1000/5000 nodos: el de 5000 asienta en **4 ticks**
+  (~6617 evaluaciones en total) y en régimen estable reporta ≈ **0 ms**
+  por paso.
+- Oscilador en anillo quemando presupuesto: **1500 evaluaciones** por
+  tick (acotado por diseño) a **0.7 ms/tick** (p50 del arnés).
+- Transporte con 500 conductos: entrega la pila completa; máx.
+  **0.5 ms/step** (con radio activo: la fase 2 se acerca al jugador
+  antes de entregar, no es búsqueda global).
+- 200 fábricas: **0.4 ms/tick p50**.
+
+Son techos de los presupuestos duros, no promesas de dispositivo: en
+Android real no se midió nada en esta etapa (solo CDP/emulación), y no
+se extrapolan.
