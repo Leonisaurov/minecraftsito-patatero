@@ -161,6 +161,8 @@ function setStatus(text, tone = 'info') {
 const statusColor = () => statusTone === 'error' ? MENU_THEME.buttonDanger
     : statusTone === 'ok' ? MENU_THEME.title : MENU_THEME.textSoft
 
+let lastDownload = null
+
 function downloadText(filename, text) {
     try {
         const blob = new Blob([text], { type: 'application/json' })
@@ -173,6 +175,7 @@ function downloadText(filename, text) {
         document.body.appendChild(a)
         a.click()
         setTimeout(() => { URL.revokeObjectURL(url); a.remove() }, 1500)
+        lastDownload = { name: filename, bytes: text.length, at: Date.now() }
         return true
     } catch {
         return false
@@ -191,10 +194,16 @@ async function doExportWorld(world) {
         return null
     }
     const ok = downloadText(`${fileSafe(world.name)}.mcpworld.json`, json)
-    try { await navigator.clipboard?.writeText?.(json) } catch { /* sin permiso: el archivo basta */ }
+    let clipboard = false
+    try { clipboard = await navigator.clipboard?.writeText?.(json) === undefined } catch { clipboard = false }
+    // El mensaje no puede prometer algo que no ha pasado: si la descarga
+    // falla y el portapapeles tampoco está, se dice la verdad (crítico r1).
     setStatus(ok
         ? `Mundo «${world.name}» exportado (${Math.round(json.length / 1024)} KB)`
-        : 'Exportado, pero el navegador bloqueó la descarga: copia el portapapeles', ok ? 'ok' : 'error')
+        : clipboard
+            ? 'Descarga bloqueada: el mundo está en el portapapeles'
+            : 'No se pudo exportar: el navegador bloqueó la descarga y el portapapeles',
+        ok || clipboard ? 'ok' : 'error')
     return json
 }
 
@@ -306,10 +315,7 @@ function worldRow(world) {
     // El Frente A publica estas acciones en `__game.shell`. En el menú se usan
     // los módulos directamente: exportWorld descarga un archivo real y el
     // importador abre el selector de archivo (Q-V6-0xx, §19).
-    const shell = globalThis.__game?.shell
-    const exportFn = typeof shell?.exportWorld === 'function'
-        ? () => shell.exportWorld(world.id) : () => doExportWorld(world)
-    actions.addView(button('Exportar', 120, 44, exportFn))
+    actions.addView(button('Exportar', 120, 44, () => doExportWorld(world)))
     row.addView(actions)
     return row
 }
@@ -592,6 +598,7 @@ publishGlobals({
         exportWorld: doExportWorld,
         importWorld: doImportWorldText,
         get status() { return statusText },
+        get lastDownload() { return lastDownload },
         setStatus,
     },
 }, MENU_OWNER)

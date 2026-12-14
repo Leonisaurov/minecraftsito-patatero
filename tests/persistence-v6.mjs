@@ -144,12 +144,19 @@ try {
     const { worlds } = await import('/assets/js/shell/worlds.js')
     const world = worlds.list().find(w => w.id === ${JSON.stringify(worldId)})
     const json = await p.exportWorld(world)
+    const dl = p.lastDownload
     return { hasJson: typeof json === 'string' && json.length > 100,
-      status: p.status, kind: JSON.parse(json).format, dataKeys: Object.keys(JSON.parse(json).data).length }
+      status: p.status, kind: JSON.parse(json).format, dataKeys: Object.keys(JSON.parse(json).data).length,
+      download: dl ? { name: dl.name, bytes: dl.bytes } : null }
   })()`)
   exportedText = await evaluate(`(() => window.__lastExport ?? null)()`).catch(() => null)
   check('menú: «Exportar» produce un archivo de mundo real (no un no-op)',
     ui.hasJson && ui.kind === 'mcp-world' && ui.dataKeys >= 13, JSON.stringify(ui))
+  // Crítico r1 (P3): la suite comprobaba el JSON devuelto, no la descarga.
+  check('menú: la exportación dispara una descarga con nombre seguro y bytes',
+    !!ui.download && /\.mcpworld\.json$/.test(ui.download.name) &&
+    !/[\\/:*?"<>|]/.test(ui.download.name) && ui.download.bytes > 1000,
+    JSON.stringify(ui.download))
 
   exportedText = await evaluate(`(async () => {
     const p = globalThis.__uiPort
