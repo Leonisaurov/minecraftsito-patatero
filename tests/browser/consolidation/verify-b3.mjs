@@ -101,7 +101,20 @@ check('huérfano congelado: purgeBroken entrega el contenido original sin transf
 await sleep(200)
 await page(`(() => {
   const B = window.__B3
-  const f = B.shell.furnace.at(12, 8)
+  // Horno del fixture: se busca junto al spawn (la coordenada cambió en V.5).
+  const id = (x, y) => { const b = B.shell.map.getXY(x, y); return b?.name ?? b?.id ?? null }
+  const p = B.shell.player.position
+  const px = Math.floor(p.x), py = Math.floor(p.y)
+  let pos = null
+  for (let d = 0; d <= 8 && !pos; d++)
+    for (let dx = -d; dx <= d && !pos; dx++)
+      for (let dy = -d; dy <= d && !pos; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue
+        if (id(px + dx, py + dy) === 'horno') pos = { x: px + dx, y: py + dy }
+      }
+  window.__B3.hornoPos = pos
+  if (!pos) return 'sin horno'
+  const f = B.shell.furnace.at(pos.x, pos.y)
   f.addInput(B.G.BLOCKS['trigo-4'], 2); f.addFuel(B.G.BLOCKS.tronco, 1)
   return 'primed'
 })()`)
@@ -109,13 +122,15 @@ await page(`(() => {
 // se espera al estado final en vez de a un sueño fijo.
 await page(`new Promise(r => { const t0 = performance.now()
   const tick = () => {
-    const f = window.__B3.shell.furnace.at(12, 8)
-    if (f.outputAmount >= 1 || performance.now() - t0 > 5000) return r(true)
+    const hp = window.__B3.hornoPos
+    const f = hp ? window.__B3.shell.furnace.at(hp.x, hp.y) : null
+    if (!f || f.outputAmount >= 1 || performance.now() - t0 > 5000) return r(true)
     setTimeout(tick, 100)
   }; tick() })`)
 const normalCooks = await page(`(() => {
-  const f = window.__B3.shell.furnace.at(12, 8)
-  return { output: f.outputAmount, outputId: f.outputType?.name }
+  const hp = window.__B3.hornoPos
+  const f = hp ? window.__B3.shell.furnace.at(hp.x, hp.y) : null
+  return { output: f?.outputAmount ?? -1, outputId: f?.outputType?.name, at: hp }
 })()`)
 check('horno normal (bloque presente) sigue cocinando', normalCooks.output >= 1, JSON.stringify(normalCooks))
 

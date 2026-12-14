@@ -471,8 +471,25 @@ async function main() {
           out.afterUnless = await run('/scoreboard players get jugador puntos')
           out.chain = await run('/execute as jugador positioned ~ ~ run scoreboard players add jugador puntos 1')
           out.afterChain = await run('/scoreboard players get jugador puntos')
-          // El horno del mundo debug está en (12,8) desde V.5.
-          out.ifBlock = await run('/execute if block 12 8 horno run scoreboard players add jugador puntos 1')
+          // El horno del mundo debug se localiza por bloque (su coordenada es
+          // un detalle del fixture y ya cambió dos veces).
+          out.horno = (() => {
+            const p = window.__game?.frame?.player?.position ?? { x: 0, y: 0 }
+            const map = window.__game?.frame?.map
+            const id = (x, y) => { const b = map?.getXY?.(x, y); return b?.name ?? b?.id ?? null }
+            const px = Math.floor(p.x), py = Math.floor(p.y)
+            for (let d = 0; d <= 8; d++)
+              for (let dx = -d; dx <= d; dx++)
+                for (let dy = -d; dy <= d; dy++) {
+                  if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue
+                  if (id(px + dx, py + dy) === 'horno') return { x: px + dx, y: py + dy }
+                }
+            return null
+          })()
+          out.ifBlock = out.horno
+              ? await run('/execute if block ' + out.horno.x + ' ' + out.horno.y +
+                  ' horno run scoreboard players add jugador puntos 1')
+              : 'sin horno'
           out.afterBlock = await run('/scoreboard players get jugador puntos')
           return out
         })()`)
