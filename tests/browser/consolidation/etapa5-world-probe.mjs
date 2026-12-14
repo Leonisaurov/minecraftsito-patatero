@@ -487,6 +487,10 @@ async function main() {
           const mech = __game.shell.mechanisms
           const px2 = Math.floor(player.position.x) + 30
           const py2 = st.surfaceY(px2) + 1
+          for (let tx = px2 - 3; tx <= px2 + 1; tx++) {
+            map.set_map(new window.__Cord(tx, py2), GA.BLOCKS.air, 'mod')
+            map.set_map(new window.__Cord(tx, py2 + 1), GA.BLOCKS.air, 'mod')
+          }
           map.set_map(new window.__Cord(px2, py2), GA.BLOCKS.plataforma, 'mod')
           mech.setAt(px2, py2, { facing: 0, origin: { x: px2 - 3, y: py2 }, off: 3 })
           mech.setPlatformConfig(px2, py2, { mode: 'auto', minOff: 0, maxOff: 0, speed: 0.05, pauseS: 0 })
