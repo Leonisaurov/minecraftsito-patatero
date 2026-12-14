@@ -202,3 +202,37 @@ Arnés de inspección: `/data/home/Develop/.tmp/pulido-V5/` (`insp.mjs`, guiones
   Android conectado (`adb devices` vacío). El multitáctil se valida por emulación CDP
   (`Input.dispatchTouchEvent`), nunca en hardware.
 - **Estado**: Detectado (limitación). **Responsable**: orquestador. **Revisor**: —
+
+## Hallazgos abiertos (auditoría del orquestador, 2ª pasada)
+
+### Q-V5-019 — No hay libro de recetas: fabricar es a ciegas (P1, §20/§23)
+- **Reproducido**: `game/crafting.js` registra ~20 recetas (`tronco→4 tablones`, `2×2→mesa`,
+  cofre/horno/picos/espadas…), pero **ninguna UI las muestra**. `ui/WorkbenchView.js` solo
+  expone la rejilla 3×3 y el resultado. Un jugador nuevo no tiene forma de descubrir el
+  patrón del pico ni del horno sin salir del juego.
+- **Solución propuesta**: botón «Recetas» en mesa 3×3 y en la rejilla 2×2 del inventario, con
+  cuadrícula de iconos-resultado (solo recetas fabricables con lo que hay) y autorrelleno de
+  la rejilla al elegir. Mismo sistema `ui/` (ItemSlot/InventoryGrid), X única.
+- **Estado**: Detectado. **Responsable**: orquestador (tras integrar D). **Revisor**: —
+
+### Q-V5-020 — Las insignias de versión y evidencias tapan el juego (P2, §21)
+- **Reproducido**: `96-console-390.png`, `97-console-390.png`, `res-390x844.png`: el badge
+  «Versión de pruebas — integrate-on-remote» y el enlace «Evidencias» se superponen a la
+  consola, al HUD y al mundo en pantallas estrechas (y a la etiqueta de coordenadas).
+- **Solución propuesta**: mostrarlos solo en el menú (`index.html`) y, en partida, dejar un
+  acceso discreto fuera del área de juego (o retirarlos del canvas). El enlace de evidencias
+  ya existe en el menú.
+- **Estado**: Detectado. **Responsable**: D (CSS/menú). **Revisor**: —
+
+### Q-V5-021 — TextView no re-parte el texto al cambiar de tamaño (P2, §21)
+- **Reproducido**: abrir la consola en 1280×720, redimensionar a 390×844: el registro sigue
+  partido al ancho viejo (`95-console-1280.png` con líneas de 250 px dentro de un panel de
+  760). Lo mismo puede afectar a cualquier TextView con ajuste de línea.
+- **Solución propuesta**: invalidar y recalcular el wrap en `resize()` (D, `ui/TextView.js`).
+- **Estado**: Detectado. **Responsable**: D. **Revisor**: —
+
+### Q-V5-022 — Flakiness residual del arnés (P2, §29)
+- `etapa5-world-probe` falló una vez (24/25) y pasó a la siguiente (25/25) sin cambios de
+  código; `consolidation-a` depende del reloj real. Hay que estabilizar las esperas y
+  documentar el criterio (A).
+- **Estado**: Detectado. **Responsable**: A. **Revisor**: —
