@@ -199,3 +199,77 @@ Etapa IV son duros por código, no cronómetros del frame típico:
 Son techos de los presupuestos duros, no promesas de dispositivo: en
 Android real no se midió nada en esta etapa (solo CDP/emulación), y no
 se extrapolan.
+
+## Etapa V.5 (frente A): arranque, p50 por resolución y sesión larga
+
+### Arranque
+
+Arnés: `/data/home/Develop/.tmp/pulido-V5/evidence/a/measure-boot.mjs`
+(con `PerformanceObserver` de paint y un `*Rect` interceptado en el contexto
+del canvas). Mismo Chromium headless, caché fría (perfil nuevo por corrida),
+1280×720, `game.html?world=debug`, 3 corridas. Capturas en
+`/data/home/Develop/.tmp/pulido-V5/evidence/a/`.
+
+| Versión | FCP mediano | primer frame canvas mediano | fuente en disco |
+|---|---:|---:|---:|
+| antes (`946248f`) | 416 ms* | 3406 ms (primer `clearRect`, 3 muestras: 3188/3406/3488) | 2.834.952 B |
+| después | **596 ms** (408/700/688) | 3800 ms (3188→3510/3800/4804; ruido alto) | 191.508 B |
+
+\* En la base el "contenido" del FCP era la insignia de prueba sobre un
+`<body>` blanco: el canvas no pintaba hasta ~3,4 s. Después, el FCP es el
+splash temático del documento (fondo turquesa + texto), que tapa el canvas
+hasta el primer frame real. **Objetivo <800 ms cumplido en las 3 corridas
+con caché fría local**; el tiempo hasta el frame jugable sigue dominado por
+las ~143 texturas y el throttling headless, no por la fuente.
+
+`tools/font_subset.py` genera el subconjunto sin dependencias (índices de
+glifo conservados para no invalidar GPOS/GSUB). `tests/font-bitmap-verify.mjs`
+compara 435 pares carácter×tamano (píxeles + ancho de avance): 426 idénticos;
+9 desviaciones de 1 px en `ª`, `²`, `º` — caracteres que sólo aparecen en
+comentarios del código. La misma desviación la produce `pyftsubset` de
+fontTools (evidencia `font-*.log` en la ruta de arriba), así que se documenta
+como limitación conocida del subconjunto y no como cambio de texto jugable.
+
+### p50/p95/p99 por resolución y escena
+
+Arnés en el repo: `tests/perf-v5.mjs` (sin dependencias, emite JSON con
+p50/p95/p99, frame más largo, heap y estado). Mismo arnés ANTES (snapshot
+`git archive 946248f`, servido en :8811) y DESPUÉS (worktree integrado,
+:8801), **3 repeticiones** de 800 ms por escena (4 resoluciones × 6 escenas),
+con los otros frentes activos. JSONs: `perf-{antes,despues}-{1,2,3}b.json`.
+
+Mediana de las 3 corridas, p50 en ms:
+
+| Resolución | idle | moving | minando | 20 entidades | circuito | menú |
+|---|---:|---:|---:|---:|---:|---:|
+| 1920×1080 antes / después | 100 / 100 | 100.1 / 100 | 116.7 / 100 | 100 / 100.1 | 116.7 / 116.7 | 100 / 133.3 |
+| 1366×768 antes / después | 83.3 / 99.9 | 66.7 / 83.3 | 16.7 / 83.4 | 66.6 / 83.3 | 16.7 / 83.3 | 83.3 / 83.4 |
+| 844×390 antes / después | 16.7 / 83.3 | 16.7 / 66.6 | 66.6 / 83.3 | 16.7 / 16.7 | 16.7 / 16.8 | 66.7 / 16.7 |
+| 390×844 antes / después | 16.7 / 16.7 | 16.7 / 83.3 | 33.4 / 83.3 | 16.7 / 16.7 | 16.7 / 16.7 | 16.7 / 83.3 |
+
+**Conclusión honesta: NO se puede afirmar «sin regresión de p50».** De 24
+celdas, 12 suben, 2 bajan y 10 quedan iguales; el comparativo incluye los
+commits `dfa4631` y `f8a4705` que se integraron en medio (HUD contextual,
+luz, geometría de cámara), además de 5 `run-all` simultáneos (load average
+16 sobre 8 hilos) durante las mediciones. El criterio válido en este entorno
+sigue siendo p50, no la media ni el fps: el rAF headless salta entre 16.7 y
+200 ms por throttling, y el frame más largo observado fue 500,1 ms. No se
+atribuye ninguna subida a `canvas.js` (su cambio no añade trabajo por frame).
+Vía siguiente: repetir el mismo arnés con la máquina en solitario y separar
+el efecto de los commits de cámara/luz antes de aceptar o descartar la subida.
+
+### Sesión larga
+
+Arnés: `tests/long-session-v5.mjs` (GC forzado, `Runtime.getHeapUsage`).
+2000 teselas, 100 aperturas/cierres de creativo y 5 mundos nuevos.
+
+| Fase | heap ANTES | heap DESPUÉS | chunks (antes/después) | vistas | listeners vivos |
+|---|---:|---:|---|---:|---:|
+| inicio | 4,52 MB | 4,47 MB | 11 / 10 | 7 / 7 | 75 / 75 |
+| 2000 teselas | 4,74 MB | 4,68 MB | 64 / 64 (tope) | 7 / 7 | 75 / 75 |
+| 100 menús | 5,08 MB | 4,92 MB | 64 / 64 | 7 / 7 | 75 / 75 |
+| mundo 5 | 25,23 MB | 24,89 MB | 28 / 8 | 7 / 7 | 77 / 77 |
+
+Chunks, entidades, vistas, listeners y temporizadores se mantienen acotados;
+el crecimiento de heap y de claves `localStorage` al cambiar de mundo es
+estado persistido nuevo (idéntico antes y después), no fuga.

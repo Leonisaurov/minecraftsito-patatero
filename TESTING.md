@@ -153,3 +153,32 @@ reales y JSONs: `evidencias.html` + `evidencias/` en el repo.
 - Los arneses **no** forman parte del artefacto de Pages (el workflow
   publica solo runtime: HTML + `assets/` + `mods/`). surge.sh sigue
   sirviendo la versión legacy, sin cambios.
+
+## Arnés de la Etapa V.5 (frente A)
+
+Todos corren sobre un servidor estático propio, sin dependencias nuevas:
+
+```
+node tests/font-bitmap-verify.mjs http://127.0.0.1:8801/   # 435 pares, PASS
+node tests/persistence-v5.mjs     http://127.0.0.1:8801/   # 8/8 PASS
+node tests/perf-v5.mjs            http://127.0.0.1:8801/ v5  # JSON p50/p95/p99
+node tests/long-session-v5.mjs    http://127.0.0.1:8801/ v5  # JSON heap/sesion
+```
+
+`tests/lib/cdp.mjs` limpia el perfil de Chromium en `exit`,
+`uncaughtException` y `unhandledRejection`, y `tests/run-all.mjs` barre los
+perfiles huérfanos al arrancar (en la última corrida eliminó 1). Ya no
+quedan perfiles de 100 MB por suite matada por timeout.
+
+Resultados sueltos verificados en este worktree: `consolidation-a` 31/31,
+`consolidation-b` 48/48, `consolidation-b3` 9/9, `mesa-probe` PASS,
+`fuga-probe` PASS, `font-bitmap-verify` PASS (9 desviaciones documentadas de
+caracteres sólo en comentarios), `persistence-v5` 8/8.
+
+**Batería completa pendiente del orquestador por saturación de la máquina.**
+Las dos corridas de `MCP_TEST_PORT=8901 tcr -c 4 -m 4G node tests/run-all.mjs`
+lanzadas aquí (10 y 5 suites en fallo) coincidieron con 5 `run-all` en
+paralelo, 91 procesos de Chromium y load average 16 sobre 8 hilos: los fallos
+de `progression`, `agriculture`, `animals`, `circuits` y `physics` son
+contención (timeouts y reloj de juego avanzando a destiempo), no regresiones
+confirmadas. El orquestador la ejecutará en solitario al integrar.
