@@ -77,14 +77,17 @@ async function mouseTile(tile) {
   // un árbol o agua), se acerca al jugador como haría él y se avisa por log:
   // la sonda es de agricultura, no de navegación.
   const far = await page(`(() => {
-    const p = window.__A.player.position
+    const pl = window.__A?.player ?? window.__game?.frame?.player
+    const cam = window.__A?.camera ?? window.__game?.frame?.camera
+    if (!pl?.position || !cam?.position) return null
+    const p = pl.position
     const dx = ${tile.x} - p.x
     if (Math.abs(dx) <= 2) return null
     p.x = ${tile.x} + (dx > 0 ? -1.2 : 1.2)
     p.y = ${tile.y} + 0.2
     p.velocity.x = 0; p.velocity.y = 0
-    window.__A.camera.position.x = p.x
-    window.__A.camera.position.y = p.y
+    cam.position.x = p.x
+    cam.position.y = p.y
     return { from: Math.round(p.x - dx), to: Math.round(p.x) }
   })()`)
   if (far)
