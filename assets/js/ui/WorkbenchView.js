@@ -25,6 +25,8 @@ import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
 import setRect from "./setRect.js"
 import TextView from "./TextView.js"
+import { GuiTitle, guiTitleProps, guiTitleRect, placeGuiClose } from "./GuiChrome.js"
+import { guiMetrics } from "./measures/gui.js"
 import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
@@ -55,10 +57,7 @@ export class WorkbenchView extends RelativeLayout {
         // de handlers no cambia. dry() resuelve relativo al documento.
         this.background = new ImageView({ src: dry("workbench-gui") })
         this.background.clip_to_bounds = true
-        this.title = new TextView({
-            text: "Mesa de trabajo",
-            textProperties: new TextView.TextViewProperties({ font_size: 18, color: "#3f3f3f" }),
-        })
+        this.title = new GuiTitle({ text: "Mesa de trabajo", textProperties: guiTitleProps(2) })
         this.status = new TextView({
             text: "",
             // El aviso va DEBAJO del panel, sobre el terreno: crema claro
@@ -313,17 +312,19 @@ export class WorkbenchView extends RelativeLayout {
 
     resize() {
         setRect(this, 0, 0, canvas.width, canvas.height)
-        let k = Math.min(352, canvas.width - 20) / 176
-        k = Math.min(k, (canvas.height - 44) / 176)
-        k = Math.max(0.2, k)
-        const W = 176 * k
-        const H = 176 * k
-        const X = (canvas.width - W) / 2
-        const Y = (canvas.height - H) / 2
+        const m = guiMetrics(176, 176)
+        const k = m.k
+        const W = m.W
+        const H = m.H
+        const X = m.X
+        const Y = m.Y
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.background, X, Y, W, H)
-        setRect(this.title, X + 10 * k, Y + 4 * k, 120 * k, 12 * k)
-        setRect(this.closeButton, X + 154 * k, Y + 5 * k, 18 * k, 18 * k)
+        const t = guiTitleRect(m)
+        setRect(this.title, t.x, t.y, t.w, t.h)
+        this.title.textProperties = guiTitleProps(k)
+        this.title.textProperties.refresh(String(this.title.text ?? ''))
+        placeGuiClose(this.closeButton, m)
         setRect(this.arrow, X + 76 * k, Y + 34 * k, 22 * k, 20 * k)
         setRect(this.status, X + 4 * k, Y + H + 6, W - 8 * k, 16)
         this.slots.forEach((slot, i) => {

@@ -25,6 +25,8 @@ import CloseButton from "./CloseButton.js"
 import ImageView from "./ImageView.js"
 import setRect from "./setRect.js"
 import TextView from "./TextView.js"
+import { placeGuiClose } from "./GuiChrome.js"
+import { guiMetrics } from "./measures/gui.js"
 import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
@@ -338,19 +340,17 @@ export class DialogView extends RelativeLayout {
     resize() {
         setRect(this, 0, 0, canvas.width, canvas.height)
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
-        let W = Math.min(380, canvas.width - 20)
-        let H = 206
-        const scale = Math.min(1, Math.max(0.55, (canvas.height - 24) / H))
-        W *= scale; H *= scale
-        const X = (canvas.width - W) / 2, Y = (canvas.height - H) / 2
+        const m = guiMetrics(380, 206)
+        const scale = m.k
+        const W = m.W, H = m.H
+        const X = m.X, Y = m.Y
         setRect(this.panel, X, Y, W, H)
         const px = 12 * scale
         setRect(this.portrait, X + 12 * scale, Y + 14 * scale, 56 * scale, 72 * scale)
         setRect(this.nameText, X + 80 * scale, Y + 14 * scale, W - 92 * scale, 20 * scale)
         setRect(this.subText, X + 80 * scale, Y + 36 * scale, W - 92 * scale, 16 * scale)
         setRect(this.lineText, X + px, Y + 96 * scale, W - 2 * px, 34 * scale)
-        const cs = Math.max(30, 34 * scale)
-        setRect(this.closeButton, X + W - cs - 8 * scale, Y + 8 * scale, cs, cs)
+        placeGuiClose(this.closeButton, m)
         const bw = (W - 4 * px - 2 * 8 * scale) / 3
         const by = Y + H - 44 * scale
         setRect(this.topicButton, X + px, by, bw, 30 * scale)

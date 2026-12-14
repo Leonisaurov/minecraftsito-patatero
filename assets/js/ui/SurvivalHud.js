@@ -104,7 +104,10 @@ export class SurvivalHud extends View {
      */
     resize(father) {
         const m = hudMetrics()
-        const icon = Math.max(12, Math.min(22, Math.round(m.tile * 0.085)))
+        // Q-V5-023: en vertical la cámara se aleja (tile ≈ 56 px) y el factor
+        // de tesela dejaba corazones de 12 px. Suelo y techo en PÍXELES:
+        // 16..30 px, con la misma proporción entre corazón, muslo y burbuja.
+        const icon = Math.max(16, Math.min(30, Math.round(m.tile * 0.30)))
         this.icon = icon
         this.step = icon + Math.max(1, Math.round(icon * 0.12))
         this.gapY = Math.max(1, Math.round(icon * 0.12))
@@ -112,9 +115,18 @@ export class SurvivalHud extends View {
             9 * this.step + icon,
             3 * icon + 2 * this.gapY,
         )
-        // En pantallas estrechas la insignia «Versión de pruebas» ocupa la
-        // esquina superior; bajar el HUD evita que los corazones queden debajo.
-        const badgeSpace = m.w < 600 ? 46 : 0
+        // Si la build integrada ya retiró las insignias, el HUD va a la esquina.
+        // Mientras sigan presentes (hay worktrees que aún las sirven), en
+        // pantallas estrechas se baja lo justo para que la fila no quede tapada.
+        let badgeSpace = 0
+        try {
+            const badge = document.querySelector('.test-badge')
+            if (badge && m.w < 600) {
+                const st = getComputedStyle(badge)
+                if (st.display !== 'none' && st.visibility !== 'hidden')
+                    badgeSpace = 46
+            }
+        } catch {}
         this.defined_position = new Cord(m.margin, m.margin + badgeSpace)
         super.resize(father)
     }

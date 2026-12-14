@@ -25,6 +25,8 @@ import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
 import setRect from "./setRect.js"
 import TextView from "./TextView.js"
+import { GuiTitle, guiTitleProps, guiTitleRect, placeGuiClose } from "./GuiChrome.js"
+import { guiMetrics } from "./measures/gui.js"
 import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
@@ -62,10 +64,7 @@ export class TradeView extends RelativeLayout {
             bgcolor: "#b9b9b9",
             border: { color: "#555555", width: 2 },
         })
-        this.title = new TextView({
-            text: "Comercio",
-            textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#222222" }),
-        })
+        this.title = new GuiTitle({ text: "Comercio", textProperties: guiTitleProps(2) })
         this.npcLabel = new TextView({
             text: "",
             textProperties: new TextView.TextViewProperties({ font_size: 10, color: "#444444" }),
@@ -343,21 +342,22 @@ export class TradeView extends RelativeLayout {
 
     resize() {
         setRect(this, 0, 0, canvas.width, canvas.height)
-        let k = Math.min(352, canvas.width - 20) / 176
-        k = Math.min(k, (canvas.height - 44) / PANEL_H_REF)
-        k = Math.max(0.2, k)
-        const W = 176 * k
-        const H = PANEL_H_REF * k
-        const X = (canvas.width - W) / 2
-        const Y = Math.max(8, (canvas.height - H) / 2)
+        const m = guiMetrics(176, PANEL_H_REF)
+        const k = m.k
+        const W = m.W
+        const H = m.H
+        const X = m.X
+        const Y = m.Y
         this._geom = { X, Y, k, W, H }
 
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.panel, X, Y, W, H)
-        setRect(this.title, X + 8 * k, Y + 4 * k, 120 * k, 12 * k)
-        setRect(this.npcLabel, X + 8 * k, Y + 16 * k, 150 * k, 10 * k)
-        const closeSize = Math.max(30, 18 * k)
-        setRect(this.closeButton, X + W - closeSize - 3 * k, Y + 4 * k, closeSize, closeSize)
+        const t = guiTitleRect(m)
+        setRect(this.title, t.x, t.y, t.w, t.h)
+        this.title.textProperties = guiTitleProps(k)
+        this.title.textProperties.refresh(String(this.title.text ?? ''))
+        setRect(this.npcLabel, X + 8 * k, Y + 18 * k, 150 * k, 10 * k)
+        placeGuiClose(this.closeButton, m)
         this.npcSlots.forEach((slot, i) => {
             slot.layout(X + (8 + i * 18) * k, Y + 27 * k, 17 * k, Math.max(8, 10 * k))
         })

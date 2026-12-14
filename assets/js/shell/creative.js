@@ -14,6 +14,8 @@ import Button from "../ui/Button.js"
 import CloseButton from "../ui/CloseButton.js"
 import ItemSlot from "../ui/ItemSlot.js"
 import setRectShared from "../ui/setRect.js"
+import { placeGuiClose } from "../ui/GuiChrome.js"
+import { guiMetrics } from "../ui/measures/gui.js"
 import { CONTAINER_REFERENCE } from "../ui/measures/AspectRation.js"
 import { Cord } from "../ui/measures/cord.js"
 import { RelativeLayout } from "../ui/RelativeLayout.js"
@@ -262,16 +264,14 @@ export function installCreative(world, ctx = {}) {
     }
 
     function resize() {
-        // Escala la composición completa; en móvil cabe sin desbordar.
-        const k = Math.min(2, (canvas.width - 40) / BASE_W, (canvas.height - 40) / BASE_H)
-        const W = BASE_W * k, H = BASE_H * k
-        const X = (canvas.width - W) / 2
-        const Y = (canvas.height - H) / 2
+        // Métrica compartida con el resto de GUIs (mismo ancho y margen).
+        const m = guiMetrics(BASE_W, BASE_H)
+        const k = m.k
+        const W = m.W, H = m.H
+        const X = m.X, Y = m.Y
         setRect(dim, 0, 0, canvas.width, canvas.height)
         setRect(background, X, Y, W, H)
-        // X cuadrada con mínimo táctil de 30 (antes 26k×12k, chata).
-        const closeSize = Math.max(30, 26 * k)
-        setRect(close, X + W - closeSize - 4 * k, Y + 2 * k, closeSize, closeSize)
+        placeGuiClose(close, m)
         // Fuentes escaladas con k solo hacia abajo (antes fijas: con k<1 se
         // salían del botón; con k>1 el tamaño de siempre ya llena el hueco).
         for (const tab of tabs)
