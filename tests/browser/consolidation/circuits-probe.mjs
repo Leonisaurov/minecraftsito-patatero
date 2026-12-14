@@ -7,10 +7,12 @@
 // retardos/periodos en ticks lógicos exactos vía step() manual.
 import { launch, evaluate, navigate, waitFor, sleep, close, getEvents, clearEvents, shot } from '../../lib/cdp.mjs'
 import { mkdirSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8981/').replace(/\/*$/, '/')
-const EVID = process.env.CIRCUITS_EVIDENCE ?? '/data/home/Develop/.tmp/etapa4-evidence/a'
+const EVID = process.env.CIRCUITS_EVIDENCE
+    ?? path.join(os.homedir(), 'Develop', '.tmp', 'etapa4-evidence', 'a')
 let pass = 0, fail = 0
 const check = (name, ok, detail = '') => {
     console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + String(detail).slice(0, 4000) : ''}`)
