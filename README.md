@@ -10,7 +10,7 @@ No hay build: es JavaScript de módulos y archivos estáticos. Desde la raíz de
 python3 -m http.server 8765
 ```
 
-Abre `http://127.0.0.1:8765/index.html` para el menú o `http://127.0.0.1:8765/game.html?world=<id>` para entrar directo a un mundo. `boot.js` debe resolverse antes que `game.js`/`main.js`; ambos HTML lo garantizan. Para probar lo último integrado (horno, inventario, texturas) usa **`game.html?world=debug`**: mundo efímero con suelo plano, un horno en `(10,8)`, muestras de bloques y `trigo-4`, tronco y empanadillas en el inventario.
+Abre `http://127.0.0.1:8765/index.html` para el menú o `http://127.0.0.1:8765/game.html?world=<id>` para entrar directo a un mundo. `boot.js` debe resolverse antes que `game.js`/`main.js`; ambos HTML lo garantizan. Para probar lo último integrado (horno, inventario, texturas) usa **`game.html?world=debug`**: mundo efímero con suelo plano, un horno junto al spawn (a la izquierda, en `(9,8)`), muestras de bloques y `trigo-4`, tronco y empanadillas en el inventario.
 
 Versión web de pruebas (rama `integrate-on-remote`, publicada por GitHub Pages con la insignia «Versión de pruebas» en el menú): **https://leonisaurov.github.io/minecraftsito-patatero/**. Es solo de pruebas: no toca `main` ni el despliegue histórico de surge.sh.
 
@@ -34,7 +34,7 @@ El menú navega por hashes: `#main`, `#play`, `#create`, `#rename`, `#options`, 
 
 Cada mundo se genera de forma determinista a partir de su semilla (`new Map(seed, onSet)`): la semilla guardada en `mcp.worlds.v1` llega al `Map` (fallback `sample-world`) y la misma semilla produce siempre el mismo terreno. Se combinan 8 planos de ruido por capa (cont, alt, det, hum, temp, cueva, mena, dirt) para la altura `h(x)` y los biomas llano, bosque, seco y húmedo, con pasto, tierra y piedra, cuevas y menas (`empanadillas`), y árboles y flora deterministas por coordenada. El mapa usa chunk-LRU de 64 y cachés auxiliares LRU.
 
-`spawnPoint()` elige un punto con corredor despejado y **nunca bajo el nivel del agua**. La capa `y<=0` es bedrock estructural e irrompible: `isBedrock()` depende sólo de la coordenada y ni `/set` ni `ATTACK` lo sobrescriben. Los valles bajos se inundan con `agua` (bloque pasable, transparente) y la supervivencia muestra burbujas de oxígeno al sumergirse. Bocas de cueva y menas se generan en la franja visible por la cámara de 5 teselas (`y ∈ [h-4,h-1]`). Las flores bajo una copa se desplazan a un vecino llano. `generatedEntries()` entrega las celdas generadas como baseline de `edits`, de modo que el terreno intacto —incluido el spawn— no cuenta como edición del jugador.
+`spawnPoint()` elige un punto con corredor despejado y **nunca bajo el nivel del agua**. La capa `y<=0` es bedrock estructural e irrompible: `isBedrock()` depende sólo de la coordenada y ni `/set` ni `ATTACK` lo sobrescriben. Los valles bajos se inundan con `agua` (bloque pasable, transparente) y la supervivencia muestra burbujas de oxígeno al sumergirse. Bocas de cueva y menas se generan en la franja que la cámara muestra bajo la superficie (`y ∈ [h-4,h-1]`; el viewport garantiza 5 filas visibles y crece con el alto de la ventana). Las flores bajo una copa se desplazan a un vecino llano. `generatedEntries()` entrega las celdas generadas como baseline de `edits`, de modo que el terreno intacto —incluido el spawn— no cuenta como edición del jugador.
 
 ## Mods
 

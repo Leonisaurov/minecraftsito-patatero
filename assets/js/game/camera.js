@@ -355,22 +355,22 @@ export class Camera extends Entity {
                         break
                     }
                 }
-                // Línea de superficie del terreno generado: un pozo abierto
-                // desde arriba también enseña pared de fondo y no el paisaje.
+                // `heightAt()` es la altura de ruido teórica: en mundos con
+                // generador propio (debug, demos) no coincide con el terreno y
+                // pintaba una banda negra sobre el cielo. Se usa solo cuando
+                // la columna no tiene ningún sólido visible y su superficie
+                // queda dentro de la vista (pozo abierto desde arriba).
                 let surfRow = -1
                 try {
-                    const h = this.map.heightAt?.(bx)
-                    if (Number.isFinite(h))
-                        surfRow = ry - Math.round(h) + this.tile_offset
+                    const hh = this.map.heightAt?.(bx)
+                    if (Number.isFinite(hh))
+                        surfRow = ry - Math.round(hh) + this.tile_offset
                 } catch {}
                 let start = topRow
-                if (surfRow >= 0 && (start < 0 || surfRow < start))
+                if (start < 0 && surfRow >= 0 && surfRow <= rows)
                     start = surfRow
-                // Si la columna no tiene sólidos visibles y la superficie
-                // queda por encima del viewport (cueva profunda), se pinta la
-                // columna entera: si no, reaparecía el cielo bajo tierra.
-                if (start < -1)
-                    start = -1
+                if (start < 0)
+                    continue
                 if (start >= rows + 2)
                     continue
                 const h = rows + 2 - start
