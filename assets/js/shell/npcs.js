@@ -759,7 +759,9 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
         try { host.rehydrateOrphans?.() } catch {}
     }
 
-    let npcsPaused = false
+    // Arnés: `?nonpcs=1` congela la IA DESDE el primer frame.
+    let npcsPaused = new URLSearchParams(globalThis.location?.search ?? '')
+        .has('nonpcs')
     function onFrame(frameCtx) {
         if (frameCtx?.phase !== 'after')
             return

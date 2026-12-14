@@ -703,7 +703,10 @@ export function installStructures({
     }
     try { drainLootPending() } catch {}
 
-    let autoScan = true
+    // Arnés: `?noautostruct=1` congela el escaneo DESDE el primer frame
+    // (evita carreras con probes que comprueban el terreno primitivo).
+    let autoScan = !new URLSearchParams(globalThis.location?.search ?? '')
+        .has('noautostruct')
     const scanTimer = setInterval(() => { try { if (autoScan) scanNow() } catch {} }, SCAN_MS)
     try { scanTimer?.unref?.() } catch {}
 

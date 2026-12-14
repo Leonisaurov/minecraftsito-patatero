@@ -212,7 +212,7 @@ async function walkToX(tx, timeoutMs = 40000) {
 // Etapa V (estructuras/habitantes) a este arnés de terreno primitivo.
 const probeProfile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/agriculture-profile-'))
 await launch({ url: 'about:blank', width: 1280, height: 720, profile: probeProfile })
-await navigate(`${BASE}/game.html`)
+await navigate(`${BASE}/game.html?noautostruct=1&nonpcs=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
 
@@ -1306,7 +1306,7 @@ check('stash mesa: pico gastado en la rejilla persiste con durabilidad=1 en el b
 // El panel queda abierto con el pico dentro: la recarga de abajo debe
 // restaurarlo desde el stash con su durabilidad (assert tras reload).
 
-await navigate(`${BASE}/game.html?world=${WORLD_ID}`)
+await navigate(`${BASE}/game.html?world=${WORLD_ID}&noautostruct=1&nonpcs=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
 const reloaded = await page(`(async () => {

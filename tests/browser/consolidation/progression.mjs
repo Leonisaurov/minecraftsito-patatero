@@ -251,7 +251,7 @@ import os from 'node:os'
 import path from 'node:path'
 const probeProfile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/progression-profile-'))
 await launch({ url: 'about:blank', width: 1280, height: 720, profile: probeProfile })
-await navigate(`${BASE}/game.html`)
+await navigate(`${BASE}/game.html?noautostruct=1&nonpcs=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
 
@@ -820,7 +820,7 @@ console.log(`DIAG bolsa antes de recargar: ${JSON.stringify(bagBeforeReload)}`)
 await snap(`${OUT}/08-antes-de-recargar.png`)
 
 // ---------- recarga: persistencia de mundo + cofre + stash ----------
-await navigate(`${BASE}/game.html?world=${WORLD_ID}`)
+await navigate(`${BASE}/game.html?world=${WORLD_ID}&noautostruct=1&nonpcs=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
 await isolate()
@@ -1203,7 +1203,7 @@ check('L8 setup: bloque-patata real en cofre x4 y salida de horno x3 antes de re
   ghostSetup.chest.join(',') === 'bloque-patatax4', JSON.stringify(ghostSetup))
 await page(`window.__mods.loader.disable('test-mod')`)
 await sleep(1000)
-await navigate(`${BASE}/game.html?world=${WORLD_ID}`)
+await navigate(`${BASE}/game.html?world=${WORLD_ID}&noautostruct=1&nonpcs=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.chest)`, 25000)
 await sleep(900)
 await isolate()
