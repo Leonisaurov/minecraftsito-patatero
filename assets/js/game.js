@@ -115,16 +115,11 @@ const draw = () => {
     ctx.fillStyle = skyColor()
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-    // El contorno histórico de camera.draw (firebrick, 0.03 teselas, sin
-    // filtro de alcance) se dibuja dentro del bucle de terreno. Se inhibe
-    // durante ESTA llamada cambiando sólo la referencia que lee; el orquestador
-    // puede borrar camera.js:310-314 y este intercambio queda como no-op.
-    const selected = camera.selected_tile
-    camera.selected_tile = NO_SELECTION
+    // camera.draw ya no pinta el contorno histórico: el único contorno es
+    // drawSelection (mining.js), con filtro de alcance y objetivo válido.
     camera.draw(map)
-    camera.selected_tile = selected
     drawSelection(camera, {
-        tile: selected,
+        tile: camera.selected_tile,
         map,
         reachOk: selectionInReach(),
         hidden: isUiBlocking() || !mouse.inside,
@@ -151,7 +146,6 @@ const a = Cord.empty()
 // suficiente para perdonar un frame de reloj sin permitir doble salto.
 const JUMP_GRACE_MS = 90
 const SELECT_REACH = 2.5
-const NO_SELECTION = { x: Number.MAX_SAFE_INTEGER, y: Number.MAX_SAFE_INTEGER }
 let coyoteUntil = -Infinity
 let jumpBufferUntil = -Infinity
 let coyoteConsumed = false

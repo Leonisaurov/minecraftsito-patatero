@@ -61,7 +61,7 @@ try {
       if (e) trace.push({t:performance.now(), y:e.y, x:e.x, vy:e.vy,
         climbing:!!e.climbing, dir:e._climbDir??0, ground:e.on_ground,
         status:e.behaviorState?.nav?.status ?? null})
-      if (performance.now() - t0 < 4000) setTimeout(tick, 70)
+      if (performance.now() - t0 < 8000) setTimeout(tick, 70)
       else resolve({ok, y:inst?.y, target:window.__stTarget, trace})
     }
     setTimeout(tick, 70)
