@@ -3,6 +3,90 @@
 Entradas por consolidación. Los hashes son de la rama `integrate-on-remote`
 (`git log` al documentar Etapa III: HEAD `c269489`; Etapa IV: HEAD `7c0c2ee`).
 
+## Etapa V — Civilización, habitantes autónomos y exploración
+
+Contrato entre frentes: `ETAPA5_CONTRACTS.md` (`d27546c`, con el andamiaje
+de 12 registros nuevos en `mods/api.js`: profesiones, actividades,
+habitantes, trueques, diálogos, estructuras, botín, encargos, lugares de
+trabajo, reglas de asentamiento, necesidades y marcadores, todos con
+rollback en `clearMod`). Checkpoint de la Etapa IV:
+`checkpoint-stage4-862416c`. Tres frentes en worktrees, integrados y
+verificados con `critico` (modo B, varias rondas). Docs:
+`CIVILIZATION.md`, `NPCS.md`, `PROFESSIONS.md`, `STRUCTURES.md`,
+`SAVE_FORMAT.md`.
+
+### Frente A — Habitantes, IA y persistencia (`49a5ade`, cableado `0a66ace`)
+
+- Entidades **suspendidas/huérfanas** en el host (sin `onDeath`, UID estable,
+  tope 400 solo activas; `shell/entities.js` persiste `inactive` en el mismo
+  payload v1). Desactivar un mod ya **no borra** sus entidades: quedan
+  huérfanas recuperables y se rehidratan al reactivar (antes era pérdida
+  silenciosa — corrección prioritaria §4.3 del encargo).
+- `game/nav.js`: A* acotado (paso/subida/caída≤3/escalera) con caché por
+  `terrainVersion` (incl. aviso `'hydrate'` de `map.deleteCord`, para que
+  `/reset` no deje rutas obsoletas); seguimiento por `vx` + salto real,
+  replan acotado ante bloqueos, nunca teletransporte.
+- `shell/npcs.js` + `game/npcs.js`: especie `patatero` (frames por
+  profesión/variante), rutinas por ciclo día/noche, necesidades amables
+  (sin muerte por hambre), peligro→casa, suspensión regional (>64 se
+  suspende, <48 vuelve con el mismo UID/inventario), cerebro degradante
+  ante actividades que lanzan (una vez, sin bucle 4 Hz).
+
+### Frente B — Profesiones, economía y asentamientos (`10b1bb9`, cableado `5be96c8`)
+
+- 6 profesiones vanilla con `activityFn` por fases sobre el ctx de A:
+  agricultor/minero/herrero **solo** actúan en su puesto asignado (protección
+  verificada por crítico), comerciante con stock finito y reposición desde
+  su cofre, transportista con `transferOnce`. Nada se crea de la nada.
+- Comercio **atómico** (simulación previa + rollback real; el de `restock`
+  multi-pila quedó atómico con neto y tránsito observables), moneda `ficha`
+  sin receta de fabricación y sin ciclos de trueque rentables (probe de
+  grafo), reservas de tarea en memoria, encargos de un solo cobro.
+- Asentamientos persistidos (`mcp.world.settlements`), hogares por cama,
+  `/hogar` y `/trabajo <tipo>`, `ui/TradeView.js` con ranuras reales.
+- §16: drenaje de `transferTransit` (`drainTransferTransit` + metas con
+  tope 512 y huérfanas diagnosticables `auto.transitOrphans()`) y fantasmas
+  visuales re-resueltos en cofre/horno/mesa al cambiar registros.
+
+### Frente C — Estructuras, exploración, arte y §16 (`3958ce9`, cableado `112b6e2`)
+
+- 6 estructuras vanilla deterministas por región (`alea(seed|id|rx,ry|s1)`)
+  sin tocar la generación de terreno ni `genVersion`: veto permanente ante
+  ediciones del jugador, anti-solape, reanudación de colocaciones a medias
+  (zombis), botín de una sola tirada con `lootPending` drenable al instalar.
+  Persistencia `mcp.world.structures`.
+- Exploración: marcadores por mundo con auto-descubrimiento, `/mapa` con
+  muestreo real del terreno (129×129), diálogo social (`ui/DialogView.js`)
+  con temas/encargo/comercio desde el estado real.
+- Arte original por generador (`tools/generate_npcs.py`): 54 frames de
+  patatero (6 oficios × idle/andando × 3 variantes con accesorio propio),
+  `cama`, `ficha`, más el mod demo `civilizacion-demo` (apicultor patatero
+  solo con APIs públicas).
+- §16: pistón con sprite rotado por facing y brazo al extenderse (solo
+  dibujo, contrato físico intacto) y plataforma vaivén autónoma configurable
+  (modo/potencia, rango, velocidad, pausa; default histórico). La fuente
+  completa sigue sin subconjunto (sin `fontTools`; no se sacrifica glifo).
+
+### Integración y correcciones de crítico (todas las rondas, `112b6e2`…`785aad5`)
+
+- `puerta-abierta` entra en `PASSABLE` (la puerta abierta era sólida en
+  física: nadie podía cruzarla) y la cama es atravesable.
+- Fixes CONFIRMADO verificados con sondas repetidas: agricultor sin granja
+  no cosecha (ni con target residual lejano), `settlements.dispose` no
+  amputa handlers `onSet` ajenos, `restock` atómico sin duplicar,
+  huérfanas de tránsito observables, actividad/profesión que lanza degrada
+  una vez, caché de rutas invalidada tras `deleteCord`, `spawn`/
+  `spawnInhabitant({uid})` heredan data de la inactiva, huella de aldea
+  48 (veto cubre x+46), zombis reanudados, solape también en `buildAt`,
+  veto de origen `mod` coherente en vivo y al recargar, plataforma
+  `min==max` camina al off degenerado, guarda de idempotencia de
+  `installStructures` (sin host paralelo).
+- Demos jugables nuevas: `demo-aldea`, `demo-agricultor`, `demo-comercio`,
+  `demo-herreria`, `demo-navegacion`, `demo-expedicion` (sin contaminar
+  partidas; las 8 de Etapa IV intactas).
+- Android físico sigue **no** verificado: tacto por emulación CDP
+  (diálogo/comercio/mapa) — declarado.
+
 ## Etapa IV — Ingeniería, circuitos y automatización
 
 Contrato entre frentes: `f20e708`. Integración en `integrate-on-remote`

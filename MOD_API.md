@@ -632,6 +632,39 @@ Instaladas por `shell/game-shell.js` tras los hosts. Firmas verificadas:
 | `mcp.world.mech.<id>` (v1) | `shell/mechanisms.js:7,127` | Puerta/pistón/plataforma/llave por coordenada; `debug`/`demo-*` efímeros |
 | `mcp.world.cmdblocks.<id>` (v2) | `shell/command-block.js:9,137` | Estado v2 `{facing,trigger,conditional,...}` por coordenada |
 
+## Etapa V — Civilización (registros nuevos en `mods/api.js`)
+
+Doce registros con el patrón habitual (validación que avisa sin romper la
+carga, dueño = mod actual, rollback en `clearMod`). Definiciones en las
+cabeceras de sus funciones (`registerProfession` ~`api.js:1260`):
+
+- `registerProfession({id, name?, workplaceKind?, activities?: [ids],
+  activityFn?, tools?, trades?, accessory?, texture?})` — las profesiones
+  vanilla (`vecino, agricultor, minero, herrero, comerciante,
+  transportista`) usan el mismo registro (`game/professions.js`).
+- `registerActivity(id, fn(ctx,dt))` o `({id, run})` — actividades
+  reutilizables; el ctx lo construye `shell/npcs.js` (ver
+  `ETAPA5_CONTRACTS.md` §4: `nav/inv/containers/economy/settlements/time`).
+- `registerInhabitantType({id, entityType, professions?, names?})` —
+  metadatos de especie; la entidad se registra con `registerEntity` y el
+  spawn con `__game.shell.npcs.spawnInhabitant`.
+- `registerTrade({id, give:[{id,amount}], take:[...], stock?, maxStock?,
+  infinite?, profession?, condition?})` — trueque atómico (ver
+  `PROFESSIONS.md`); `registerQuest({id, deliver, reward, profession?})`.
+- `registerDialogue({id, profession?|species?, lines})` — líneas por
+  función del estado real o strings fijos.
+- `registerStructure({id, biomes?, frequency?, build(ctx) | template})` y
+  `registerLootTable({id, rolls:[{id,amount?,chance?,weight?}]})`.
+- `registerWorkplace({id, blocks:[...]})`, `registerSettlementRule({id,
+  apply(ctx)})`, `registerNeed({id, decayPerSecond?, foods?})`,
+  `registerMarkerKind({id, name?, color?})`.
+
+Ejemplo completo solo-API: el mod `mods/civilizacion-demo/` (profesión
+`apicultor-patatero`, actividad `apicultor-paseo`, trueque a `ficha`,
+diálogo y estructura `colmenar`). Las entidades de tipos de mod
+desactivado ya **no se borran**: quedan huérfanas recuperables (§1 de
+`ETAPA5_CONTRACTS.md`, `NPCS.md`).
+
 ## Estado global y desactivación
 
 ### `getRegistries()` — `api.js:105-107`
