@@ -31,7 +31,7 @@ import { cropForStage } from "../game/crops.js"
 import {
     BufferAdapter, ChestAdapter, FurnaceAdapter, createInventoryAdapter,
     drainTransferTransit, fitsStacks, normalizeStack, transferOnce,
-    transferTransit,
+    transferTransit, transferTransitOrphans,
 } from "../game/containers.js"
 import { AutoPanelView } from "../ui/AutoViews.js"
 import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
@@ -70,6 +70,7 @@ export function installAuto({
         open: () => null, close: () => false, nodes: new Map(),
         transit: () => transferTransit.slots()
             .reduce((sum, s) => sum + (s ? s.amount : 0), 0),
+        transitOrphans: () => transferTransitOrphans(),
         drainTransit: () => drainTransferTransit(),
     }
     if (!map || !player)
@@ -607,6 +608,7 @@ export function installAuto({
         measureAt: (x, y) => adapterAt(x, y)?.measure() ?? 0,
         transit: () => transferTransit.slots()
             .reduce((sum, s) => sum + (s ? s.amount : 0), 0),
+        transitOrphans: () => transferTransitOrphans(),
         drainTransit: () => drainTransferTransit(),
         canBreak, takeAll, open, close,
         get isOpen() { return [...views.values()].some(v => v.isOpen) },

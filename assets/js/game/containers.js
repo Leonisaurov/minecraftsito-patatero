@@ -789,6 +789,39 @@ export function drainTransferTransit() {
     return movedTotal
 }
 
+/**
+ * Pilas del buffer de tránsito SIN meta de reintento (su ruta se perdió al
+ * acotar `transferTransitMeta`, crítico B r2): diagnóstico observable vía
+ * `auto.transitOrphans()`. No se pueden entregar (destino desconocido),
+ * pero jamás desaparecen en silencio: siguen en el buffer y aquí se listan.
+ */
+export function transferTransitOrphans() {
+    const metaByKey = new Map()
+    const keyOf = s => `${s.id}|${s.durability ?? ''}`
+    for (const entry of transferTransitMeta) {
+        const s = entry.stack
+        if (s)
+            metaByKey.set(keyOf(s), (metaByKey.get(keyOf(s)) ?? 0) + (s.amount || 0))
+    }
+    const out = []
+    for (const slot of transferTransit.slots()) {
+        if (!slot || !(slot.amount > 0))
+            continue
+        const k = keyOf(slot)
+        const covered = metaByKey.get(k) ?? 0
+        if (covered >= slot.amount) {
+            metaByKey.set(k, covered - slot.amount)
+            continue
+        }
+        metaByKey.set(k, 0)
+        out.push({
+            id: slot.id, amount: slot.amount - covered,
+            ...(slot.durability != null ? { durability: slot.durability } : {}),
+        })
+    }
+    return out
+}
+
 function restoreToSource(src, stack, dst = null) {
     const norm = normalizeStack(stack)
     if (!norm)

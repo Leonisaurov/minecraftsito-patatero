@@ -456,6 +456,88 @@ async function main() {
             veto.placement?.built !== true,
             JSON.stringify(veto.placement))
 
+        // ---------- Fixes crítico C: solape manual, huella aldea, plataforma min==max ----------
+        const fixC = await evaluate(`(async () => {
+          const st = window.__st, map = window.__map, GA = window.__GA, player = window.__player
+          const out = {}
+          // (3) buildAt manual respeta lo construido: cabana a +2 de una ruina → skipped
+          const bx = 300, by = st.surfaceY(bx)
+          const r1 = st.buildAt('ruina', bx, by, 'critico-ruina')
+          const r2 = st.buildAt('cabana', bx + 2, by, 'critico-cabana')
+          out.solape = { r1built: r1?.built === true, r2skipped: r2?.skipped === true, r2reason: r2?.reason ?? null }
+          // (1) huella: edición de jugador en cand.x+45 veta la aldea (alcance real x+46)
+          let hc = null
+          outer: for (let ry = -2; ry <= 2; ry++) for (let rx = -30; rx <= 60; rx++) {
+            const c = st.candidateFor('aldea-llanura', rx, ry)
+            if (c && c.x > bx + 60) { hc = c; break outer }
+          }
+          out.aldeaCand = hc
+          if (hc) {
+            const baseY = st.surfaceY(hc.x)
+            map.set_map(new window.__Cord(hc.x + 45, baseY + 2), GA.BLOCKS.cobblestone, 'player')
+            let pl = null
+            for (let i = 0; i < 24 && !pl; i++) {
+              st.scanNow(hc.x, baseY)
+              pl = st.getPlacement('aldea-llanura@' + hc.rx + ',' + hc.ry) ?? null
+              if (!pl) await new Promise(res => setTimeout(res, 120))
+            }
+            out.huellaVeto = { skipped: pl?.skipped === true, reason: pl?.reason ?? null, built: pl?.built ?? null }
+          }
+          // (7) plataforma min==max=0 con off=3: camina de vuelta a 0
+          const mech = __game.shell.mechanisms
+          const px2 = Math.floor(player.position.x) + 30
+          const py2 = st.surfaceY(px2) + 1
+          map.set_map(new window.__Cord(px2, py2), GA.BLOCKS.plataforma, 'mod')
+          mech.setAt(px2, py2, { facing: 0, origin: { x: px2 - 3, y: py2 }, off: 3 })
+          mech.setPlatformConfig(px2, py2, { mode: 'auto', minOff: 0, maxOff: 0, speed: 0.05, pauseS: 0 })
+          let offEnd = null
+          for (let i = 0; i < 40; i++) {
+            await new Promise(res => setTimeout(res, 120))
+            offEnd = mech.at(px2, py2)?.off ?? null
+            if (offEnd === 0) break
+            // la plataforma se MUEVE de tesela: buscarla en el rango
+            if (offEnd == null) {
+              for (let tx = px2 - 3; tx <= px2 + 3; tx++) {
+                const a = mech.at(tx, py2)
+                if (a?.kind === 'platform') { offEnd = a.off; break }
+              }
+              if (offEnd === 0) break
+            }
+          }
+          out.platMinMax = { offEnd }
+          return out
+        })()`)
+        check('crítico C: buildAt manual no solapa lo construido (skipped solape-estructura)',
+            fixC.solape?.r1built === true && fixC.solape?.r2skipped === true &&
+            fixC.solape?.r2reason === 'solape-estructura', JSON.stringify(fixC.solape))
+        check('crítico C: huella de aldea cubre x+45 (veto por edición lejana)',
+            Boolean(fixC.aldeaCand) && fixC.huellaVeto?.skipped === true &&
+            fixC.huellaVeto?.reason === 'edicion-jugador',
+            JSON.stringify({ cand: fixC.aldeaCand, veto: fixC.huellaVeto }))
+        check('crítico C: plataforma min==max camina hasta el off degenerado',
+            fixC.platMinMax?.offEnd === 0, JSON.stringify(fixC.platMinMax))
+
+        // ---------- (2) zombi: colocación a medias se reanuda al instalar ----------
+        await navigate(BASE + 'index.html')
+        await sleep(400)
+        await evaluate(`(() => {
+          const k = 'mcp.world.structures.${WORLD}'
+          const raw = JSON.parse(localStorage.getItem(k) ?? '{"v":1,"placements":[]}')
+          raw.placements = (raw.placements ?? []).filter(p => p.id !== 'ruina@60,0')
+          raw.placements.push({ id: 'ruina@60,0', structId: 'ruina', rx: 60, ry: 0,
+            x: 2890, y: 12, seedStr: 'zombi-seed', chests: [], spawned: [], built: false })
+          localStorage.setItem(k, JSON.stringify(raw))
+          return true
+        })()`)
+        await bootSession()
+        await sleep(600)
+        const zombi = await evaluate(`(() => {
+          const p = window.__st.getPlacement('ruina@60,0')
+          return { built: p?.built ?? null, skipped: p?.skipped ?? null, error: p?.error ?? null }
+        })()`)
+        check('crítico C: colocación zombi (built:false persistido) se reanuda al instalar',
+            zombi.built === true, JSON.stringify(zombi))
+
         const ev = getEvents()
         check('sin excepciones JS durante la sonda', ev.exception.length === 0,
             JSON.stringify(ev.exception.slice(0, 3)))

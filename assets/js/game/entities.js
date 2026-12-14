@@ -408,7 +408,17 @@ export class EntityHost {
         const takesInactive = explicitUid && uid === opts.uid
         while (this.byUid.has(uid) || (!takesInactive && (this._suspended.has(uid) || this._orphans.has(uid))))
             uid = ++this.counter
-        const inst = makeInstance(this, def, { ...opts, uid, x: Number(x), y: Number(y) })
+        // Crítico A: un spawn con uid explícito sobre una inactiva SIN
+        // data propia hereda la suya (antes la huérfana se destruía en
+        // silencio perdiendo inventario/relaciones).
+        const inactiveRec = takesInactive
+            ? (this._suspended.get(uid) ?? this._orphans.get(uid) ?? null) : null
+        const mergedOpts = { ...opts, uid, x: Number(x), y: Number(y) }
+        if (inactiveRec && opts.data == null)
+            mergedOpts.data = jsonClone(inactiveRec.data, {})
+        if (inactiveRec && opts.health == null && inactiveRec.health != null)
+            mergedOpts.health = inactiveRec.health
+        const inst = makeInstance(this, def, mergedOpts)
         this.byUid.set(uid, inst)
         if (this._suspended.delete(uid) || this._orphans.delete(uid))
             this._metaDirty = true

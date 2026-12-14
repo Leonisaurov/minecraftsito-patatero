@@ -38,7 +38,7 @@ import { getRegistries, onChange } from "../mods/api.js"
 import { idOf } from "../game/blocks.js"
 import {
     BufferAdapter, ChestAdapter, FurnaceAdapter, InventoryAdapter,
-    graphicForId, normalizeStack, transferOnce,
+    graphicForId, normalizeStack, transferOnce, transferTransit,
 } from "../game/containers.js"
 import { registerVanillaProfessions } from "../game/professions.js"
 import { TradeView } from "../ui/TradeView.js"
@@ -720,6 +720,7 @@ export function installEconomy(deps = {}) {
         if (!chestAd || !npcAd)
             return { ok: false, reason: 'sin cofre asignado con existencias', moved: 0 }
         let moved = 0
+        let transitMoved = 0
         const byTrade = {}
         for (const def of tradeDefsFor(npc)) {
             if (!def.take?.length)
@@ -759,16 +760,26 @@ export function installEconomy(deps = {}) {
             for (const stack of def.take) {
                 const want = stack.amount * bundles
                 const got = transferOnce(chestAd, npcAd, exactFilter(stack), want)
-                moved += got
                 if (got > 0)
                     movedStacks.push({ stack, got })
                 bundlesMoved = Math.min(bundlesMoved, Math.floor(got / Math.max(1, stack.amount)))
             }
             if (bundlesMoved < bundles) {
-                // Rollback fiel: devolver al cofre lo movido, sin acreditar.
-                for (const { stack, got } of movedStacks)
-                    transferOnce(npcAd, chestAd, exactFilter(stack), got)
+                // Rollback fiel (crítico B r2): devolver al cofre lo movido
+                // sin acreditar; lo que el cofre rechace NO queda en la
+                // bolsa en silencio ni se da por movido — va al buffer de
+                // tránsito observable y `moved` refleja solo el neto real.
+                for (const { stack, got } of movedStacks) {
+                    const back = transferOnce(npcAd, chestAd, exactFilter(stack), got)
+                    const rest = got - Math.max(0, back)
+                    if (rest > 0) {
+                        try { transferTransit.insert({ id: stack.id, amount: rest }) } catch {}
+                        transitMoved += rest
+                    }
+                }
                 bundlesMoved = 0
+            } else {
+                moved += movedStacks.reduce((sum, m) => sum + m.got, 0)
             }
             if (!def.infinite && bundlesMoved > 0) {
                 npc.tradeStock[def.id] = Math.min(
@@ -776,7 +787,7 @@ export function installEconomy(deps = {}) {
                 byTrade[def.id] = bundlesMoved
             }
         }
-        return { ok: moved > 0, moved, byTrade }
+        return { ok: moved > 0, moved, byTrade, transit: transitMoved }
     }
 
     // -------------------------------------------------------------------- vista

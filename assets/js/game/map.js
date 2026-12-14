@@ -585,6 +585,13 @@ export class Map {
             return false
         delete this.cords[key]
         this.#cordsByNum.delete(this.#cordNum(x, y))
+        // Crítico A: notificar el cambio (terreno regenerado) para que las
+        // cachés vivas (ruta de nav) no sirvan estados viejos. Origen
+        // 'hydrate': edits lo ignora (no marca delta) y el resto de
+        // observadores sí invalida.
+        try {
+            this.onSet?.(new Cord(x, y), this.generateXY(x, y), 'hydrate')
+        } catch {}
         return true
     }
 

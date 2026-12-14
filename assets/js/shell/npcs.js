@@ -429,16 +429,31 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
     function activityRun(ctx, name) {
         // Core (mías): run(ctx, opts-de-actividad). De B/mod: run(ctx, dt)
         // según la firma de registerActivity; nunca opts donde va dt.
-        if (typeof activities[name] === 'function') {
-            const result = activities[name](ctx, ctx.state.activityOpts)
+        // Crítico A (CONFIRMADO): una actividad que lanza se marca fallida
+        // y se degrada a 'esperar' UNA vez — antes el cerebro la
+        // re-elegía y la relanzaba a 4 Hz para siempre.
+        try {
+            if (typeof activities[name] === 'function') {
+                const result = activities[name](ctx, ctx.state.activityOpts)
+                return result === 'done' ? 'done' : undefined
+            }
+            const entry = getRegistries()?.activities?.[name]
+            const regRun = typeof entry?.run === 'function' ? entry.run : typeof entry?.fn === 'function' ? entry.fn : null
+            if (typeof regRun !== 'function')
+                return 'done'
+            const result = regRun(ctx, ctx.dt)
             return result === 'done' ? 'done' : undefined
-        }
-        const entry = getRegistries()?.activities?.[name]
-        const regRun = typeof entry?.run === 'function' ? entry.run : typeof entry?.fn === 'function' ? entry.fn : null
-        if (typeof regRun !== 'function')
+        } catch (error) {
+            const st = ctx.state
+            st.failedActivities ??= {}
+            if (!st.failedActivities[name]) {
+                st.failedActivities[name] = true
+                console.warn(`[npcs] actividad ${name} falló y queda degradada:`, error?.message ?? error)
+            }
+            try { setActivity(ctx.entity, 'esperar') } catch {}
+            ctx.entity.vx = 0
             return 'done'
-        const result = regRun(ctx, ctx.dt)
-        return result === 'done' ? 'done' : undefined
+        }
     }
 
     function brain(bctx, dt) {
@@ -497,11 +512,12 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
 
         if (!decided) {
             const prof = getRegistries()?.professions?.[npc.profession]
-            if (prof && typeof prof.activityFn === 'function') {
+            if (prof && typeof prof.activityFn === 'function' && state.failedProfession !== npc.profession) {
                 state.professionRun = stageProfession(ctx, prof, iaDt)
                 decided = 'profession'
             } else if (prof && Array.isArray(prof.activities) && prof.activities.length) {
-                const next = prof.activities.find(id => getRegistries()?.activities?.[id]) ?? null
+                const next = prof.activities.find(id =>
+                    getRegistries()?.activities?.[id] && !state.failedActivities?.[id]) ?? null
                 if (next) {
                     if (state.activity !== next)
                         setActivity(inst, next)
@@ -581,6 +597,9 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
                 ctx.state._profWarned = true
                 console.warn(`[npcs] profesión ${prof.id}:`, error?.message ?? error)
             }
+            // Crítico A: degradar UNA vez (el cerebro no reintenta esta
+            // profesión para este habitante; cae al vecino por defecto).
+            ctx.state.failedProfession = prof.id
             ctx.entity.vx = 0
             return 'done'
         }

@@ -49,7 +49,10 @@ export const STRUCTURES_VERSION = 1
 export const REGION_SIZE = 48
 const SCAN_MS = 1000
 const FOOTPRINT_W = {
-    'aldea-llanura': 40, 'aldea-bosque': 40, 'mina-vieja': 11,
+    // Crítico C: la aldea máxima escribe hasta x+46 (3 casas w6 + almacén +
+    // granja 5 + puesto); con 40 el veto no veía ediciones en x+45 y la
+    // plantilla pisaba bloques del jugador. 48 cubre el alcance real.
+    'aldea-llanura': 48, 'aldea-bosque': 48, 'mina-vieja': 11,
     'ruina': 8, 'cabana': 7, 'santuario-patatero': 8, 'colmenar': 6,
 }
 const HINT_H = 9
@@ -176,13 +179,22 @@ export function installStructures({
         }
     } catch {}
     const prevOnSet = map.onSet
+    let applyingOwnBuild = false
     const chainedOnSet = (cord, block, origin) => {
         try { prevOnSet?.(cord, block, origin) } catch {}
         try {
+            const x = Math.round(Number(cord?.x)), y = Math.round(Number(cord?.y))
+            if (!Number.isFinite(x) || !Number.isFinite(y))
+                return
             if (origin === 'player' || origin === undefined) {
-                const x = Math.round(Number(cord?.x)), y = Math.round(Number(cord?.y))
-                if (Number.isFinite(x) && Number.isFinite(y))
-                    playerEdits.add(editKey(x, y))
+                playerEdits.add(editKey(x, y))
+            } else if (origin === 'mod' && !applyingOwnBuild && !insideAnyPlacement(x, y)) {
+                // Crítico C: coherencia con la siembra al instalar (que
+                // vetoa todo cord ≠ baseline): un bloque movido por un
+                // pistón esta sesión también protege su tesela en vivo,
+                // no solo tras recargar. Lo que escribe ESTE host durante
+                // su propio build no cuenta (su huella ya está registrada).
+                playerEdits.add(editKey(x, y))
             }
         } catch {}
     }
@@ -262,6 +274,8 @@ export function installStructures({
                     adapter.insert({ id: roll.id, amount: roll.amount ?? 1 })
             }
             try { cf.save?.() } catch {}
+            placement.chests = [...(placement.chests ?? []), ck]
+            return true
         } else {
             // Sin facade de cofre instalada: la tirada queda registrada en
             // la colocación (determinista) aunque no haya dónde escribirla;
@@ -272,9 +286,11 @@ export function installStructures({
                 if (rng() < (roll.chance === undefined ? 1 : Number(roll.chance)))
                     rolled.push({ id: roll.id, amount: roll.amount ?? 1 })
             placement.lootPending = [...(placement.lootPending ?? []), { at: ck, table: String(lootTableId), rolled }]
+            // Crítico C: SIN adaptador NO se marca el cofre como tirado —
+            // al reanudar la colocación (crash/zombi) fillChest reintenta
+            // con la misma semilla en vez de perder el botín en silencio.
+            return true
         }
-        placement.chests = [...(placement.chests ?? []), ck]
-        return true
     }
 
     // ---- ctx de construcción (§6) -------------------------------------------
@@ -470,9 +486,12 @@ export function installStructures({
         }
         const ctx = makeCtx(placement)
         try {
+            applyingOwnBuild = true
             def.build(ctx)
         } catch (err) {
             placement.error = String(err?.message ?? err)
+        } finally {
+            applyingOwnBuild = false
         }
         placement.built = true
         placement.bbox = ctx._extent()
@@ -496,14 +515,32 @@ export function installStructures({
             return null
         const id = `${structId}@${xi},${yi}`
         const existing = byId.get(id)
-        if (existing)
+        if (existing) {
+            // Crítico C: una colocación a medias se reanuda, no se devuelve zombi.
+            if (!existing.built && !existing.skipped)
+                return materialize(existing, { manual: true })
             return existing
+        }
         const surface = surfaceY(xi)
         const { rx, ry } = regionOf(xi, yi)
         const placement = {
             id, structId, rx, ry, x: xi, y: surface,
             seedStr: String(seedStr ?? `${worldSeed}|${structId}|${xi},${yi}|s${STRUCTURES_VERSION}`),
             chests: [], spawned: [], manual: true, built: false,
+        }
+        // Crítico C: `buildAt` manual TAMBIÉN respeta lo ya construido —
+        // solape contra el bbox REAL de lo construido (no pisa aldeas con
+        // cabañas de demo vecinas: el rect núcleo no lleva los márgenes).
+        const core = {
+            x0: xi, x1: xi + (FOOTPRINT_W[structId] ?? 8),
+            y0: surface - 2, y1: surface + HINT_H,
+        }
+        if (placements.some(p => p.built && rectsOverlap(core, p.bbox ?? footprintOf(p)))) {
+            placement.skipped = true
+            placement.reason = 'solape-estructura'
+            registerPlacement(placement)
+            saveNow()
+            return placement
         }
         registerPlacement(placement)
         return materialize(placement, { manual: true })
@@ -551,6 +588,15 @@ export function installStructures({
                 return p
         }
         return null
+    }
+
+    // Crítico C: colocaciones a medias (crash entre registerPlacement —
+    // que ya persistió built:false — y built=true): reanudar al instalar
+    // en vez de dejar zombis que scanNow/buildAt nunca construirían.
+    for (const p of [...placements]) {
+        if (!p.built && !p.skipped) {
+            try { materialize(p) } catch {}
+        }
     }
 
     const scanTimer = setInterval(() => { try { scanNow() } catch {} }, SCAN_MS)

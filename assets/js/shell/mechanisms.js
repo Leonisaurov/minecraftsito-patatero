@@ -675,22 +675,24 @@ export function installMechanisms({
             // arma al PISAR un extremo (ver el paso exitoso) y aquí solo
             // se descuenta y se invierte la dirección en el extremo.
             if (cfg.minOff === cfg.maxOff) {
-                st.jammed = false
-                return
+                // Crítico C: rango degenerado — camina hasta ese off (antes
+                // retornaba para siempre y quedaba varada fuera de rango).
+                target = cfg.minOff
+            } else {
+                if (st.pauseTimer > 0) {
+                    st.pauseTimer = Math.max(0, st.pauseTimer - dt)
+                    st.jammed = false
+                    return
+                }
+                if (st.autoDir === -1 && st.off <= cfg.minOff) {
+                    st.autoDir = 1
+                    st.timer = 0
+                } else if (st.autoDir !== -1 && st.off >= cfg.maxOff) {
+                    st.autoDir = -1
+                    st.timer = 0
+                }
+                target = st.autoDir === -1 ? cfg.minOff : cfg.maxOff
             }
-            if (st.pauseTimer > 0) {
-                st.pauseTimer = Math.max(0, st.pauseTimer - dt)
-                st.jammed = false
-                return
-            }
-            if (st.autoDir === -1 && st.off <= cfg.minOff) {
-                st.autoDir = 1
-                st.timer = 0
-            } else if (st.autoDir !== -1 && st.off >= cfg.maxOff) {
-                st.autoDir = -1
-                st.timer = 0
-            }
-            target = st.autoDir === -1 ? cfg.minOff : cfg.maxOff
         } else {
             const powered = powerAt(st.x, st.y) > 0
             target = powered ? cfg.maxOff : cfg.minOff

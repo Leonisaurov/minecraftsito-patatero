@@ -307,6 +307,14 @@ function agricultorActivity(ctx) {
             state.phase = null
             return 'idle'
         }
+        // Crítico B r2 (CONFIRMADO): un target residual de otra sesión/
+        // asignación NO se cosecha si quedó fuera del radio de escaneo
+        // (16) de la granja actual (antes se cosechaba a cualquier distancia).
+        if (state.target &&
+            (Math.abs(state.target.x - wp0.x) + Math.abs(state.target.y - wp0.y) > 16)) {
+            releaseTask(ctx, state)
+            state.target = null
+        }
         if (state.phase === 'deposit') {
             const pending = inv.totalOf('trigo-4')
             const status = depositIntoChest(ctx, state, ['trigo-4'])
