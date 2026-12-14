@@ -147,7 +147,7 @@ export function drawCrack(state, camera) {
     }
     const rx = Math.floor(px)
     const ry = Math.floor(camera.position.y)
-    const gx = bx - rx + camera.tile_offset + tx
+    const gx = bx - rx + (camera.tile_offset_x ?? camera.tile_offset) + tx
     const gy = ry - by + camera.tile_offset + (camera.position.y % 1)
 
     const stage = Math.min(4, Math.floor(state.progress * 5))

@@ -87,8 +87,12 @@ export function installLighting(options = {}) {
     let lastRx = null
     let lastRy = null
     let lastSize = 0
+    let lastCols = 0
+    let lastRows = 0
     let levels = []
     let gridW = 0
+    let gridH = 0
+    let cells = 0
     let emitters = []
     const stats = { recomputes: 0, lastMs: 0, tiles: 0, emitters: 0 }
 
@@ -101,9 +105,13 @@ export function installLighting(options = {}) {
     }
 
     // Nivel base (sin emisores) de una tesela del mundo.
+    // Por encima de la superficie (aire abierto) no se oscurece: el cielo ya
+    // lleva su propio degradado por hora en el fondo parallax, y una capa de
+    // oscuridad encima dejaba una banda diagonal visible sobre el cielo. La
+    // penumbra se aplica bajo tierra (profundidad) y con los emisores.
     const baseLevel = (x, y, ambient) => {
         const depth = map.heightAt(x) - y
-        if (depth <= 0) return ambient
+        if (depth <= 0) return 1
         return ambient * Math.max(0.5, 1 - depth * 0.1)
     }
 
@@ -148,9 +156,13 @@ export function installLighting(options = {}) {
 
     function recompute() {
         const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now())
-        const tiles = camera.tiles ?? 7
-        const cells = tiles + 2 // gx/gy ∈ [-1, tiles]
-        gridW = cells
+        const cols = camera.cols ?? camera.tiles ?? 7
+        const rows = camera.rows ?? camera.tiles ?? 7
+        const offX = camera.tile_offset_x ?? camera.tile_offset ?? 0
+        const offY = camera.tile_offset ?? 0
+        gridW = cols + 2 // gx ∈ [-1, cols]
+        gridH = rows + 2
+        cells = gridW * gridH
         const rx = Math.floor(camera.position.x)
         const ry = Math.floor(camera.position.y)
         const ambient = ambientAt(getTime())
@@ -159,12 +171,10 @@ export function installLighting(options = {}) {
 
         // 1) Recoger emisores de la ventana visible (una pasada getXY).
         emitters = []
-        const minBx = rx - camera.tile_offset - 1
-        const minBy = ry - tiles + camera.tile_offset - 1
-        for (let gy = -1; gy <= tiles; gy++)
-            for (let gx = -1; gx <= tiles; gx++) {
-                const bx = rx + gx - camera.tile_offset
-                const by = ry - gy + camera.tile_offset
+        for (let gy = -1; gy <= rows; gy++)
+            for (let gx = -1; gx <= cols; gx++) {
+                const bx = rx + gx - offX
+                const by = ry - gy + offY
                 const id = idOf(map.getXY(bx, by))
                 const radius = id != null ? radiusTable[id] : undefined
                 if (radius != null)
@@ -172,41 +182,43 @@ export function installLighting(options = {}) {
             }
 
         // 2) Niveles por celda de rejilla.
-        levels = new Float32Array(cells * cells)
+        levels = new Float32Array(cells)
         let i = 0
-        for (let gy = -1; gy <= tiles; gy++)
-            for (let gx = -1; gx <= tiles; gx++, i++) {
-                const bx = rx + gx - camera.tile_offset
-                const by = ry - gy + camera.tile_offset
+        for (let gy = -1; gy <= rows; gy++)
+            for (let gx = -1; gx <= cols; gx++, i++) {
+                const bx = rx + gx - offX
+                const by = ry - gy + offY
                 levels[i] = withEmitters(bx, by, baseLevel(bx, by, ambient))
             }
 
-        // 3) Pintar el offscreen (si hay DOM) en píxeles de rejilla.
+        // 3) Pintar el offscreen (si hay DOM): UNA celda = UN píxel. El blit a
+        // pantalla escala el canvas con interpolación bilineal (el ctx
+        // principal tiene imageSmoothingEnabled por defecto), así que la
+        // rejilla gruesa queda como un degradado suave. Antes se pintaba a
+        // 144 px por celda con `cell+1` de solape: cada borde de tesela
+        // acumulaba alfa y dejaba una rejilla oscura visible sobre el cielo.
         if (canvas && g) {
-            const size = Math.max(1, Math.round(camera.size ?? 0))
-            const w = Math.ceil(size * cells / tiles)
-            // `tiles` puede ser 0 en stubs: proteger división.
-            const cell = tiles > 0 ? w / cells : 1
-            if (canvas.width !== w || canvas.height !== w) {
-                canvas.width = w
-                canvas.height = w
+            if (canvas.width !== gridW || canvas.height !== gridH) {
+                canvas.width = gridW
+                canvas.height = gridH
             }
-            g.clearRect(0, 0, w, w)
+            g.clearRect(0, 0, gridW, gridH)
             let j = 0
-            for (let gy = 0; gy < cells; gy++)
-                for (let gx = 0; gx < cells; gx++, j++) {
+            for (let gy = 0; gy < gridH; gy++)
+                for (let gx = 0; gx < gridW; gx++, j++) {
                     const alpha = (1 - levels[j]) * MAX_DARK_ALPHA
                     if (alpha <= 0.01) continue
                     g.fillStyle = `rgba(${DARK},${alpha.toFixed(3)})`
-                    g.fillRect(gx * cell, gy * cell, cell + 1, cell + 1)
+                    g.fillRect(gx, gy, 1, 1)
                 }
-            lastSize = size
+            lastSize = camera.size
         }
         lastRx = rx; lastRy = ry
+        lastCols = cols; lastRows = rows
         lastBand = Math.floor(getTime() / HOUR_BAND)
         dirty = false
         stats.recomputes++
-        stats.tiles = cells * cells
+        stats.tiles = cells
         stats.emitters = emitters.length
         stats.lastMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0
         return stats.lastMs
@@ -227,6 +239,8 @@ export function installLighting(options = {}) {
         if (dirty) return true
         if (!canvas) return true
         if ((camera.size ?? 0) !== lastSize && lastSize !== 0) return true
+        if ((camera.cols ?? 0) !== lastCols) return true
+        if ((camera.rows ?? 0) !== lastRows) return true
         if (Math.floor(camera.position.x) !== lastRx) return true
         if (Math.floor(camera.position.y) !== lastRy) return true
         if (Math.floor(getTime() / HOUR_BAND) !== lastBand) return true
@@ -237,21 +251,19 @@ export function installLighting(options = {}) {
         const camRef = cam ?? camera
         if (camRef !== camera) return
         if (needsRecompute()) recompute()
+        const cols = camera.cols ?? camera.tiles ?? 7
+        const rows = camera.rows ?? camera.tiles ?? 7
         ctx.save()
         normalize(camera.offset.x, camera.offset.y, camera.tile_size, camera.tile_size)
         ctx.save()
         applyTerrainTranslate()
         if (canvas && g && canvas.width > 0) {
-            const tiles = camera.tiles ?? 7
-            ctx.drawImage(canvas, -1, -1, tiles + 2, tiles + 2)
+            ctx.drawImage(canvas, -1, -1, cols + 2, rows + 2)
         } else {
             // Sin DOM (arnés sin canvas): rects directos por nivel.
-            const tiles = camera.tiles ?? 7
-            const rx = Math.floor(camera.position.x)
-            const ry = Math.floor(camera.position.y)
             let i = 0
-            for (let gy = -1; gy <= tiles; gy++)
-                for (let gx = -1; gx <= tiles; gx++, i++) {
+            for (let gy = -1; gy <= rows; gy++)
+                for (let gx = -1; gx <= cols; gx++, i++) {
                     const alpha = (1 - (levels[i] ?? 1)) * MAX_DARK_ALPHA
                     if (alpha <= 0.01) continue
                     ctx.fillStyle = `rgba(${DARK},${alpha.toFixed(3)})`

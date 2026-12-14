@@ -128,6 +128,16 @@ export function tryInteract(player, tile) {
     return true
 }
 
+/**
+ * Vista mínima garantizada, en teselas. El viewport llena SIEMPRE la pantalla:
+ * `tile_size` se elige para que quepan al menos MIN_COLS columnas y MIN_ROWS
+ * filas, y el espacio sobrante se reparte en más teselas visibles. Antes el
+ * mundo se dibujaba en un cuadrado `min(ancho, alto)` y el resto era relleno
+ * plano (42 % del ancho muerto en 16:9 y 54 % del alto en vertical).
+ */
+const MIN_COLS = 7
+const MIN_ROWS = 5
+
 export class Camera extends Entity {
     constructor({ world, player, tiles }) {
         super()
@@ -135,8 +145,12 @@ export class Camera extends Entity {
         this.entities = world.entities
         this.player = player
         this.tiles = tiles
+        this.rows = tiles
+        this.cols = tiles
+        this.view = new Cord(0, 0)
         this.selected_tile = new Cord(0, 26)
         this.tile_offset = Math.floor(tiles / 2)
+        this.tile_offset_x = Math.floor(tiles / 2)
 
         // Seguimiento crítico sin velocidad: α = 1 - e^(-dt/τ). Sin muelle, sin rebote.
         this.follow_tau = 0.14
@@ -182,9 +196,14 @@ export class Camera extends Entity {
     }
 
     draw() {
+        const vw = this.view?.x || this.size
+        const vh = this.view?.y || this.size
+        const cols = this.cols || this.tiles
+        const rows = this.rows || this.tiles
+        const offX = this.tile_offset_x ?? this.tile_offset
         ctx.save()
         ctx.beginPath()
-        ctx.rect(this.offset.x, this.offset.y, this.size, this.size)
+        ctx.rect(this.offset.x, this.offset.y, vw, vh)
         ctx.clip()
 
         // Fondo parallax (cielo degradado por hora, nubes y siluetas) bajo
@@ -221,9 +240,9 @@ export class Camera extends Entity {
                 return fn ? Math.max(0, Math.min(15, Math.round(Number(fn.call(circuitsFacade, bx, by)) || 0))) : 0
             } catch { return 0 }
         }
-        for (let y = -1; y <= this.tiles; y++) {
-            for (let x = -1; x <= this.tiles; x++) {
-                const bx = rx + x - this.tile_offset
+        for (let y = -1; y <= rows; y++) {
+            for (let x = -1; x <= cols; x++) {
+                const bx = rx + x - offX
                 const by = ry - y + this.tile_offset
                 const block = this.map.getXY(bx, by)
                 // El aire no blitea nada: su PNG es transparente y gastaba
@@ -298,7 +317,7 @@ export class Camera extends Entity {
         ctx.restore()
 
         for (const entity of this.entities) {
-            const px = -this.position.x + this.tile_offset + entity.position.x
+            const px = -this.position.x + offX + entity.position.x
             const py = this.position.y - entity.position.y + this.tile_offset
             ctx.translate(px, py)
             // Sombra de contacto (Etapa IV-C): elipse oscura bajo los pies,
@@ -316,17 +335,6 @@ export class Camera extends Entity {
             entity.draw(this.tile_size)
             ctx.translate(-px, -py)
         }
-
-        // Etapa III: partículas tras las entidades y luz tras ellas, ambas
-        // antes de la UI (que se dibuja ya fuera de este clip/transform).
-        try {
-            const parts = this.particles ?? globalThis.__game?.shell?.particles
-            parts?.draw?.(this)
-        } catch {}
-        try {
-            const lighting = this.lighting ?? globalThis.__game?.shell?.lighting
-            lighting?.draw?.(this)
-        } catch {}
 
         // Etapa IV-C: overlay de inspección (apagado por defecto = coste
         // cero con salida temprana) e ítems en tránsito si el host de
@@ -360,9 +368,9 @@ export class Camera extends Entity {
                 ctx.save()
                 ctx.font = '0.34px sans-serif'
                 ctx.textBaseline = 'top'
-                for (let gy = -1; gy <= this.tiles; gy++) {
-                    for (let gx = -1; gx <= this.tiles; gx++) {
-                        const bx = rx + gx - this.tile_offset
+                for (let gy = -1; gy <= rows; gy++) {
+                    for (let gx = -1; gx <= cols; gx++) {
+                        const bx = rx + gx - offX
                         const by = ry - gy + this.tile_offset
                         const bid = idOf(this.map.getXY(bx, by))
                         if (!bid || bid === 'air')
@@ -419,7 +427,7 @@ export class Camera extends Entity {
                         const g = BLOCKS[it.id] ?? ITEMS[it.id] ?? null
                         if (!g)
                             continue
-                        const gx = wx - rx + this.tile_offset
+                        const gx = wx - rx + offX
                         const gy = ry - wy + this.tile_offset
                         draw_image(g, gx + 0.25, gy + 0.25, 0.5, 0.5)
                     }
@@ -427,7 +435,20 @@ export class Camera extends Entity {
             } catch {}
         } catch {}
 
+        // Partículas y luz: cada host aplica SU PROPIO normalize(offset, tile),
+        // así que se dibujan con la transformación de teselas ya deshecha (la
+        // de terreno+entidades). Antes se llamaban dentro de ese espacio y el
+        // doble `normalize` las escalaba y desplazaba otra vez: las partículas
+        // acababan fuera de pantalla y la luz caía sobre otra zona.
         ctx.restore()
+        try {
+            const parts = this.particles ?? globalThis.__game?.shell?.particles
+            parts?.draw?.(this)
+        } catch {}
+        try {
+            const lighting = this.lighting ?? globalThis.__game?.shell?.lighting
+            lighting?.draw?.(this)
+        } catch {}
 
         this.position_ui.set_text(this.player.position.toString(2))
         for (const layout of this.ui) {
@@ -452,7 +473,8 @@ export class Camera extends Entity {
      * offsets modulares y drawImage.
      */
     #drawBackground() {
-        const size = this.size
+        const size = this.view?.x || this.size
+        const height = this.view?.y || this.size
         if (!size || !this.offset) return
         let time = 0
         try { time = Number(globalThis.__game?.shell?.time?.value) || 0 } catch {}
@@ -490,22 +512,24 @@ export class Camera extends Entity {
         const ox = this.offset.x, oy = this.offset.y
         // Cielo degradado: cenit = color de hora, horizonte más claro.
         const horizon = mix3(bg.sky, [255, 255, 255], 0.22)
-        const gradient = ctx.createLinearGradient(0, oy, 0, oy + size)
+        const gradient = ctx.createLinearGradient(0, oy, 0, oy + height)
         gradient.addColorStop(0, rgb(bg.sky))
         gradient.addColorStop(0.65, rgb(horizon))
         gradient.addColorStop(1, rgb(mix3(horizon, bg.sky, 0.5)))
         ctx.fillStyle = gradient
-        ctx.fillRect(ox, oy, size, size)
+        ctx.fillRect(ox, oy, size, height)
 
         const tilePx = this.tile_size || size / (this.tiles || 7)
         const camX = this.position?.x ?? 0
         const drift = (typeof performance !== 'undefined' ? performance.now() : 0) / 1000
+        // Ancho del patrón: el doble del viewport para que el módulo nunca
+        // descubra el borde en pantallas ultrapanorámicas.
+        const patW = Math.max(size * 1.6, height * 2)
         const drawLayer = (img, factor, baseYFrac, heightFrac, extraDrift = 0) => {
             if (!img) return
-            const patW = size * 1.6
-            const patH = size * heightFrac
+            const patH = height * heightFrac
             const off = -(((camX * factor * tilePx) + extraDrift * tilePx) % patW + patW) % patW
-            const y = oy + size * baseYFrac
+            const y = oy + height * baseYFrac
             ctx.drawImage(img, ox + off - patW, y, patW, patH)
             ctx.drawImage(img, ox + off, y, patW, patH)
             ctx.drawImage(img, ox + off + patW, y, patW, patH)
@@ -519,9 +543,19 @@ export class Camera extends Entity {
     /**
      * La crosshair se dibuja el ÚLTIMO, después del overlay del shell, para que
      * siga viéndose encima del menú creativo, la consola o el horno.
+     * Escala con la tesela (antes 25 px fijos: invisible en pantallas grandes
+     * y desproporcionada en pequeñas) y se oculta fuera del viewport.
      */
     drawCrosshair() {
-        draw_image(UI_GRAPHICS.crosshair, mouse.x - 12.5, mouse.y - 12.5, 25, 25)
+        const x = Number(mouse?.x), y = Number(mouse?.y)
+        if (!Number.isFinite(x) || !Number.isFinite(y))
+            return
+        if (this.offset && (x < this.offset.x || y < this.offset.y ||
+            x > this.offset.x + (this.view?.x ?? this.size) ||
+            y > this.offset.y + (this.view?.y ?? this.size)))
+            return
+        const s = Math.max(16, Math.min(38, (this.tile_size || 120) * 0.15))
+        draw_image(UI_GRAPHICS.crosshair, x - s / 2, y - s / 2, s, s)
     }
 
     /**
@@ -532,7 +566,10 @@ export class Camera extends Entity {
     tileAt(x, y) {
         const p = this.player
         const pcx = p.position.x + p.size.x / 2
-        let sx = (x - this.offset.x) / this.tile_size - 2 + this.position.x
+        const offX = this.tile_offset_x ?? this.tile_offset
+        // +1 en vertical: `draw` traslada la rejilla por la parte fraccionaria
+        // de la cámara, así que la fila correcta bajo el puntero es d+1.
+        let sx = (x - this.offset.x) / this.tile_size - offX + this.position.x
         if (sx < pcx)
             p.look_left = true
         else if (sx > pcx + 1)
@@ -543,7 +580,7 @@ export class Camera extends Entity {
             sx = pcx - 2
         else if (sx > pcx + 2.5)
             sx = pcx + 2.5
-        let sy = -(y - this.offset.y) / this.tile_size + 3 + this.position.y
+        let sy = -(y - this.offset.y) / this.tile_size + this.tile_offset + 1 + this.position.y
         if (sy < p.position.y - 2.5)
             sy = p.position.y - 2.5
         else if (sy > p.position.y + 3)
@@ -573,9 +610,22 @@ export class Camera extends Entity {
     }
 
     resize(canvas) {
-        this.size = Math.min(canvas.width, canvas.height)
-        this.tile_size = this.size / this.tiles
-        this.offset = new Cord((canvas.width - this.size) / 2, (canvas.height - this.size) / 2)
+        const w = Math.max(1, canvas.width)
+        const h = Math.max(1, canvas.height)
+        // Vista que llena la pantalla: la escala se elige para garantizar
+        // MIN_COLS × MIN_ROWS y el sobrante se convierte en teselas visibles.
+        const tile = Math.min(h / MIN_ROWS, w / MIN_COLS)
+        this.tile_size = tile
+        this.cols = Math.max(MIN_COLS, Math.ceil(w / tile - 1e-6))
+        this.rows = Math.max(MIN_ROWS, Math.ceil(h / tile - 1e-6))
+        this.view.x = w
+        this.view.y = h
+        // `size` se conserva por compatibilidad (métricas de diálogos y luz):
+        // es el lado corto en píxeles de la vista.
+        this.size = Math.min(w, h)
+        this.tile_offset = Math.floor(this.rows / 2)
+        this.tile_offset_x = Math.floor(this.cols / 2)
+        this.offset = new Cord((w - this.cols * tile) / 2, (h - this.rows * tile) / 2)
         for (const layout of this.ui) {
             layout.resize(canvas)
         }

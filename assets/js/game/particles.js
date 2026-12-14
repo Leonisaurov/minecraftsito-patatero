@@ -129,38 +129,47 @@ export function createParticles(options = {}) {
         return live.length
     }
 
-    const drawOne = p => {
+    const drawOne = (p, gx = p.x, gy = p.y) => {
         const alpha = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)))
         ctx.globalAlpha = alpha
         ctx.fillStyle = p.color
         if (p.kind === 'heart') {
             // Corazón pixel: dos lóbulos + triángulo invertido.
             const s = p.size
-            ctx.fillRect(p.x - s * 0.45, p.y - s * 0.1, s * 0.4, s * 0.4)
-            ctx.fillRect(p.x + s * 0.05, p.y - s * 0.1, s * 0.4, s * 0.4)
-            ctx.fillRect(p.x - s * 0.3, p.y + s * 0.25, s * 0.6, s * 0.3)
-            ctx.fillRect(p.x - s * 0.15, p.y + s * 0.5, s * 0.3, s * 0.25)
+            ctx.fillRect(gx - s * 0.45, gy - s * 0.1, s * 0.4, s * 0.4)
+            ctx.fillRect(gx + s * 0.05, gy - s * 0.1, s * 0.4, s * 0.4)
+            ctx.fillRect(gx - s * 0.3, gy + s * 0.25, s * 0.6, s * 0.3)
+            ctx.fillRect(gx - s * 0.15, gy + s * 0.5, s * 0.3, s * 0.25)
         } else if (p.kind === 'sparkle') {
             // Destello: cruz de 4 puntas.
             const s = p.size * (0.6 + alpha * 0.8)
-            ctx.fillRect(p.x - s, p.y - s * 0.18, s * 2, s * 0.36)
-            ctx.fillRect(p.x - s * 0.18, p.y - s, s * 0.36, s * 2)
+            ctx.fillRect(gx - s, gy - s * 0.18, s * 2, s * 0.36)
+            ctx.fillRect(gx - s * 0.18, gy - s, s * 0.36, s * 2)
         } else {
             const s = p.size * (p.kind === 'puff' ? (1.6 - alpha * 0.6) : 1)
-            ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s)
+            ctx.fillRect(gx - s / 2, gy - s / 2, s, s)
         }
         ctx.globalAlpha = 1
     }
 
     // Dibujo en espacio de tesela alineado con el terreno (misma
-    // traslación fraccionaria que camera.js).
+    // traslación fraccionaria que camera.js). Las partículas viven en
+    // coordenadas de MUNDO: aquí se convierten a la rejilla de pantalla
+    // (gx = x - rx + tile_offset_x, gy = ry - y + tile_offset). Sin esta
+    // conversión se dibujaban a tantas teselas de distancia como valía la
+    // posición de la cámara y salían fuera de pantalla.
     function draw(camera) {
         if (!camera || !live.length) return
+        const rx = Math.floor(camera.position.x)
+        const ry = Math.floor(camera.position.y)
+        const offX = camera.tile_offset_x ?? camera.tile_offset ?? 0
+        const offY = camera.tile_offset ?? 0
         ctx.save()
         normalize(camera.offset.x, camera.offset.y, camera.tile_size, camera.tile_size)
         ctx.save()
         applyTranslate(camera)
-        for (const p of live) drawOne(p)
+        for (const p of live)
+            drawOne(p, p.x - rx + offX, ry - p.y + offY)
         ctx.restore()
         ctx.restore()
     }
