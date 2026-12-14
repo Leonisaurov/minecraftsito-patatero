@@ -30,7 +30,8 @@ import { idOf } from "../game/blocks.js"
 import { cropForStage } from "../game/crops.js"
 import {
     BufferAdapter, ChestAdapter, FurnaceAdapter, createInventoryAdapter,
-    fitsStacks, normalizeStack, transferOnce,
+    drainTransferTransit, fitsStacks, normalizeStack, transferOnce,
+    transferTransit,
 } from "../game/containers.js"
 import { AutoPanelView } from "../ui/AutoViews.js"
 import { readVersioned, writeVersioned, registerSchema } from "./storage.js"
@@ -67,6 +68,9 @@ export function installAuto({
         setFacingAt: () => null, setFilterAt: () => [], getFilterAt: () => [],
         measureAt: () => 0, canBreak: () => true, takeAll: () => [],
         open: () => null, close: () => false, nodes: new Map(),
+        transit: () => transferTransit.slots()
+            .reduce((sum, s) => sum + (s ? s.amount : 0), 0),
+        drainTransit: () => drainTransferTransit(),
     }
     if (!map || !player)
         return stub
@@ -301,6 +305,9 @@ export function installAuto({
     function stepTransport() {
         if (disposed)
             return 0
+        // §16 (Etapa V-B): drenaje del buffer de tránsito de transferOnce
+        // en cada paso de transporte (al destino/origen registrados).
+        try { drainTransferTransit() } catch {}
         let transfers = 0
         const budgetLeft = () => TRANSFER_BUDGET - transfers
 
@@ -598,6 +605,9 @@ export function installAuto({
         step: () => stepTransport(),
         tick: () => stepTransport(),
         measureAt: (x, y) => adapterAt(x, y)?.measure() ?? 0,
+        transit: () => transferTransit.slots()
+            .reduce((sum, s) => sum + (s ? s.amount : 0), 0),
+        drainTransit: () => drainTransferTransit(),
         canBreak, takeAll, open, close,
         get isOpen() { return [...views.values()].some(v => v.isOpen) },
         save, dispose,

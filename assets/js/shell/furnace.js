@@ -9,9 +9,9 @@
  * Al romper el bloque se devuelven sus contenidos a la bolsa y se borra el
  * estado, para que un horno nuevo en esa coordenada no herede nada.
  */
-import { addHook, removeHook } from "../mods/api.js"
+import { addHook, onChange, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
-import { BLOCKS } from "../graphics/game_assets.js"
+import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
 import { COOK_TIME, Furnaces, resolveGraphic } from "../game/furnace.js"
 import { FurnaceView } from "../ui/FurnaceView.js"
@@ -231,6 +231,37 @@ export function installFurnace(world, {
         return true
     }
 
+    // §16 (Etapa V-B): fantasmas visuales — al cambiar los registros se
+    // re-resuelven input/fuel/output a gráfico real (patrón
+    // unlinkGhostRefresh de game-shell) sin tocar cantidades. Solo
+    // gráfico REAL (BLOCKS/ITEMS), nunca un placeholder nuevo.
+    const refreshGhosts = () => {
+        let changedAny = false
+        for (const furnace of furnaces.byKey.values()) {
+            let changed = false
+            for (const field of ["inputType", "fuelType", "outputType"]) {
+                const current = furnace[field]
+                const id = current ? idOf(current) : null
+                if (!id || id === "air")
+                    continue
+                const resolved = BLOCKS[id] ?? ITEMS[id] ?? null
+                if (resolved && resolved !== current) {
+                    furnace[field] = resolved
+                    changed = true
+                }
+            }
+            if (changed) {
+                furnace.bump()
+                changedAny = true
+                if (view.furnace === furnace)
+                    view.refresh?.()
+            }
+        }
+        if (changedAny)
+            overlay.invalidate?.()
+    }
+    const unlinkGhosts = onChange(() => refreshGhosts())
+
     const hook = ctx => {
         if (ctx.phase !== "after")
             return
@@ -282,6 +313,7 @@ export function installFurnace(world, {
             if (saveTimer != null)
                 clearTimeout(saveTimer)
             save()
+            try { unlinkGhosts?.() } catch {}
             removeHook("frame", hook)
             document.removeEventListener("visibilitychange", onVisibility)
             globalThis.removeEventListener?.("pagehide", onPageHide)

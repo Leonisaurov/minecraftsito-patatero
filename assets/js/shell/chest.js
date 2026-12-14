@@ -8,7 +8,7 @@
  * contenido quepa en la bolsa: lo comprueba `player.do(ATTACK)` vía
  * `canBreak`/`takeAll` de esta facade.
  */
-import { addHook, removeHook } from "../mods/api.js"
+import { addHook, onChange, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { idOf } from "../game/blocks.js"
@@ -176,6 +176,38 @@ export function installChest(world, {
         }
     }
 
+    // §16 (Etapa V-B): fantasmas visuales — al cambiar los registros se
+    // re-resuelve entry.type a gráfico real (patrón unlinkGhostRefresh de
+    // game-shell) sin tocar cantidades ni pilas. Solo gráfico REAL:
+    // blockForId crearía un placeholder nuevo por llamada.
+    const refreshGhosts = () => {
+        let changedAny = false
+        for (const chest of chests.byKey.values()) {
+            let changed = false
+            for (const slot of chest.slots) {
+                if (!slot || !(slot.amount > 0))
+                    continue
+                const id = idOf(slot.type)
+                if (!id || id === 'air')
+                    continue
+                const resolved = BLOCKS[id] ?? ITEMS[id] ?? null
+                if (resolved && resolved !== slot.type) {
+                    slot.type = resolved
+                    changed = true
+                }
+            }
+            if (changed) {
+                chest.bump?.()
+                changedAny = true
+                if (view.chest === chest)
+                    view.refresh?.()
+            }
+        }
+        if (changedAny)
+            overlay.invalidate?.()
+    }
+    const unlinkGhosts = onChange(() => refreshGhosts())
+
     let rightWasDown = false
     const hook = ctx => {
         if (ctx.phase !== "after")
@@ -215,6 +247,7 @@ export function installChest(world, {
             if (saveTimer != null)
                 clearTimeout(saveTimer)
             save()
+            try { unlinkGhosts?.() } catch {}
             removeHook("frame", hook)
             document.removeEventListener("visibilitychange", onVisibility)
             globalThis.removeEventListener?.("pagehide", onPageHide)

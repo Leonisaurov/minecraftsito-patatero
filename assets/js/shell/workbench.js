@@ -24,7 +24,7 @@
  * Mundo `debug` (y sin worldId): efímero — solo el stash de sesión de
  * cons1 (memoria del módulo, restaurado al reinstalar), sin persistir.
  */
-import { addHook, removeHook } from "../mods/api.js"
+import { addHook, onChange, removeHook } from "../mods/api.js"
 import { keys } from "../inputs.js"
 import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { idOf, isToolId } from "../game/blocks.js"
@@ -244,6 +244,40 @@ export function installWorkbench(world, {
         return restored
     }
 
+    // §16 (Etapa V-B): fantasmas visuales — al cambiar los registros se
+    // re-resuelven las celdas vivas y del stash a gráfico real (patrón
+    // unlinkGhostRefresh de game-shell) sin tocar cantidades. Solo
+    // gráfico REAL (BLOCKS/ITEMS), nunca un placeholder nuevo.
+    const refreshGhosts = () => {
+        const resolveCell = cell => {
+            if (!cell || cell.amount <= 0)
+                return false
+            const id = idOf(cell.type)
+            if (!id || id === 'air')
+                return false
+            const resolved = BLOCKS[id] ?? ITEMS[id] ?? null
+            if (resolved && resolved !== cell.type) {
+                cell.type = resolved
+                return true
+            }
+            return false
+        }
+        let changed = false
+        for (const cell of view.cells ?? [])
+            changed = resolveCell(cell) || changed
+        for (const rec of stashes.values())
+            for (const cell of rec.cells ?? [])
+                changed = resolveCell(cell) || changed
+        if (sessionStash)
+            for (const cell of sessionStash)
+                changed = resolveCell(cell) || changed
+        if (changed) {
+            try { view.refresh?.() } catch {}
+            overlay.invalidate?.()
+        }
+    }
+    const unlinkGhosts = onChange(() => refreshGhosts())
+
     const blockIdAt = (x, y) => {
         const block = typeof map.getXY === "function"
             ? map.getXY(x, y)
@@ -338,6 +372,7 @@ export function installWorkbench(world, {
             if (disposed)
                 return
             disposed = true
+            try { unlinkGhosts?.() } catch {}
             removeHook("frame", hook)
             document.removeEventListener("visibilitychange", onVisibility)
             globalThis.removeEventListener?.("pagehide", onPageHide)

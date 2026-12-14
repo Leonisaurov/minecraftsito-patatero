@@ -705,7 +705,86 @@ export class MachineAdapter {
  */
 export const transferTransit = new BufferAdapter({ slotCount: 1024 })
 
-function restoreToSource(src, stack) {
+/**
+ * §16 (Etapa V-B): metadatos del buffer de tránsito. Cuando un resto no
+ * cabe ni en destino ni en origen, `transferOnce` anota aquí la pila con
+ * el destino/origen intentados EN EL MOMENTO DEL FALLO; `drainTransferTransit()`
+ * reintenta insertarla en destino (o devolverla al origen) más tarde.
+ * Entradas: `{stack:{id,amount,durability?,meta?}, src, dst, at}` con
+ * referencias vivas a los adaptadores (se retiran al drenar del todo).
+ */
+export const transferTransitMeta = []
+
+function recordTransit(stack, src, dst) {
+    const norm = normalizeStack(stack)
+    if (!norm)
+        return
+    transferTransitMeta.push({ stack: { ...norm }, src: src ?? null, dst: dst ?? null, at: Date.now() })
+}
+
+/** Unidades en el buffer de tránsito (para `auto.transit()`). */
+export function transferTransitCount() {
+    return transferTransit.slots().reduce((sum, s) => sum + (s ? s.amount : 0), 0)
+}
+
+/**
+ * Reintenta entregar lo que quedó en `transferTransit`: primero al
+ * destino intentado y, si no cabe, de vuelta al origen registrado.
+ * Una pasada por entrada; lo que siga sin caber vuelve al tránsito con
+ * su meta actualizada (nunca se pierde). Devuelve las unidades movidas.
+ */
+export function drainTransferTransit() {
+    if (!transferTransitMeta.length)
+        return 0
+    let movedTotal = 0
+    for (const entry of [...transferTransitMeta]) {
+        const stack = normalizeStack(entry.stack)
+        if (!stack || stack.amount <= 0) {
+            const at = transferTransitMeta.indexOf(entry)
+            if (at >= 0)
+                transferTransitMeta.splice(at, 1)
+            continue
+        }
+        let taken = null
+        try {
+            taken = transferTransit.extract(
+                { id: stack.id, durability: stack.durability, meta: stack.meta }, stack.amount)
+        } catch { taken = null }
+        if (!taken || !(taken.amount > 0)) {
+            // La pila ya no está en tránsito (movida por fuera): meta obsoleta.
+            const at = transferTransitMeta.indexOf(entry)
+            if (at >= 0)
+                transferTransitMeta.splice(at, 1)
+            continue
+        }
+        let left = taken.amount
+        for (const target of [entry.dst, entry.src]) {
+            if (left <= 0)
+                break
+            if (!target || target === transferTransit || typeof target.insert !== 'function')
+                continue
+            let got = 0
+            try { got = normalizeAmount(target.insert({ ...taken, amount: left })) } catch { got = 0 }
+            got = Math.min(got, left)
+            left -= got
+            movedTotal += got
+        }
+        if (left > 0) {
+            try { transferTransit.insert({ ...taken, amount: left }) } catch {}
+        }
+        const remaining = stack.amount - taken.amount + left
+        if (remaining <= 0) {
+            const at = transferTransitMeta.indexOf(entry)
+            if (at >= 0)
+                transferTransitMeta.splice(at, 1)
+        } else {
+            entry.stack = { ...stack, amount: remaining }
+        }
+    }
+    return movedTotal
+}
+
+function restoreToSource(src, stack, dst = null) {
     const norm = normalizeStack(stack)
     if (!norm)
         return 0
@@ -715,7 +794,10 @@ function restoreToSource(src, stack) {
     restored = Math.min(normalizeAmount(restored), norm.amount)
     if (restored < norm.amount) {
         const rest = { ...norm, amount: norm.amount - restored }
-        restored += transferTransit.insert(rest)
+        const intoTransit = transferTransit.insert(rest)
+        if (intoTransit > 0)
+            recordTransit({ ...rest, amount: intoTransit }, src, dst)
+        restored += intoTransit
     }
     return restored
 }
@@ -743,7 +825,7 @@ export function transferOnce(src, dst, filter, amount = 1) {
         const extracted = src.extract(exactFilter, take)
         if (!extracted || extracted.amount !== take) {
             if (extracted && extracted.amount > 0)
-                restoreToSource(src, extracted)
+                restoreToSource(src, extracted, dst)
             continue
         }
         const moved = dst.insert(extracted)
@@ -755,7 +837,7 @@ export function transferOnce(src, dst, filter, amount = 1) {
             // camino es excepcional, pero ya no puede perder ítems.
             const back = normalizeStack({ ...extracted, amount: extracted.amount - Math.max(0, moved) })
             if (back)
-                restoreToSource(src, back)
+                restoreToSource(src, back, dst)
             return Math.max(0, moved)
         }
         return moved
