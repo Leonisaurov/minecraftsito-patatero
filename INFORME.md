@@ -147,6 +147,10 @@ sin perfiles nuevos míos. `node --check` de los 11 archivos tocados: todos OK.
   `__game.debug().perf` (editar `game.js` es de otro frente): sus costes quedan
   dentro de `render`/`sim`. El coste de la pared de subsuelo es una estimación
   diferencial (render cueva − render idle), no un cronómetro por llamada.
+- El último commit (`ffa148f`) quita dos `mineTile` redundantes por paso en
+  `agriculture-probe` (el bucle de 3 filas ya cubre peldaño y tile-cuerpo):
+  pasó `node --check` pero **no se re-ejecutó** por la directriz de no corridas
+  largas. Es una reducción de trabajo equivalente, no un cambio de contrato.
 - Firefox headless NO cubre audio real, WebGL (ausente) ni táctil.
 - Contención durante las mediciones: otros cuatro frentes trabajando en la
   misma máquina (load average 16–19 sobre 8 hilos, RAM libre <1 GiB en algún
