@@ -76,7 +76,7 @@ function createCanvasAdapter(overlay, state, handlers) {
     const title = new TextView({
         size: new Cord((_parent, container) => Math.max(100, container.x - 20), 22),
         position: new Cord(0, 0),
-        text: 'Consola — Enter ejecuta · Esc cierra · ↑/↓ historial · Tab autocompleta',
+        text: 'Consola',
         textProperties: { font_size: 14, font: 'sans-serif', color: '#8fcc8f' },
     })
 
@@ -155,7 +155,16 @@ function createCanvasAdapter(overlay, state, handlers) {
             for (const view of logScroll.views)
                 view.dispose?.()
             logScroll.views.length = 0
-            const maxWidth = Math.max(100, Math.min(700, (overlay.viewport?.w || 1280) - 300))
+            // Ancho de wrap = ancho real del panel menos padding. Antes se
+            // restaban 300 px fijos al viewport: en 390 px de ancho el texto
+            // se partía a 100 px y dejaba media consola vacía.
+            const vw = overlay.viewport?.w || globalThis.innerWidth || 1280
+            const pw = panelWidth(null, { x: vw })
+            const maxWidth = Math.max(120, Math.min(720, pw - 44))
+            // El título se acorta en pantallas estrechas (antes se cortaba).
+            title.text = pw < 520
+                ? 'Consola · Enter ejecuta · Esc cierra'
+                : 'Consola — Enter ejecuta · Esc cierra · ↑/↓ historial · Tab autocompleta'
             for (const text of lines)
                 for (const line of wrapLogLine(text, maxWidth))
                     logScroll.addView(logLine(line))
