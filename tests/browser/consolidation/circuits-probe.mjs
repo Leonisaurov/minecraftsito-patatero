@@ -736,6 +736,17 @@ async function main() {
             drained.ok === true && drained.stats.deferred === 0 && drained.stats.tick > budget1.tick,
             JSON.stringify(drained.stats))
 
+        // --- Comando /inspect (fachada circuits) ---
+        const inspectRes = await ev(`(async () => {
+          const sh = window.__game.shell
+          await sh.commands.execute('/inspect on')
+          const on = sh.circuits.inspect()
+          await sh.commands.execute('/inspect off')
+          const off = sh.circuits.inspect()
+          return { on, off }
+        })()`)
+        check('comando /inspect on|off activa la inspección de circuitos', inspectRes.on === true && inspectRes.off === false, JSON.stringify(inspectRes))
+
         const events = getEvents()
         check('sin excepciones JS durante la sonda', events.exception.length === 0,
             JSON.stringify(events.exception.slice(0, 3)))

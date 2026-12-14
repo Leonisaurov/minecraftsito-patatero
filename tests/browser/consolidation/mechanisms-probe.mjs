@@ -632,6 +632,14 @@ async function main() {
             }
         }
 
+        const doorDrop = await evaluate(`(async () => {
+          const blocks = await import('/assets/js/game/blocks.js')
+          const GA = await import('/assets/js/graphics/game_assets.js')
+          const d = blocks.dropFor(GA.BLOCKS['puerta-abierta'])
+          return d?.type?.name ?? d?.type?.id ?? null
+        })()`)
+        check('drop de puerta-abierta es el ítem puerta', doorDrop === 'puerta', String(doorDrop))
+
         const ev = getEvents()
         check('sin excepciones JS durante la sonda', ev.exception.length === 0, JSON.stringify(ev.exception.slice(0, 3)))
     } finally {

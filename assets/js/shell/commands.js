@@ -1421,6 +1421,31 @@ export function createCommands(options = {}) {
             run: (_args, ctx) => `Semilla: ${ctx.seed}`,
         })
 
+        registerCommand('inspect', {
+            usage: '/inspect [on|off]',
+            description: 'Activa o desactiva la inspección visual de circuitos (niveles, flujo y atascos).',
+            args: [{ name: 'estado', type: 'string', required: false, values: ['on', 'off'] }],
+            run: (args, _ctx) => {
+                const circuits = globalThis.__game?.shell?.circuits
+                if (!circuits || typeof circuits.setInspect !== 'function')
+                    return 'Circuitos no instalados en este mundo.'
+                const raw = String(args?.[0] ?? '').toLowerCase()
+                if (raw === 'on') {
+                    circuits.setInspect(true)
+                    return 'Inspección de circuitos: ACTIVADA.'
+                }
+                if (raw === 'off') {
+                    circuits.setInspect(false)
+                    return 'Inspección de circuitos: DESACTIVADA.'
+                }
+                if (raw)
+                    return `Uso: /inspect [on|off] (recibido: ${raw})`
+                const now = circuits.inspect?.() ?? circuits.stats?.().inspect
+                circuits.setInspect(now !== true)
+                return `Inspección de circuitos: ${circuits.inspect?.() ? 'ACTIVADA' : 'DESACTIVADA'}.`
+            },
+        })
+
         registerCommand('world', {
             usage: '/world',
             description: 'Muestra el mundo actual, su semilla y el delta de terreno.',

@@ -311,7 +311,16 @@ async function copperPage() {
     [{ type: B.GA.BLOCKS.air, amount: 0 }, { type: B.GA.BLOCKS.air, amount: 0 }, { type: B.GA.BLOCKS.air, amount: 0 }],
   ]
   const crafted = B.crafting.process_recipe(table)
+  // registerBlockMobility (API real) debe surtir efecto en movableFor
+  let mobilityForced = null, mobilityRestored = null
+  try {
+    B.api.registerBlockMobility?.('tronco', false)
+    mobilityForced = B.blocks.movableFor('tronco')
+    B.api.registerBlockMobility?.('tronco', true)
+    mobilityRestored = B.blocks.movableFor('tronco')
+  } catch {}
   return {
+    mobilityForced, mobilityRestored,
     first, deterministic: JSON.stringify(first) === JSON.stringify(again),
     dropId: drop?.type?.name ?? drop?.type?.id ?? null,
     smeltOut: smelt?.outputId ?? null,
@@ -663,6 +672,7 @@ try {
   check('cobre: mena determinista en semilla conocida (misma celda x2)', !!copper.first && copper.deterministic, JSON.stringify(copper))
   check('cobre: drop cobre-crudo y fundición a lingote-cobre', copper.dropId === 'cobre-crudo' && copper.smeltOut === 'lingote-cobre', JSON.stringify(copper))
   check('cobre: receta cable ×3 y movableFor', copper.cableId === 'cable' && copper.cableAmount === 3 && copper.movableTolva === false && copper.movableTierra === true, JSON.stringify(copper))
+  check('movilidad registrada por API surte efecto en movableFor (y se restaura)', copper.mobilityForced === false && copper.mobilityRestored === true, JSON.stringify(copper))
 
   const trans = await pageCall(transportSetup)
   check('tolva parada por señal (stub): no extrae con potencia', trans.signal.stoppedSource === 3 && trans.signal.stoppedDest === 0, JSON.stringify(trans.signal))

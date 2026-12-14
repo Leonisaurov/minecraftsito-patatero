@@ -92,7 +92,8 @@ function movableForId(id, x = null, y = null, hasState = false) {
     if (!id || id === 'air')
         return false
     try {
-        const reg = getRegistries()?.blockMobility?.[id]
+        const registry = getRegistries()
+        const reg = registry?.blockMobility?.[id] ?? registry?.blockMobilities?.[id]
         if (reg != null)
             return reg === true || reg?.movable === true
     } catch {}

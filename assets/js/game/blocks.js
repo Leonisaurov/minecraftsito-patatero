@@ -304,6 +304,10 @@ export function dropFor(block) {
         return ITEMS.papa ? { type: ITEMS.papa, amount: 1 } : null
     if (id === 'zanahoria-3')
         return ITEMS.zanahoria ? { type: ITEMS.zanahoria, amount: 1 } : null
+    // Puerta abierta al romperse suelta el ítem puerta (un solo ítem para
+    // ambos estados; el estado abierto es derivado, no otro objeto).
+    if (id === 'puerta-abierta')
+        return BLOCKS.puerta ? { type: BLOCKS.puerta, amount: 1 } : null
     // El suelo labrado vuelve a ser tierra al romperse (no se apila labrada:
     // se labra con la azada).
     if (id === 'labrada' || id === 'labrada-humeda')
@@ -335,8 +339,12 @@ export function movableFor(id) {
         return false
     try {
         const reg = getRegistries()
-        const declared = reg?.blockMobility?.[key] ?? reg?.mobilities?.[key] ??
-            reg?.blocks?.[key]?.movable
+        // registerBlockMobility (api.js) escribe blockMobilities con
+        // entradas {movable}; se aceptan también las claves singulares.
+        const declaredRaw = reg?.blockMobility?.[key] ?? reg?.mobilities?.[key] ??
+            reg?.blockMobilities?.[key] ?? reg?.blocks?.[key]?.movable
+        const declared = (declaredRaw && typeof declaredRaw === 'object')
+            ? declaredRaw.movable : declaredRaw
         if (declared != null && !IMMOBILE_IDS.has(key))
             return declared === true
     } catch {}
