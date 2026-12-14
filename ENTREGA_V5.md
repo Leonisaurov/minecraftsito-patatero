@@ -167,8 +167,10 @@ resultado en §12 y en `tests/results/logs/`. Suite nuevas: `font-bitmap`, `pers
   ejercitan y pasan en `consolidation-b`, `progression` (54/54 en la corrida anterior, misma
   build) y `b-*`. Siguiente vía concreta: sustituir los umbrales por esperas de estado en esas
   dos secuencias.
-- **CI**: run `49280528561` en `integrate-on-remote`.
-- **GitHub Pages**: run `49280528701` (publicado). El juego y `evidencias.html` responden 200 y
+- **CI**: run `49281976687` (commit `994891e`) en `integrate-on-remote`; el run anterior
+  (`49280528561`, mismo contenido de juego) terminó en rojo por las dos suites con flakiness de
+tiempo descritas arriba.
+- **GitHub Pages**: run `49281976554` (publicado, commit `994891e`). El juego y `evidencias.html` responden 200 y
   la sección V.5 con sus imágenes está servida desde
   `https://leonisaurov.github.io/minecraftsito-patatero/evidencias.html`.
 - **Ronda 3 de crítico**: verificó `tileAtExact` y las insignias; dejó como dudas la medición de
