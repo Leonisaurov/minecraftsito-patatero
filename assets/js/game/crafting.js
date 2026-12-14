@@ -327,8 +327,47 @@ export function listRecipes() {
             index,
             key: recipeKeyOf(scheme, result),
             scheme,
+            mod: entry.mod ?? 'core',
             result: { id: idOf(type) ?? null, type, amount: result.amount, durability: result.durability },
             ingredients,
         }
     })
+}
+
+/**
+ * Patrón normalizado de una receta para el libro: ids por celda y `null` en
+ * los huecos obligatorios. Es la MISMA definición que consume `matchRecipe`:
+ * aquí solo se proyecta, nunca se registra ni se reinterpreta.
+ */
+export function recipePattern(scheme) {
+    if (!Array.isArray(scheme)) {
+        const need = isEmptyNeed(scheme) ? null : (idOf(scheme) ?? scheme?.name ?? null)
+        return { rows: 1, cols: 1, cells: [[need]] }
+    }
+    const rows = scheme.length
+    const cols = scheme.reduce((max, row) =>
+        Math.max(max, Array.isArray(row) ? row.length : row == null ? 0 : 1), 0)
+    const cells = []
+    for (let y = 0; y < rows; y++) {
+        const row = scheme[y]
+        const line = []
+        for (let x = 0; x < cols; x++) {
+            const need = Array.isArray(row) ? row[x] : x === 0 ? row : null
+            line.push(isEmptyNeed(need) ? null : (idOf(need) ?? need?.name ?? null))
+        }
+        cells.push(line)
+    }
+    return { rows, cols, cells }
+}
+
+/**
+ * Recetas reales que CABEN en una rejilla de `size×size` con su patrón
+ * proyectado. El libro de recetas 2×2 y el de la mesa 3×3 usan esta única
+ * fuente (core + mods); no hay registro paralelo de recetas.
+ */
+export function recipesForGridSize(size = 3) {
+    const n = Math.max(1, Math.floor(Number(size) || 3))
+    return listRecipes()
+        .map(recipe => ({ ...recipe, pattern: recipePattern(recipe.scheme) }))
+        .filter(recipe => recipe.pattern.rows <= n && recipe.pattern.cols <= n)
 }
