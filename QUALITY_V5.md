@@ -17,9 +17,62 @@ Arnés de inspección: `/data/home/Develop/.tmp/pulido-V5/` (`insp.mjs`, guiones
 | Estado | Nº |
 |---|---|
 | Detectado / Reproducido | 12 |
-| En corrección | 0 |
-| Corregido | 0 |
-| Verificado | 0 |
+| En corrección | 8 (frentes A-D en marcha) |
+| Corregido | 7 |
+| Verificado | 3 |
+
+---
+
+## Correcciones de esta etapa (orquestador)
+
+### Q-V5-013 — El subsuelo era un agujero al cielo (P1, §16/§5)
+- **Reproducido**: excavar 5×4 teselas en `?world=debug` y mirar: el hueco mostraba
+  las montañas del fondo y el cielo (`results/70-cave.png`, `71-cave-surface.png`).
+  Cualquier túnel, pozo o cueva dejaba de leerse como interior.
+- **Causa**: la cámara no dibujaba pared de fondo; solo teselas y parallax.
+- **Solución**: pasada por columna que localiza la primera tesela sólida (o la línea de
+  superficie generada) y pinta una pared de subsuelo con la textura de tierra oscurecida
+  (patrón cacheado con `setTransform` a 1 tesela). Las teselas sólidas se dibujan encima.
+- **Prueba**: `71-cave-surface.png` (antes paisaje, después pared texturizada);
+  `etapa5-world-probe` 25/25; `circuits-probe` 50/50 (los sensores de luz no cambian).
+
+### Q-V5-014 — Partículas y luz dibujadas con doble transformación (P1, §17)
+- `particles.draw()` y `lighting.draw()` aplican su propio `normalize(offset, tile)`. Se
+  llamaban desde dentro del espacio de teselas de `Camera.draw`, así que la escala se
+  aplicaba dos veces: las partículas salían fuera de pantalla (`30-particles-above.png`,
+  sin nada visible) y la luz caía sobre otra zona. Ahora se dibujan con la transformación
+  deshecha, y las partículas convierten mundo→rejilla (`gx = x − rx + tile_offset_x`).
+  Verificado: `40-hearts-live.png` (corazones sobre el jugador), `circuits-probe`.
+
+### Q-V5-015 — Rejilla oscura de la luz sobre el cielo (P2)
+- El offscreen de luz se pintaba a 144 px por celda con `cell+1` de solape: cada borde de
+  tesela acumulaba alfa y dejaba una cuadrícula visible sobre el cielo
+  (`41-mining-crack.png`). Ahora es 1 px por celda y el blit interpola.
+  Además el aire abierto no se oscurece (dejaba una banda diagonal), sin cambiar el nivel
+  calculado para los sensores.
+
+### Q-V5-016 — Etiqueta de coordenadas y falta de pistas de interacción (P2, §23)
+- `camera.position_ui` mostraba «(−1.00, 13.00)» siempre en plena partida (pinta a
+  herramienta de depuración): pendiente de retirar por el Frente D.
+- Añadida etiqueta contextual bajo la mira («Abrir horno», «Hablar»…) con throttle de
+  120 ms y desvanecido: `50-hint-horno.png`.
+
+### Q-V5-017 — Estructuras que no se leían como construcciones (P2, §16)
+- La ruina tenía un muro escalonado con bloques flotantes; la mina era una galería
+  horizontal que solo funcionaba en ladera (en llano parecía un muro) y arrastraba un
+  relleno de tierra enorme; la casa compartía textura de pared y techo y medía 7 teselas
+  (no cabía en el viewport). Ver `60-struct-*.png`, `61-ruina-b.png`, `62-mina-vieja-0.png`.
+- Ahora: ruina con perfil de derrumbe, cascotes y vegetación; mina como pozo vertical con
+  escalera, marco de tronco, forro de piedra, vetas y cofre; casa con cimiento de piedra,
+  postes de tronco, techo de hojas y antorcha en el suelo; copas despejadas.
+- Pendiente: composición de la aldea (calles, plazas, silueta) — se revisará con el
+  frente de ingeniería/estructuras.
+
+### Q-V5-018 — Herramienta de apuntado obsoleta en el arnés (P2, §29)
+- Las sondas repetían `+2`/`+3` de la vista cuadrada; con la vista nueva apuntaban a otra
+  tesela y fallaban 8 suites (clics de mesa/bloque de comandos, minería, mecanismos).
+  `tests/lib/cdp.mjs` inyecta ahora `__tileScreen(bx, by)` y el mundo `debug` clava la
+  cámara en el jugador al cargar (el paneo desde x=0 rompía el apuntado inicial).
 
 ---
 
@@ -47,9 +100,10 @@ Arnés de inspección: `/data/home/Develop/.tmp/pulido-V5/` (`insp.mjs`, guiones
   muertos a cada lado; en 390×844 (vertical) el mundo ocupa 390×390 **arriba** y 454 px abajo vacíos.
 - **Causa**: viewport cuadrado heredado del diseño original.
 - **Solución**: viewport que llena la pantalla (mínimo 7 columnas × 5 filas), `cols`/`rows` en la
-  cámara, fondo a pantalla completa, y `tile_offset_x` separado del vertical.
-- **Pruebas**: capturas en 1920×1080 / 1366×768 / 844×390 / 390×844 / 768×1024 + física intacta.
-- **Estado**: Reproducido. **Responsable**: orquestador. **Revisor**: —
+  cámara, fondo a pantalla completa, y `tile_offset_x` separado del vertical. Hecho en `946248f`.
+- **Pruebas**: `res-*.png` a cinco resoluciones; `physics-verify` y `pointer-verify` PASS;
+  `world-probe`, `animals-probe`, `etapa5-world` PASS.
+- **Estado**: Corregido. **Responsable**: orquestador. **Revisor**: pendiente crítico.
 
 ## Q-V5-003 — HUD escalado por porcentaje de pantalla, no por tesela
 
@@ -69,9 +123,10 @@ Arnés de inspección: `/data/home/Develop/.tmp/pulido-V5/` (`insp.mjs`, guiones
 - **Evidencia anterior**: `30-particles-above.png` — `particles.burst(player.x, player.y+1.5, 'heart', 6)`
   no aparece en pantalla. `particles.js:draw()` hace `normalize(offset, tile)` + traslación fraccionaria,
   pero `drawOne` usa `p.x/p.y` (coordenadas de mundo) sin restar la cámara ni sumar `tile_offset`.
-- **Causa**: falta la conversión mundo→rejilla en el dibujo.
-- **Solución**: pendiente (orquestador, junto con Q-V5-002).
-- **Estado**: Reproducido. **Responsable**: orquestador. **Revisor**: —
+- **Causa**: falta la conversión mundo→rejilla en el dibujo, y el host se invocaba dentro de la
+  transformación de teselas (doble `normalize`).
+- **Solución**: hecha en `946248f` + `dfa4631` (ver Q-V5-014).
+- **Estado**: Corregido. **Responsable**: orquestador. **Revisor**: pendiente crítico.
 
 ## Q-V5-005 — Etiqueta de coordenadas del jugador siempre visible
 
