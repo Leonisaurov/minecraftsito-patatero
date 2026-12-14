@@ -42,15 +42,18 @@
                         if (e.name === 'first-contentful-paint') mark('fcp')
                 }).observe({ type: 'paint', buffered: true })
             } catch (_) {}
-            let rects = 0
+            let mainCanvas = null
+            const isMain = () => {
+                if (!mainCanvas) mainCanvas = document.querySelector('canvas')
+                return !!mainCanvas
+            }
             const proto = CanvasRenderingContext2D.prototype
             for (const fn of ['clearRect', 'drawImage']) {
                 const orig = proto[fn]
                 proto[fn] = function (...args) {
-                    if (this.canvas?.tagName === 'CANVAS' && this.canvas.isConnected &&
-                        this.canvas === document.querySelector('canvas') && fn === 'clearRect') {
-                        if (++rects === 1) mark('firstCanvas')
-                        if (window.__game && M.worldReady == null) mark('worldReady')
+                    if (this.canvas && isMain() && this.canvas === mainCanvas && this.canvas.isConnected) {
+                        if (M.firstCanvas == null) mark('firstCanvas')
+                        if (fn === 'clearRect' && window.__game && M.worldReady == null) mark('worldReady')
                     }
                     return orig.apply(this, args)
                 }

@@ -9,7 +9,7 @@
 //      activo, isUiBlocking() false y splash retirado)
 // Sin dependencias. Escribe tests/results/boot-phases-<tag>.json y una tabla.
 //   node tests/boot-phases.mjs http://127.0.0.1:8801/ v6 [N]
-import { launch, navigate, evaluate, waitFor, sleep, close, OUT } from './lib/cdp.mjs'
+import { launch, evaluate, waitFor, send, sleep, close, OUT } from './lib/cdp.mjs'
 import { mkdtempSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -36,7 +36,10 @@ async function oneRun(i) {
   const profile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/v6/a/boot-profile-'))
   await launch({ url: 'about:blank', width: 1280, height: 720, profile })
   try {
-    await navigate(URL)
+    // Page.navigate directo: `navigate()` espera readyState=complete, que
+    // incluye módulos con top-level await y puede exceder su plazo con caché
+    // fría. Aquí la espera es por ESTADO de la marca interactiva.
+    await send('Page.navigate', { url: URL })
     // Espera de ESTADO: la marca interactiva la pone el bucle real, no un sleep.
     await waitFor('window.__bootMarks?.interactive != null', 45000).catch(() => {})
     await sleep(250)

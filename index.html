@@ -40,12 +40,16 @@
                         if (e.name === 'first-contentful-paint') mark('fcp')
                 }).observe({ type: 'paint', buffered: true })
             } catch (_) {}
+            let mainCanvas = null
+            const isMain = () => {
+                if (!mainCanvas) mainCanvas = document.querySelector('canvas')
+                return !!mainCanvas
+            }
             const proto = CanvasRenderingContext2D.prototype
             for (const fn of ['clearRect', 'drawImage']) {
                 const orig = proto[fn]
                 proto[fn] = function (...args) {
-                    if (fn === 'clearRect' && this.canvas?.tagName === 'CANVAS' &&
-                        this.canvas.isConnected && this.canvas === document.querySelector('canvas'))
+                    if (this.canvas && isMain() && this.canvas === mainCanvas && this.canvas.isConnected)
                         mark('firstCanvas')
                     return orig.apply(this, args)
                 }
