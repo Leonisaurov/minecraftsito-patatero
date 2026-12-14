@@ -4,7 +4,7 @@
 //   CHROME_PATH     ruta al ejecutable de Chromium/Chrome
 //   MCP_TEST_OUT    directorio de resultados (defecto: <repo>/tests/results)
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import path from 'node:path'
@@ -40,6 +40,58 @@ export const clearEvents = () => {
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+/**
+ * Q-V5-010: cada perfil de Chromium pesa ~100 MB. Al matar una suite por
+ * timeout o con una excepción no capturada no se llama a close(), y el perfil
+ * queda huérfano. Limpieza síncrona en PROCESS_ON_EXIT/uncaught y barrido de
+ * perfiles cuyo PID ya no vive al arrancar un launch (o el runner).
+ */
+function removeProfile(profile) {
+  if (!profile) return
+  try { rmSync(profile, { recursive: true, force: true }) } catch {}
+}
+
+export function cleanupSync() {
+  try { child?.kill('SIGKILL') } catch {}
+  child = null
+  try { ws?.close() } catch {}
+  ws = null
+  removeProfile(currentProfile)
+  currentProfile = null
+}
+
+function alivePid(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' }
+}
+
+export function sweepOrphanProfiles(outDir = OUT) {
+  let removed = 0
+  try {
+    for (const name of readdirSync(outDir)) {
+      const m = /^chrome-profile-(\d+)$/.exec(name)
+      if (!m) continue
+      const pid = Number(m[1])
+      if (pid === process.pid || alivePid(pid)) continue
+      removeProfile(`${outDir}/${name}`)
+      removed++
+    }
+  } catch {}
+  return removed
+}
+
+process.on('exit', cleanupSync)
+process.on('uncaughtException', err => {
+  console.error('[cdp] excepción no capturada:', err?.stack ?? err)
+  cleanupSync()
+  process.exit(1)
+})
+process.on('unhandledRejection', err => {
+  console.error('[cdp] rechazo no manejado:', err?.stack ?? err)
+  cleanupSync()
+  process.exit(1)
+})
+
 async function freePort() {
   const server = net.createServer()
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -73,6 +125,7 @@ export async function launch({
   profile = null,
 } = {}) {
   endpoint = port ?? await freePort()
+  sweepOrphanProfiles(OUT)
   profile ??= path.join(OUT, `chrome-profile-${process.pid}`)
   currentProfile = profile
   await mkdir(profile, { recursive: true })
@@ -265,16 +318,8 @@ export async function click(x, y) {
 }
 
 export async function close() {
-  try { ws?.close() } catch {}
-  try { child?.kill('SIGTERM') } catch {}
-  ws = null
-  child = null
-  // El perfil de Chromium pesa decenas de MB por suite: sin limpieza el
-  // disco de CI/desarrollo se llena de perfiles huérfanos.
-  if (currentProfile) {
-    const { rm } = await import('node:fs/promises')
-    await sleep(300)
-    try { await rm(currentProfile, { recursive: true, force: true }) } catch {}
-    currentProfile = null
-  }
+  // SIGKILL (timeout del runner) no dispara 'exit'; en ese caso el barrido de
+  // launch() se encarga. Aquí sí hay cierre cooperativo.
+  await sleep(300)
+  cleanupSync()
 }

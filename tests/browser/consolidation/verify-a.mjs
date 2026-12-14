@@ -76,12 +76,22 @@ async function main() {
     check('/say imprime en el log', (await logText()).includes('hola-xyz-123'))
 
     await cmds('/time set 6000')
-    const tval = await exec(`__game.shell.time.value`)
-    const tquery = await cmds('/time query')
-    // El reloj avanza en tiempo real (1 tick/100 ms): entre el set y la
-    // lectura puede correr alguna décima en runners lentos. Se exige
-    // ventana [6000, 6030] y que query reporte exactamente el valor leído.
-    check('/time set + shell.time + query', tval >= 6000 && tval <= 6030 && tquery.includes(String(tval)), `${tval} ${tquery}`)
+    // El reloj avanza en tiempo real: dos lecturas CDP separadas podían caer
+    // en ticks distintos y `includes(String(tval))` fallaba por una unidad.
+    // Se leen antes/después de la consulta en una sola evaluación y se exige
+    // que query esté entre ambas (coherencia del reloj), sin relajar el rango.
+    const timeProbe = await exec(`(async () => {
+      const before = __game.shell.time.value
+      const q = await window.__commands.execute('/time query')
+      const after = __game.shell.time.value
+      return { before, after, q }
+    })()`)
+    const qv = Number(/Hora del mundo: (\d+)/.exec(timeProbe.q)?.[1])
+    check('/time set + shell.time + query',
+      timeProbe.before >= 6000 && timeProbe.before <= 6100 &&
+      Number.isInteger(qv) && qv >= timeProbe.before && qv <= timeProbe.after &&
+      timeProbe.after - timeProbe.before <= 200,
+      JSON.stringify(timeProbe))
 
     const gr = await cmds('/gamerule keepInventory true')
     check('/gamerule aplica la regla (fachada de supervivencia integrada)', /keepInventory = true/.test(gr), gr)

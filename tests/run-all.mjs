@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sweepOrphanProfiles } from './lib/cdp.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = process.env.MCP_TEST_PORT ?? '8977'
@@ -76,7 +77,10 @@ let failures = 0
 try {
   if (!await waitServer(BASE + '/index.html'))
     throw new Error(`servidor no respondió en ${BASE}`)
+  // Q-V5-010: los perfiles de suites matadas por timeout no reciben close().
+  const swept = sweepOrphanProfiles()
   console.log(`servidor de pruebas en ${BASE} (raíz: ${ROOT})`)
+  if (swept) console.log(`barrido de perfiles huérfanos: ${swept} eliminados`)
   let logIndex = 0
   for (const [name, args] of SUITES) {
     process.stdout.write(`… ${name}: `)

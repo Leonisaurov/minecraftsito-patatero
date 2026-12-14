@@ -6,7 +6,11 @@ const OUT = new URL('../../results/', import.meta.url).pathname
 await launch({ url: 'about:blank', width: 1280, height: 800 })
 await navigate(BASE + 'game.html?world=debug')
 await waitFor('Boolean(window.__game?.shell?.workbench && window.__game?.shell?.chest)', 20000)
-await sleep(600)
+// La cámara interpola desde el origen hasta el spawn: si el clic se calcula
+// antes de que asiente, cae fuera de pantalla (flake histórico de esta sonda).
+await waitFor(`(Math.abs(__game.frame.camera.position.x - __game.frame.player.position.x) < 0.05 &&
+  Math.abs(__game.frame.camera.position.y - __game.frame.player.position.y) < 0.05)`, 15000)
+await sleep(150)
 const coords = await evaluate(`(async () => {
   const shell = window.__game.shell
   const { Cord } = await import('/assets/js/ui/measures/cord.js')
@@ -15,10 +19,9 @@ const coords = await evaluate(`(async () => {
   const t = { x: Math.floor(s.player.x) + 2, y: Math.floor(s.player.y) }
   shell.map.set_map(new Cord(t.x, t.y), BLOCKS.trabajo)
   const cam = shell.camera
-  const px = cam.position.x, rx = Math.floor(px), ry = Math.floor(cam.position.y)
-  const tx = px < 0 ? ((-px % 1) === 0 ? 0 : (-px % 1) - 1) : -(px % 1)
-  const gx = t.x - rx + cam.tile_offset + tx
-  const gy = ry - t.y + cam.tile_offset + (cam.position.y % 1)
+  // Mapeo canónico (CONTRATO_V5 §1): columna = bx - floor(cam.x) + tile_offset_x.
+  const gx = t.x - Math.floor(cam.position.x) + cam.tile_offset_x
+  const gy = Math.floor(cam.position.y) - t.y + cam.tile_offset
   return { x: cam.offset.x + (gx + 0.5) * cam.tile_size, y: cam.offset.y + (gy + 0.5) * cam.tile_size, tile: t }
 })()`)
 await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: coords.x, y: coords.y })
