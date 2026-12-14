@@ -188,6 +188,18 @@ export function tryInteract(player, tile) {
 const MIN_COLS = 7
 const MIN_ROWS = 5
 
+/** Bloques que NO delimitan la superficie del terreno (no abren subsuelo). */
+const NON_GROUND = new Set([
+    'air', 'hojas', 'arbusto', 'flor', 'flor-azul', 'flor-amarilla', 'cat-flower',
+    'trigo', 'trigo-2', 'trigo-3', 'trigo-4', 'semilla-trigo', 'semilla-papa',
+    'papa-1', 'papa-2', 'papa-3', 'zanahoria-1', 'zanahoria-2', 'zanahoria-3',
+    'papa-silvestre', 'ladder', 'agua', 'antorcha', 'cama', 'puerta-abierta',
+    'piedra-suelta', 'cable', 'cable-h', 'cable-v', 'cable-x', 'palanca', 'boton',
+    'placa-presion', 'lampara-senal', 'lampara-senal-encendida', 'fuente-senal',
+    'repetidor', 'inversor', 'compuerta-and', 'compuerta-or', 'compuerta-xor',
+    'memoria-sr', 'contador', 'comparador', 'temporizador', 'detector-flanco',
+])
+
 /**
  * Etiqueta de interacción: qué hace el clic derecho sobre lo que apuntas.
  * Sin esto el jugador nuevo no sabe que el horno, el cofre, la mesa, la puerta
@@ -351,9 +363,11 @@ export class Camera extends Entity {
                 for (let y = -1; y <= rows; y++) {
                     const by = ry - y + this.tile_offset
                     const id = idOf(this.map.getXY(bx, by))
-                    // Las copas de los árboles no son "suelo": si contaran,
-                    // toda la franja bajo un árbol se pintaba como subsuelo.
-                    if (id !== 'air' && id !== 'hojas') {
+                    // Solo cuenta el "suelo": plantas, muebles, cables y
+                    // antorchas no delimitan la superficie; si contaran, la
+                    // franja bajo un trigal o un árbol se pintaba como
+                    // subsuelo (una caja negra junto al terreno).
+                    if (!NON_GROUND.has(id)) {
                         topRow = y
                         break
                     }
