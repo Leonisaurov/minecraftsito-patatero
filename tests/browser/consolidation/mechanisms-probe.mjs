@@ -429,7 +429,12 @@ async function main() {
           await new Promise(r => setTimeout(r, 400))
           const aim = window.__tileScreen(120, 8)
           inp.mouse.x = aim.x; inp.mouse.y = aim.y; inp.mouse.inside = true
-          await new Promise(r => setTimeout(r, 250))
+          // La cámara puede seguir asentando tras __teleport: se espera a que
+          // el puntero seleccione la tesela prevista antes de pulsar.
+          await new Promise(r => { const t0 = performance.now(); const tick = () => {
+            if ((cam.selected_tile.x === 120 && cam.selected_tile.y === 8) || performance.now() - t0 > 2500) return r(true)
+            setTimeout(tick, 80)
+          }; tick() })
           const sel = { x: cam.selected_tile.x, y: cam.selected_tile.y }
           player.inventory.add_item(__assets.ITEMS.llave, 1)
           let llaveEntry = null, trigoEntry = null
