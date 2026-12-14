@@ -175,10 +175,23 @@ Resultados sueltos verificados en este worktree: `consolidation-a` 31/31,
 `fuga-probe` PASS, `font-bitmap-verify` PASS (9 desviaciones documentadas de
 caracteres sólo en comentarios), `persistence-v5` 8/8.
 
-**Batería completa pendiente del orquestador por saturación de la máquina.**
-Las dos corridas de `MCP_TEST_PORT=8901 tcr -c 4 -m 4G node tests/run-all.mjs`
-lanzadas aquí (10 y 5 suites en fallo) coincidieron con 5 `run-all` en
-paralelo, 91 procesos de Chromium y load average 16 sobre 8 hilos: los fallos
-de `progression`, `agriculture`, `animals`, `circuits` y `physics` son
-contención (timeouts y reloj de juego avanzando a destiempo), no regresiones
-confirmadas. El orquestador la ejecutará en solitario al integrar.
+Las corridas lanzadas dentro del worktree de un frente (10 y 5 suites en fallo)
+coincidieron con varias baterías en paralelo — hasta 91 procesos de Chromium y
+load average 16 sobre 8 hilos —: `progression`, `agriculture`, `animals`,
+`circuits` y `physics` fallaban por contención (timeouts de 600 s y reloj de
+juego avanzando a destiempo), no por regresiones. **Lección operativa: una sola
+batería a la vez**; con el resto de frentes parados, las mismas suites pasan.
+
+## Suites de la Etapa V.5 en `run-all.mjs`
+
+La batería integrada pasa de 24 a **31 suites**: se añaden `font-bitmap`
+(subconjunto de la fuente verificado por bitmap), `persistence` (export/import,
+JSON corrupto, versión futura, cuota llena, `pagehide`, tránsito huérfano),
+`touch` (multitáctil CDP, tamaños de objetivo, punteros retenidos), `feel`
+(apuntado exacto, coyote/buffer, contorno filtrado), `stairs` (subida real de
+escaleras por entidades), `combat` (alcance, cooldown, retroceso, LOS) y
+`survival-feel` (drenaje de hambre medido). `perf-v5.mjs` y `long-session-v5.mjs`
+siguen siendo benchmarks (JSON, no PASS/FAIL) y se corren a mano.
+
+El detalle de cada sonda nueva está en el informe de su frente
+(`evidence/<a|b|c|d>/INFORME.md`) y en `QUALITY_V5.md`.
