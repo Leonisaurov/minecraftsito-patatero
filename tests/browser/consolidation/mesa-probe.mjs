@@ -6,7 +6,11 @@ const OUT = new URL('../../results/', import.meta.url).pathname
 await launch({ url: 'about:blank', width: 1280, height: 800 })
 await navigate(BASE + 'game.html?world=debug')
 await waitFor('Boolean(window.__game?.shell?.workbench && window.__game?.shell?.chest)', 20000)
-await sleep(600)
+// La cámara interpola desde el origen hasta el spawn: si el clic se calcula
+// antes de que asiente, cae fuera de pantalla (flake histórico de esta sonda).
+await waitFor(`(Math.abs(__game.frame.camera.position.x - __game.frame.player.position.x) < 0.05 &&
+  Math.abs(__game.frame.camera.position.y - __game.frame.player.position.y) < 0.05)`, 15000)
+await sleep(150)
 const coords = await evaluate(`(async () => {
   const shell = window.__game.shell
   const { Cord } = await import('/assets/js/ui/measures/cord.js')
@@ -14,6 +18,7 @@ const coords = await evaluate(`(async () => {
   const s = window.__game.snapshot()
   const t = { x: Math.floor(s.player.x) + 2, y: Math.floor(s.player.y) }
   shell.map.set_map(new Cord(t.x, t.y), BLOCKS.trabajo)
+  // Inversa exacta de Camera.draw, inyectada por tests/lib/cdp.mjs.
   const aim = window.__tileScreen(t.x, t.y)
   return { x: aim.x, y: aim.y, tile: t }
 })()`)

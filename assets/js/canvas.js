@@ -63,11 +63,25 @@ export function setInit(init) {
 export let rawDt = 0
 export let lastDt = 0
 
+let updateStarted = false
 export async function setUpdate(update) {
-    await AreImagesLoaded()
-    await AreFontsLoaded()
+    if (updateStarted)
+        return
+    updateStarted = true
+
+    // Q-V5-001: el bucle arranca sin esperar a las ~140 texturas ni a la
+    // fuente. `draw_image` ya descarta imágenes sin cargar, así que el cielo y
+    // la escena se pintan desde el primer frame; las texturas aparecen cuando
+    // llegan. El splash se retira en cuanto hay un frame real: antes el body
+    // y el propio splash mantienen el tema, nunca una pantalla blanca.
+    // La promesa sigue devolviéndose para quien awaits setUpdate().
+    const ready = Promise.all([AreImagesLoaded(), AreFontsLoaded()]).catch(() => {})
+
+    if (init_fn)
+        init_fn()
 
     let lastTime = null
+    let firstFrameDone = false
     const wrapper = (time) => {
         if (lastTime === null) {
             rawDt = 0
@@ -80,12 +94,14 @@ export async function setUpdate(update) {
             update(lastDt)
             lastTime = time
         }
+        if (!firstFrameDone) {
+            firstFrameDone = true
+            document.documentElement.dataset.boot = 'ready'
+        }
         requestAnimationFrame(wrapper)
     }
-
-    if (init_fn)
-        init_fn()
     wrapper()
+    await ready
 }
 
 export function draw_image(img, x, y, h, w) {

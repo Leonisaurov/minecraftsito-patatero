@@ -12,9 +12,24 @@
 
         <link rel="icon" href="favicon.ico">
         <link rel="stylesheet" href="assets/styles/main.css">
+        <!-- Q-V5-001: contenido propio desde el primer frame, antes de que el
+             grafo de módulos y las texturas terminen de cargarse. El fondo del
+             documento evita el blanco incluso si el canvas aún no ha pintado. -->
+        <style>
+            html, body { background: #aff0f0; }
+            #boot-splash {
+                position: fixed; inset: 0; z-index: 4; pointer-events: none;
+                display: flex; align-items: center; justify-content: center;
+                background: #aff0f0; color: #333;
+                font: 16px/1.5 ui-monospace, "Courier New", monospace;
+                letter-spacing: .06em;
+            }
+            html[data-boot="ready"] #boot-splash { display: none; }
+        </style>
     </head>
     <body>
         <canvas role="application" aria-label="Menú de Minecraftsito Patatero">Tu navegador no puede mostrar el juego: actualízalo o usa uno reciente con lienzo (canvas) compatible.</canvas>
+        <div id="boot-splash" aria-hidden="true">Cargando Minecraftsito Patatero…</div>
         <div class="test-badge" aria-hidden="true">Versión de pruebas — integrate-on-remote</div>
         <a class="test-badge-link" href="evidencias.html">Evidencias Etapa V</a>
         <noscript><p>Minecraftsito Patatero necesita JavaScript para funcionar: actívalo en los ajustes del navegador y recarga la página.</p></noscript>

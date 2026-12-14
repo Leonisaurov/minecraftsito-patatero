@@ -2,7 +2,8 @@
 
 // Único dueño de la persistencia de mundos. En assets/js sólo este archivo
 // menciona la clave: worlds.js, edits.js y game-shell.js importan de aquí.
-import { readVersioned, writeVersioned, registerSchema, readRaw } from './storage.js'
+import { readVersioned, writeVersioned, registerSchema, readRaw, writeRaw,
+    removeRaw, listRawKeys } from './storage.js'
 
 export const WORLDS_KEY = 'mcp.worlds.v1'
 
@@ -60,7 +61,137 @@ export function exists(id) {
         state.worlds.some(world => world && world.id === id)
 }
 
+/* -------------------------------------------------------------------------
+ * Exportación/importación de un mundo completo (§26). Formato own, sin
+ * dependencias: {format:'mcp-world', version:1, world, data:{sufijo: raw}}.
+ * `data` conserva los payloads crudos y versionados de TODAS las claves
+ * `mcp.world.<subsistema>.<id>` (edits, survival, furnaces, cofres, mesas,
+ * circuits, entities…). El mundo `debug` no se exporta: es efímero.
+ * ---------------------------------------------------------------------- */
+export const WORLD_EXPORT_FORMAT = 'mcp-world'
+export const WORLD_EXPORT_VERSION = 1
+
+function collectWorldData(id) {
+    const out = {}
+    const prefix = 'mcp.world.'
+    const suffix = `.${id}`
+    for (const key of listRawKeys()) {
+        if (!key.startsWith(prefix) || !key.endsWith(suffix))
+            continue
+        if (key.includes('.corrupt.'))
+            continue
+        const raw = readRaw(key)
+        if (raw != null)
+            out[key.slice(prefix.length, -suffix.length)] = raw
+    }
+    return out
+}
+
+function rewriteIds(value, oldId, newId) {
+    if (typeof value === 'string')
+        return value === oldId ? newId : value
+    if (Array.isArray(value))
+        return value.map(item => rewriteIds(item, oldId, newId))
+    if (value && typeof value === 'object') {
+        const out = {}
+        for (const key of Object.keys(value))
+            out[key] = rewriteIds(value[key], oldId, newId)
+        return out
+    }
+    return value
+}
+
+/** Cadena JSON autocontenida, o null si el mundo no existe / es efímero. */
+export function exportWorld(id) {
+    if (typeof id !== 'string' || !id || id === 'debug')
+        return null
+    const state = readWorlds()
+    const world = state?.worlds?.find(item => item && item.id === id)
+    if (!world)
+        return null
+    const payload = {
+        format: WORLD_EXPORT_FORMAT,
+        version: WORLD_EXPORT_VERSION,
+        exportedAt: new Date().toISOString(),
+        world: JSON.parse(JSON.stringify(world)),
+        data: collectWorldData(id),
+    }
+    return JSON.stringify(payload)
+}
+
+/**
+ * Importa un mundo exportado. Nunca sobrescribe otro mundo: si el id ya
+ * existe se genera uno nuevo. Devuelve {ok, id, keys} o {ok:false, error}.
+ * Una versión futura, un JSON corrupto o una cuota llena se rechazan sin
+ * dejar medias escrituras (rollback de las claves creadas).
+ */
+export function importWorld(text) {
+    let payload
+    try { payload = typeof text === 'string' ? JSON.parse(text) : text } catch {
+        return { ok: false, error: 'JSON inválido' }
+    }
+    if (!payload || payload.format !== WORLD_EXPORT_FORMAT)
+        return { ok: false, error: 'formato de mundo desconocido' }
+    if (!Number.isInteger(payload.version) || payload.version > WORLD_EXPORT_VERSION)
+        return { ok: false, error: `versión futura (${payload.version}) no soportada` }
+    if (payload.version < 1)
+        return { ok: false, error: 'versión de export inválida' }
+    const src = payload.world
+    if (!src || typeof src.id !== 'string' || !src.id || typeof src.name !== 'string')
+        return { ok: false, error: 'metadatos del mundo incompletos' }
+    if (!payload.data || typeof payload.data !== 'object' || Array.isArray(payload.data))
+        return { ok: false, error: 'bloque data inválido' }
+    for (const [suffix, raw] of Object.entries(payload.data)) {
+        if (typeof suffix !== 'string' || !/^[a-z0-9-]+$/.test(suffix) || typeof raw !== 'string')
+            return { ok: false, error: `entrada data inválida: ${suffix}` }
+    }
+    const state = readWorlds()
+    if (!state || !Array.isArray(state.worlds))
+        return { ok: false, error: 'registro de mundos no legible' }
+    const declared = readVersioned(WORLDS_KEY)
+    if (declared.status === 'future')
+        return { ok: false, error: 'registro de mundos en versión futura' }
+    let id = src.id
+    for (let n = 2; state.worlds.some(w => w && w.id === id); n++)
+        id = `${src.id}-import-${n}`
+    const newWorld = rewriteIds({ ...src, id }, src.id, id)
+    const written = []
+    for (const [suffix, raw] of Object.entries(payload.data)) {
+        const key = `mcp.world.${suffix}.${id}`
+        let value = raw
+        try { value = JSON.stringify(rewriteIds(JSON.parse(raw), src.id, id)) } catch {}
+        if (!writeRaw(key, value)) {
+            for (const w of written)
+                removeRaw(w)
+            return { ok: false, error: 'localStorage lleno: import cancelado' }
+        }
+        written.push(key)
+    }
+    const next = { ...state, worlds: [...state.worlds, newWorld] }
+    if (!writeWorlds(next)) {
+        for (const w of written)
+            removeRaw(w)
+        return { ok: false, error: 'no se pudo registrar el mundo importado' }
+    }
+    return { ok: true, id, keys: written.length }
+}
+
+/**
+ * Publicación opt-in en la facade del juego. El botón de la lista de mundos
+ * (Frente D) importa este módulo y llama a installWorldTransfer(__game.shell);
+ * así el núcleo no tiene que editar game-shell.js (propiedad del orquestador).
+ */
+export function installWorldTransfer(shell = globalThis.__game?.shell) {
+    if (!shell || typeof shell !== 'object')
+        return null
+    shell.exportWorld = exportWorld
+    shell.importWorld = importWorld
+    return shell
+}
+
 export const worldStore = {
     WORLDS_KEY, read, write, readWorlds, writeWorlds, exists,
+    exportWorld, importWorld, installWorldTransfer,
+    WORLD_EXPORT_FORMAT, WORLD_EXPORT_VERSION,
 }
 export default worldStore
