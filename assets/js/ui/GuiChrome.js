@@ -9,6 +9,7 @@
 import { ctx } from "../canvas.js"
 import TextView from "./TextView.js"
 import { setRect } from "./setRect.js"
+import { ALIGN } from "./View.js"
 
 export const GUI_TITLE_STYLE = Object.freeze({
     // Paleta de la banda «MOCHILA» del inventario: la cabecera de horno,
@@ -21,6 +22,13 @@ export const GUI_TITLE_STYLE = Object.freeze({
 
 /** Banda de título: se dibuja antes del texto para no taparlo. */
 export class GuiTitle extends TextView {
+    constructor(opts = {}) {
+        // La cabecera siempre va centrada en su banda: era el único texto del
+        // HUD que quedaba alineado a la izquierda y rompía la simetría de la
+        // cabecera del inventario.
+        super({ ...opts, align: opts.align ?? [ALIGN.CENTER_HORIZONTAL] })
+    }
+
     draw() {
         const { x, y } = this.position
         const w = Math.max(0, this.size.x)
