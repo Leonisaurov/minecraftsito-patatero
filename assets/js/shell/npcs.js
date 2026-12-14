@@ -730,6 +730,10 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
         },
         onDialogRequest: null,
         onInteract: null,
+        // Pausa de IA para arneses que prueban el terreno primitivo sin
+        // interferencia de habitantes (no afecta a partidas normales).
+        setPaused(on) { npcsPaused = on !== false; return npcsPaused },
+        get paused() { return npcsPaused },
         installDemoNavegacion(ctx = {}) {
             return installDemoNavegacion({ map: theMap, world, camera, entities: entitiesFacade, npcs: facade, player: playerNow(), ...ctx })
         },
@@ -755,8 +759,11 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
         try { host.rehydrateOrphans?.() } catch {}
     }
 
+    let npcsPaused = false
     function onFrame(frameCtx) {
         if (frameCtx?.phase !== 'after')
+            return
+        if (npcsPaused)
             return
         regionAcc += Math.max(0, Number(frameCtx.dt) || 0)
         if (regionAcc >= 1) {
@@ -764,7 +771,9 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
             regionTick()
         }
         // Interact por diálogo (patrón horno): flanco de clic derecho, sin
-        // UI bloqueante, jugador a <3.5 y cursor sobre bbox+1 del NPC.
+        // UI bloqueante, jugador a <3.5 y cursor SOBRE el sprite del NPC
+        // (bbox exacto, sin margen: con +1, colocar un bloque junto a un
+        // aldeano abría el diálogo y robaba el clic — crítico integración).
         const down = !!keys.mouseRight
         try {
             const cam = frameCtx.camera ?? camera
@@ -780,8 +789,8 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
                     const ic = centerOf(inst)
                     if (Math.hypot(ic.x - pc.x, ic.y - pc.y) >= 3.5)
                         continue
-                    const x0 = Math.floor(inst.x) - 1, x1 = Math.floor(inst.x + inst.w - 1e-4) + 1
-                    const y0 = Math.floor(inst.y) - 1, y1 = Math.floor(inst.y + inst.h - 1e-4) + 1
+                    const x0 = Math.floor(inst.x), x1 = Math.floor(inst.x + inst.w - 1e-4)
+                    const y0 = Math.floor(inst.y), y1 = Math.floor(inst.y + inst.h - 1e-4)
                     if (selected.x >= x0 && selected.x <= x1 && selected.y >= y0 && selected.y <= y1) {
                         const interact = entitiesFacade?.interact ?? ((uid, extra) => host.interact(uid, extra))
                         interact(inst.uid, { via: 'dialogue' })

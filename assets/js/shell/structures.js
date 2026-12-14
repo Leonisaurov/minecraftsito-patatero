@@ -546,6 +546,22 @@ export function installStructures({
         }
         if (!manual) {
             const f = footprintOf(placement)
+            // Nunca construir SOBRE el jugador: si su rect solapa la huella,
+            // se difiere (la colocación queda built:false y scanNow la
+            // reintenta cuando la zona quede libre). Sin esto, nivelar el
+            // terreno empujaba/enterraba al jugador (y rompía arneses de
+            // puntero que trabajan en la parcela).
+            try {
+                const pp = player?.position, ps = player?.size
+                if (pp && Number.isFinite(pp.x) && Number.isFinite(pp.y)) {
+                    const pr = {
+                        x0: pp.x, x1: pp.x + (ps?.x ?? 1),
+                        y0: pp.y, y1: pp.y + (ps?.y ?? 1),
+                    }
+                    if (rectsOverlap(pr, f))
+                        return placement
+                }
+            } catch {}
             const overlaps = placements.find(p => p !== placement && p.built &&
                 rectsOverlap(f, footprintOf(p)))
             if (overlaps) {
@@ -639,8 +655,18 @@ export function installStructures({
                         if (!cand)
                             continue
                         const id = `${structId}@${rx},${ry}`
-                        if (byId.has(id))
+                        const existing = byId.get(id)
+                        if (existing) {
+                            // Reintentar las diferidas (p. ej. jugador en la
+                            // huella al primer escaneo): si sigue ocupada,
+                            // materialize devuelve sin construir y se sigue.
+                            if (!existing.built && !existing.skipped) {
+                                const retried = materialize(existing)
+                                if (retried?.built || retried?.skipped)
+                                    return retried
+                            }
                             continue
+                        }
                         const placement = {
                             id, structId, rx, ry, x: cand.x, y: surfaceY(cand.x),
                             seedStr: `${worldSeed}|${structId}|${rx},${ry}|s${STRUCTURES_VERSION}`,
@@ -677,7 +703,8 @@ export function installStructures({
     }
     try { drainLootPending() } catch {}
 
-    const scanTimer = setInterval(() => { try { scanNow() } catch {} }, SCAN_MS)
+    let autoScan = true
+    const scanTimer = setInterval(() => { try { if (autoScan) scanNow() } catch {} }, SCAN_MS)
     try { scanTimer?.unref?.() } catch {}
 
     const facade = {
@@ -694,6 +721,8 @@ export function installStructures({
         placements: () => placements.map(p => ({ ...p })),
         getPlacement: id => byId.get(id) ?? null,
         drainLootPending,
+        setAutoScan(on) { autoScan = on !== false; return autoScan },
+        get autoScan() { return autoScan },
         save,
         dispose() {
             disposed = true

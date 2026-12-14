@@ -60,6 +60,13 @@ const snap = async f => {
 }
 
 async function mouseTile(tile) {
+  // Etapa V: un aldeano cruzando puede abrir el diálogo al colocar un
+  // bloque (clic derecho junto a él); la vista bloquea el mundo y congela
+  // la mira. Antes de apuntar se cierra cualquier vista abierta.
+  await page(`(() => { const vs = window.__A.shell.overlay?.views ?? []
+    for (const v of vs) { if (v?.isOpen && typeof v.hide === 'function') v.hide() }
+    return true })()`).catch(() => {})
+
   await waitUntil(() => page(`(() => { const c = window.__A.camera, p = window.__A.player.position
     return Math.abs(c.position.x - p.x) < 0.08 && Math.abs(c.position.y - p.y) < 0.08 })()`),
     4000, 'cámara asentada').catch(() => {})
@@ -81,7 +88,18 @@ async function mouseTile(tile) {
     if (sel.x === Math.floor(tile.x) && sel.y === Math.floor(tile.y))
       return pos
   }
-  throw new Error(`mouseTile: selected_tile no es ${tile.x},${tile.y} pt=${JSON.stringify(lastPos)}`)
+  const diag = await page(`(() => { const sh = window.__A.shell, cam = sh.camera, p = sh.player
+    return {
+      sel: cam.selected_tile ? { x: cam.selected_tile.x, y: cam.selected_tile.y } : null,
+      cam: { x: +cam.position.x.toFixed(2), y: +cam.position.y.toFixed(2), ts: cam.tile_size },
+      player: { x: +p.position.x.toFixed(2), y: +p.position.y.toFixed(2), vy: +p.velocity.y.toFixed(2) },
+      blocking: globalThis.__game?.isUiBlocking?.() ?? null,
+      consoleOpen: globalThis.__commands?.isOpen ?? null,
+      views: (sh.overlay?.views ?? []).filter(v => v.isOpen).map(v => v.constructor?.name),
+      npcsNear: (sh.npcs?.list?.() ?? []).map(n => Math.floor(n.position.x) + ',' + Math.floor(n.position.y)).slice(0, 6),
+      structs: (sh.structures?.list?.() ?? []).map(q => q.id + ':' + (q.built ? 'B' : q.skipped ? 'S:' + q.reason : 'P')),
+    } })()`).catch(() => null)
+  throw new Error(`mouseTile: selected_tile no es ${tile.x},${tile.y} pt=${JSON.stringify(lastPos)} diag=${JSON.stringify(diag)}`)
 }
 
 async function mineTile(tile, timeoutMs = 45000) {
@@ -231,6 +249,14 @@ const boot = await page(`(() => {
 })()`)
 check('mundo real nuevo: bolsa vacía', boot.total === 0 && boot.mode === 'survival', JSON.stringify(boot))
 const WORLD_ID = boot.worldId
+// Etapa V: este arnés prueba el terreno PRIMITIVO (vetas, labranza); las
+// estructuras que el escaneo automático materializa cerca del jugador
+// alteran ese terreno. Se desactiva SOLO en el mundo de la sonda (la
+// generación normal sigue igual en partidas reales).
+await page(`(() => { const sh = globalThis.__game.shell
+  sh.structures?.setAutoScan?.(false)
+  sh.npcs?.setPaused?.(true)
+  return { autoScan: sh.structures?.autoScan ?? null, npcsPaused: sh.npcs?.paused ?? null } })()`)
 
 // ---------- asserts unitarios dirigidos (tablas, menas, registro) ----------
 const unit = await page(`(async () => {
@@ -808,11 +834,17 @@ await snap(`${OUT}/03-cosechado.png`)
 const oreScan = await page(`(() => {
   const map = window.__A.map
   const px = Math.floor(window.__A.player.position.x)
+  // Etapa V: ignorar menas dentro de estructuras registradas (la mina-vieja
+  // del escaneo automático coloca hierro de diseño; excavar ahí no prueba
+  // la vena natural y el pozo cae por su galería).
+  const boxes = (window.__A.shell.structures?.list?.() ?? [])
+    .filter(q => q.built && q.bbox).map(q => q.bbox)
+  const inStruct = (x, y) => boxes.some(b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1)
   const all = []
   for (let x = px - 120; x <= px + 10; x++) {
     const h = map.heightAt(x)
     for (let y = 1; y <= h - 7; y++) {
-      if ((map.getXY(x, y)?.name) === 'hierro-mineral') all.push({ x, y, h })
+      if ((map.getXY(x, y)?.name) === 'hierro-mineral' && !inStruct(x, y)) all.push({ x, y, h })
     }
   }
   // Mejor vena: más mena en ±5x/±3y (la ruido /3 agrupa en vetas); desempata cercanía.
@@ -964,13 +996,19 @@ async function pillarUp(surfX, surfY) {
       timeouts++
       if (timeouts === 2) {
         // Techo sobre la cabeza: despejar los tiles de encima y reintentar.
+        // Etapa V: el jugador puede quedar bajo un techo bajo en el fondo
+        // (túnel propio o nivelación cercana): despejar AMBAS columnas del
+        // cuerpo y tres filas, no solo la columna floor(x)+1/+2.
         const pp = await page(`window.__A.pos()`)
         await page(`window.__A.selectId('pico')`)
-        for (const t of [{ x: Math.floor(pp.x), y: Math.floor(pp.y) + 1 },
-                         { x: Math.floor(pp.x), y: Math.floor(pp.y) + 2 }]) {
-          const id = idName(await page(`window.__A.idAt(${t.x}, ${t.y})`))
-          if (id && id !== 'air' && id !== 'agua')
-            await mineTile(t, 20000).catch(() => null)
+        const cols = [Math.floor(pp.x), Math.floor(pp.x + 0.9)]
+        for (const cx of cols) {
+          for (let dy = 1; dy <= 3; dy++) {
+            const t = { x: cx, y: Math.floor(pp.y) + dy }
+            const id = idName(await page(`window.__A.idAt(${t.x}, ${t.y})`))
+            if (id && id !== 'air' && id !== 'agua')
+              await mineTile(t, 20000).catch(() => null)
+          }
         }
       }
       if (timeouts >= 4) break
