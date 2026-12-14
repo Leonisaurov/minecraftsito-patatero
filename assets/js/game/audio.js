@@ -11,9 +11,12 @@
  *
  * El contexto se crea perezosamente y solo se REANUDA tras el primer gesto
  * (pointerdown/keydown/touchstart una vez, política autoplay); play() sin
- * gesto no lanza (queda suspendido/inaudible). Volumen desde el ajuste
- * `sfxVolume` (defecto 0.7, clamp [0,1]) leído defensivamente de la fachada
- * de settings en cada play; setSfxVolume fija una anulación local.
+ * gesto no lanza (queda suspendido/inaudible). Volumen desde los ajustes del
+ * Frente D (`sfxVolume`, `muteSfx`, `musicVolume`; defecto 1 si faltan, clamp
+ * [0,1]), leídos defensivamente de `__settings`/`__game.shell.settings` en
+ * cada play sin escribir nunca en ellos. Los efectos tienen variación de
+ * tono y timbre por material. `startAmbient()` activa un pad sintetizado
+ * opcional en un bus separado controlado por `musicVolume`.
  *
  * Triggers cableados vía hooks existentes: block:break:before (mineHit,
  * con throttle), block:break:after (breakBlock), block:place:after
@@ -25,10 +28,38 @@
  */
 import { addHook, removeHook } from '../mods/api.js'
 
-const DEFAULT_VOLUME = 0.7
+// El Frente D define los ajustes en mcp.settings.v1; si no existen, volumen 1.
+const DEFAULT_VOLUME = 1
 const clamp01 = v => {
     const n = Number(v)
     return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : DEFAULT_VOLUME
+}
+// Variación sutil de tono (evita el "bip" idéntico repetido) y materiales.
+const jitter = () => 1 + (Math.random() - 0.5) * 0.16
+const MATERIAL = {
+    piedra: { pitch: 1.0, bright: 1400 },
+    cobblestone: { pitch: 0.95, bright: 1500 },
+    carbon: { pitch: 0.8, bright: 900 },
+    metal: { pitch: 1.28, bright: 2600 },
+    tierra: { pitch: 0.72, bright: 700 },
+    madera: { pitch: 0.85, bright: 1100 },
+    hojas: { pitch: 1.15, bright: 3200 },
+    agua: { pitch: 1.35, bright: 2400 },
+}
+const MATERIAL_BY_ID = [
+    [/cobblestone|piedra|command|bloque-comandos/, 'piedra'],
+    [/carbon/, 'carbon'],
+    [/hierro|cobre|lingote|pico-hierro|espada-hierro/, 'metal'],
+    [/wood|tronco|ladder|hacha|pala|azada|pico$/, 'madera'],
+    [/hojas|pasto|flor|trigo|arbusto/, 'hojas'],
+    [/tierra|labrada|papa|zanahoria/, 'tierra'],
+    [/agua/, 'agua'],
+]
+function materialFor(blockId) {
+    const id = String(blockId ?? '')
+    for (const [re, key] of MATERIAL_BY_ID)
+        if (re.test(id)) return MATERIAL[key]
+    return MATERIAL.piedra
 }
 
 export function installAudio(options = {}) {
@@ -38,8 +69,11 @@ export function installAudio(options = {}) {
 
     const settingsFacade = options.settingsFacade ?? options.settings ?? null
     let volumeOverride = null
+    let musicOverride = null
     let actx = null
     let master = null
+    let musicBus = null
+    let ambientNodes = []
     let noiseBuffer = null
     let disposed = false
     const lastPlayedAt = new Map()
@@ -57,28 +91,35 @@ export function installAudio(options = {}) {
         return true
     }
 
+    /** Lectura DEFENSIVA de un ajuste: nunca se escribe en settings. */
+    const readSetting = name => {
+        const facades = [settingsFacade, globalThis.__settings,
+            globalThis.__game?.shell?.settings]
+        for (const f of facades) {
+            if (!f) continue
+            try {
+                const got = typeof f.get === 'function' ? f.get() : null
+                if (got != null && got[name] != null)
+                    return got[name]
+            } catch {}
+            if (f[name] != null && f[name] !== '')
+                return f[name]
+        }
+        return undefined
+    }
     const readSettingsVolume = () => {
         if (volumeOverride != null)
             return volumeOverride
-        try {
-            const facades = [
-                settingsFacade,
-                globalThis.__settings,
-                globalThis.__game?.shell?.settings,
-            ]
-            for (const f of facades) {
-                if (!f)
-                    continue
-                const candidates = []
-                try { candidates.push(typeof f.get === 'function' ? f.get()?.sfxVolume : undefined) } catch {}
-                candidates.push(f.sfxVolume)
-                for (const c of candidates) {
-                    if (Number.isFinite(Number(c)) && c != null && c !== '')
-                        return clamp01(c)
-                }
-            }
-        } catch {}
-        return DEFAULT_VOLUME
+        if (readSetting('muteSfx') === true)
+            return 0
+        const v = readSetting('sfxVolume')
+        return v == null ? DEFAULT_VOLUME : clamp01(v)
+    }
+    const readMusicVolume = () => {
+        if (musicOverride != null)
+            return musicOverride
+        const v = readSetting('musicVolume')
+        return v == null ? DEFAULT_VOLUME : clamp01(v)
     }
 
     const ensureCtx = () => {
@@ -92,9 +133,14 @@ export function installAudio(options = {}) {
             master = actx.createGain()
             master.gain.value = readSettingsVolume()
             master.connect(actx.destination)
+            // Bus separado: musicVolume no debe alterar los efectos ni viceversa.
+            musicBus = actx.createGain()
+            musicBus.gain.value = readMusicVolume()
+            musicBus.connect(actx.destination)
         } catch {
             actx = null
             master = null
+            musicBus = null
         }
         return actx
     }
@@ -161,26 +207,56 @@ export function installAudio(options = {}) {
     }
 
     const RECIPES = {
-        mineHit() { noise({ dur: 0.05, vol: 0.22, freq: 900 }); tone({ type: 'square', freq: 180, dur: 0.04, vol: 0.12 }) },
-        breakBlock() { noise({ dur: 0.18, vol: 0.45, freq: 1800 }); tone({ type: 'triangle', freq: 150, freqEnd: 70, dur: 0.14, vol: 0.25 }) },
-        placeBlock() { tone({ type: 'square', freq: 230, freqEnd: 180, dur: 0.07, vol: 0.25 }); noise({ dur: 0.03, vol: 0.15, freq: 2000 }) },
-        jump() { tone({ freq: 300, freqEnd: 540, dur: 0.12, vol: 0.16 }) },
-        land() { noise({ dur: 0.08, vol: 0.3, freq: 420 }); tone({ freq: 95, freqEnd: 60, dur: 0.08, vol: 0.2 }) },
-        hurtPlayer() { tone({ type: 'sawtooth', freq: 220, freqEnd: 110, dur: 0.18, vol: 0.35 }) },
-        eat() { for (let i = 0; i < 3; i++) noise({ dur: 0.06, vol: 0.2, at: i * 0.09, freq: 700, type: 'bandpass' }) },
-        craft() { tone({ type: 'square', freq: 660, dur: 0.07, vol: 0.16 }); tone({ type: 'square', freq: 880, dur: 0.09, vol: 0.16, at: 0.08 }) },
-        openChest() { tone({ type: 'triangle', freq: 180, freqEnd: 330, dur: 0.15, vol: 0.22 }); noise({ dur: 0.05, vol: 0.12, freq: 2500 }) },
-        harvest() { noise({ dur: 0.12, vol: 0.25, freq: 2600, type: 'highpass' }); tone({ freq: 520, freqEnd: 790, dur: 0.1, vol: 0.14 }) },
-        hitEntity() { tone({ type: 'square', freq: 160, freqEnd: 110, dur: 0.06, vol: 0.35 }); noise({ dur: 0.05, vol: 0.2, freq: 1200 }) },
-        entityHurt() { tone({ type: 'sawtooth', freq: 300, freqEnd: 150, dur: 0.12, vol: 0.28 }) },
-        entityDeath() { tone({ type: 'sawtooth', freq: 400, freqEnd: 60, dur: 0.25, vol: 0.3 }) },
+        mineHit(opts = {}) {
+            const m = materialFor(opts.blockId)
+            noise({ dur: 0.05, vol: 0.2, freq: m.bright * jitter() })
+            tone({ type: 'square', freq: 180 * m.pitch * jitter(), dur: 0.04, vol: 0.1 })
+        },
+        breakBlock(opts = {}) {
+            const m = materialFor(opts.blockId)
+            noise({ dur: 0.16, vol: 0.4, freq: m.bright * jitter() })
+            tone({ type: 'triangle', freq: 150 * m.pitch * jitter(), freqEnd: 70 * m.pitch,
+                dur: 0.14, vol: 0.22 })
+        },
+        placeBlock() {
+            tone({ type: 'square', freq: 230 * jitter(), freqEnd: 180 * jitter(), dur: 0.07, vol: 0.24 })
+            noise({ dur: 0.03, vol: 0.14, freq: 2000 * jitter() })
+        },
+        jump() { tone({ freq: 300 * jitter(), freqEnd: 540 * jitter(), dur: 0.12, vol: 0.16 }) },
+        land() {
+            noise({ dur: 0.08, vol: 0.28, freq: 420 * jitter() })
+            tone({ freq: 95 * jitter(), freqEnd: 60, dur: 0.08, vol: 0.2 })
+        },
+        hurtPlayer() { tone({ type: 'sawtooth', freq: 220 * jitter(), freqEnd: 110, dur: 0.18, vol: 0.33 }) },
+        eat() {
+            for (let i = 0; i < 3; i++)
+                noise({ dur: 0.06, vol: 0.18, at: i * 0.09, freq: 700 * jitter(), type: 'bandpass' })
+        },
+        craft() {
+            tone({ type: 'square', freq: 660 * jitter(), dur: 0.07, vol: 0.15 })
+            tone({ type: 'square', freq: 880 * jitter(), dur: 0.09, vol: 0.15, at: 0.08 })
+        },
+        openChest() {
+            tone({ type: 'triangle', freq: 180 * jitter(), freqEnd: 330, dur: 0.15, vol: 0.2 })
+            noise({ dur: 0.05, vol: 0.12, freq: 2500 * jitter() })
+        },
+        harvest() {
+            noise({ dur: 0.12, vol: 0.24, freq: 2600 * jitter(), type: 'highpass' })
+            tone({ freq: 520 * jitter(), freqEnd: 790, dur: 0.1, vol: 0.14 })
+        },
+        hitEntity() {
+            tone({ type: 'square', freq: 160 * jitter(), freqEnd: 110, dur: 0.06, vol: 0.32 })
+            noise({ dur: 0.05, vol: 0.2, freq: 1200 * jitter() })
+        },
+        entityHurt() { tone({ type: 'sawtooth', freq: 300 * jitter(), freqEnd: 150, dur: 0.12, vol: 0.26 }) },
+        entityDeath() { tone({ type: 'sawtooth', freq: 400 * jitter(), freqEnd: 60, dur: 0.25, vol: 0.28 }) },
         chirp() {
             const base = 1700 + Math.random() * 700
             tone({ freq: base, freqEnd: base * 1.3, dur: 0.06, vol: 0.1 })
             tone({ freq: base * 1.1, freqEnd: base * 0.9, dur: 0.06, vol: 0.09, at: 0.09 })
             tone({ freq: base * 1.25, freqEnd: base * 1.4, dur: 0.05, vol: 0.08, at: 0.18 })
         },
-        swing() { noise({ dur: 0.06, vol: 0.12, freq: 1600, type: 'bandpass', q: 2 }) },
+        swing() { noise({ dur: 0.06, vol: 0.12, freq: 1600 * jitter(), type: 'bandpass', q: 2 }) },
     }
 
     const facade = {
@@ -198,7 +274,7 @@ export function installAudio(options = {}) {
             try {
                 if (master)
                     master.gain.value = readSettingsVolume() * clamp01(opts.volume ?? 1)
-                RECIPES[name]()
+                RECIPES[name](opts)
                 return true
             } catch {
                 return false
@@ -210,6 +286,42 @@ export function installAudio(options = {}) {
             return volumeOverride
         },
         getSfxVolume: () => readSettingsVolume(),
+        setMusicVolume(v) {
+            musicOverride = clamp01(v)
+            try { if (musicBus) musicBus.gain.value = musicOverride } catch {}
+            return musicOverride
+        },
+        getMusicVolume: () => readMusicVolume(),
+        /** Ambiente musical SINTETIZADO (sin ficheros): pad muy sutil. */
+        startAmbient() {
+            if (ambientNodes.length || !ensureCtx() || !musicBus)
+                return false
+            try {
+                // Acorde de La menor abierto; volumen por voz ~0.02 para que
+                // nunca tape los efectos. Un LFO lento da movimiento sin repetir.
+                for (const [freq, vol, type] of [
+                    [110, 0.022, 'sine'], [164.81, 0.016, 'triangle'],
+                    [220, 0.014, 'sine'], [329.63, 0.010, 'sine'],
+                ]) {
+                    const osc = actx.createOscillator()
+                    const gain = actx.createGain()
+                    osc.type = type
+                    osc.frequency.value = freq * jitter()
+                    gain.gain.value = vol
+                    osc.connect(gain)
+                    gain.connect(musicBus)
+                    osc.start()
+                    ambientNodes.push({ osc, gain })
+                }
+                return true
+            } catch { return false }
+        },
+        stopAmbient() {
+            for (const n of ambientNodes)
+                try { n.osc.stop(); n.osc.disconnect(); n.gain.disconnect() } catch {}
+            ambientNodes = []
+            return true
+        },
         voices: () => activeVoices,
         maxVoices: MAX_VOICES,
         ctx: () => actx,
@@ -225,9 +337,11 @@ export function installAudio(options = {}) {
                 globalThis.removeEventListener?.('keydown', onGesture)
                 globalThis.removeEventListener?.('touchstart', onGesture)
             } catch {}
+            facade.stopAmbient()
             try { actx?.close?.() } catch {}
             actx = null
             master = null
+            musicBus = null
             if (globalThis.__game?.shell?.audio === facade)
                 delete globalThis.__game.shell.audio
         },
@@ -238,8 +352,8 @@ export function installAudio(options = {}) {
         hookHandlers.set(name, handler)
         try { addHook(name, handler) } catch {}
     }
-    listen('block:break:before', () => facade.play('mineHit'))
-    listen('block:break:after', () => facade.play('breakBlock'))
+    listen('block:break:before', c => facade.play('mineHit', { blockId: c?.blockId }))
+    listen('block:break:after', c => facade.play('breakBlock', { blockId: c?.blockId }))
     listen('block:place:after', () => facade.play('placeBlock'))
     listen('survival:damage', () => facade.play('hurtPlayer'))
     listen('survival:death', () => facade.play('hurtPlayer'))

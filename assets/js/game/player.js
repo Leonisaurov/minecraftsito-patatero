@@ -1,17 +1,18 @@
-import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
-import { ctx, draw_image } from "../canvas.js";
+import { BLOCKS } from "../graphics/game_assets.js"
+import { ctx } from "../canvas.js";
 import { Inventory, INVENTORY_SIZE } from "./inventory.js";
 import { Cord } from "../ui/measures/cord.js";
 import { Entity } from "./entity.js";
 import { VISIBILITY } from "../ui/View.js";
-import { heldViewFor, swingAngleAt } from "./held.js";
+import { drawPlayer } from "./player-anim.js";
 import { dropFor, hardnessFor, idOf, isToolId, maxDurabilityFor } from "./blocks.js";
 import { cropForSeed, isSoilId, soilBlockIdFor } from "./crops.js";
 
-// steve.png mide 233×231 y su zona opaca va de x=15 a x=218 (brazos), centrada
-// en la tesela. El cuerpo de colisión ES ese rectángulo: así la manita toca el
-// muro y el sprite no se mete en los bloques. `position` es la esquina
-// inferior-izquierda del sprite, igual que en Entity.
+// steve.png medía 233×231 (zona opaca x=15..218). La hoja de la Etapa V.5 usa
+// la misma proporción: x=1..14 de 16 = 87.5% ≈ 204/233. El cuerpo de colisión
+// ES ese rectángulo: así la manita toca el muro y el sprite no se mete en los
+// bloques. `position` es la esquina inferior-izquierda del sprite, igual que
+// en Entity.
 export const SPRITE_INSET_X = 15 / 233
 export const BODY_W = 204 / 233
 export const PLAYER_JUMP = 8
@@ -136,23 +137,9 @@ export class Player extends Entity {
             ctx.translate(this.size.x, 0)
             ctx.scale(-1, 1)
         }
-
-        // El sprite se dibuja desplazado para que su zona opaca (x=15..218 de
-        // 233 px) coincida exactamente con el AABB [x, x+BODY_W].
-        draw_image(UI_GRAPHICS.steve, -SPRITE_INSET_X, 0, 1, 1);
-        // Objeto en mano por tipo (game/held.js): bloque, herramienta larga o
-        // pieza pequeña, con barrido al atacar. El contexto ya viene espejado
-        // si mira a la izquierda, así que aquí no se espeja nada.
-        const heldType = this.hand?.type
-        if (heldType != null && heldType !== BLOCKS.air && heldType.name !== 'air') {
-            const view = heldViewFor(heldType)
-            const swing = swingAngleAt(this.lastSwingAt ?? -Infinity, performance.now())
-            ctx.save()
-            ctx.translate(view.gripX, view.gripY)
-            ctx.rotate(((view.angleDeg ?? 0) + swing) * Math.PI / 180)
-            draw_image(heldType, view.liftX - view.length / 2, view.liftY - view.width / 2, view.length, view.width)
-            ctx.restore()
-        }
+        // Etapa V.5 (C): el sprite, la empuñadura y el barrido los decide la
+        // máquina de estados. Aquí sólo se mantiene el espejo de orientación.
+        drawPlayer(this)
     }
 
     /** Modo vigente vía la facade del shell; null si no está instalado. */

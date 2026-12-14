@@ -243,17 +243,25 @@ def dirt_block():
 
 
 def cobblestone_block():
+    """Etapa V.5 (C): adoquines angulosos con mortero visible.
+
+    La versión histórica usaba óvalos sobre un fondo apenas más oscuro y
+    leía como piedra lisa. Bloques rectangulares escalonados, con luz arriba
+    y sombra abajo, mantienen el contorno grueso y regular.
+    """
     g = Grid(24, 24)
     rng = random.Random(37)
-    g.noise(0, 0, 24, 24, [C(c) for c in STONE[:2]], rng)  # mortero
-    for row, y in enumerate((3, 9, 15, 21)):
-        for x in ((3, 9, 15, 21) if row % 2 == 0 else (0, 6, 12, 18)):
-            r = rng.choice([3.0, 3.4, 3.8])
-            g.ellipse(x, y, r, r * 0.85, C(STONE[1]))
-            g.ellipse(x, y, r - 0.6, r * 0.85 - 0.5, C(rng.choice(STONE[2:5])))
-            g.set(x - 1, y - 1, C(STONE[4]))
-            g.set(x - 2, y, C(STONE[4]))
-            g.set(x + 1, y + 1, C(STONE[1]))
+    g.rect(0, 0, 24, 24, C(STONE[0]))  # mortero
+    for row, y in enumerate((1, 8, 15)):
+        xs = (2, 9, 16) if row % 2 == 0 else (-2, 5, 12, 19)
+        for x in xs:
+            w, h = 6 + rng.randrange(0, 2), 6 + rng.randrange(0, 2)
+            g.rect(x, y, w, h, C(STONE[1]))
+            g.rect(x + 1, y + 1, w - 2, h - 2, C(rng.choice(STONE[2:5])))
+            g.rect(x + 1, y + 1, w - 2, 1, C(STONE[4]))
+            g.rect(x, y + h - 1, w, 1, C(STONE[0]))
+            g.set(x + 1, y + 3, C(STONE[4]))
+            g.set(x + w - 2, y + 2, C(STONE[0]))
     for x, y in [(6, 6), (20, 13), (10, 20)]:
         g.set(x, y, C("#5d7d5a"))
     return g
@@ -279,49 +287,53 @@ def command_block():
 
 
 def wood_planks():
+    """Etapa V.5 (C): tablones horizontales, no ladrillos.
+
+    La textura histórica repetía un remate oscuro cada 4 píxeles que leía
+    como aparejo de ladrillo. Ahora son 4 tablas de 8 píxeles con surco
+    horizontal, veta de bajo contraste y una única unión vertical por tabla.
+    """
     g = Grid(32, 32)
     rng = random.Random(53)
-    g.rect(0, 0, 32, 32, C(WOOD[0]))
-    for p in range(8):
-        y = p * 4
-        g.rect(0, y, 32, 4, C(WOOD[2]))
-        g.rect(0, y, 32, 1, C(WOOD[3]))
-        g.rect(0, y + 3, 32, 1, C(WOOD[1]))
-        seam = (p * 9 + 3) % 32
-        g.rect(seam, y, 1, 4, C(WOOD[0]))
-        g.rect(seam + 1, y, 1, 4, C(WOOD[3]))
-        for x in range(1, 31):
-            if x in (seam, seam + 1):
-                continue
-            wobble = y + 1 + (1 if math.sin(x * 0.6 + p * 1.7) > 0.35 else 0)
-            g.set(x, wobble, C(rng.choice([WOOD[1], WOOD[3]])))
-        if p in (2, 5):
-            kx = 9 if p == 2 else 23
-            g.ellipse(kx, y + 2, 2.6, 1.2, C(WOOD[0]))
-            g.ellipse(kx, y + 2, 1.6, 0.7, C(WOOD[3]))
-            g.set(kx, y + 2, C(WOOD[1]))
-        for nx in (3, 29):
-            g.set(nx, y + 1, C("#6d5b42"))
-            g.set(nx + 1, y + 1, C("#b6a483"))
+    g.rect(0, 0, 32, 32, C(WOOD[2]))
+    for p in range(4):
+        y = p * 8
+        g.rect(0, y, 32, 8, C(WOOD[2]))
+        g.rect(0, y, 32, 1, C(WOOD[0]))
+        g.rect(0, y + 1, 32, 1, C(WOOD[3]))
+        # Una sola unión, discretísima, en lugar de dos remates por fila.
+        joint = (p * 11 + 5) % 28 + 2
+        g.rect(joint, y + 1, 1, 7, C(WOOD[1]))
+        g.set(joint + 1, y + 2, C(WOOD[3]))
+        for _ in range(7):
+            gx = rng.randrange(1, 30)
+            gy = y + 2 + rng.randrange(0, 6)
+            g.rect(gx, gy, rng.randrange(2, 6), 1,
+                C(rng.choice([WOOD[1], WOOD[3]])))
+        if p == 1:
+            g.ellipse(21, y + 5, 2.6, 1.4, C(WOOD[1]))
+            g.ellipse(21, y + 5, 1.5, 0.8, C(WOOD[3]))
+            g.set(21, y + 5, C(WOOD[0]))
     return g
 
 
 def log_side():
+    """Etapa V.5 (C): corteza con surcos verticales, no tablero/barril."""
     g = Grid(32, 32)
     rng = random.Random(59)
     g.noise(0, 0, 32, 32, [C(c) for c in BARK[1:]], rng)
-    # crestas de corteza onduladas
-    for x in range(0, 32, 3):
+    # Surcos verticales continuos con ondulación suave y contraste alto.
+    for base in range(1, 32, 4):
         for y in range(32):
-            xx = x + int(1.2 * math.sin(y * 0.35 + x * 0.8))
-            g.set(xx, y, C(BARK[0]))
-            g.set(xx + 1, y, C(BARK[3]))
+            xx = base + (1 if math.sin(y * 0.28 + base * 0.7) > 0.4 else 0)
+            g.set(xx, y, C("#33200f"))
+            g.set(xx + 1, y, C(BARK[0]))
+            g.set(xx + 2, y, C("#a97b45"))
     for cx, cy in [(8, 9), (23, 22)]:
-        g.ellipse(cx, cy, 5.0, 6.0, C("#2e1f12"))
-        g.ellipse(cx, cy, 3.8, 4.6, C("#c08a45"))
-        g.ellipse(cx, cy, 2.2, 3.0, C("#8a5a2c"))
-        g.ellipse(cx, cy, 1.0, 1.6, C("#e3b95a"))
-        g.set(cx - 1, cy - 1, C(WOOD[4]))
+        g.ellipse(cx, cy, 4.4, 5.6, C("#241609"))
+        g.ellipse(cx, cy, 3.2, 4.3, C("#8a5a2c"))
+        g.ellipse(cx, cy, 1.9, 2.8, C("#c08a45"))
+        g.set(cx, cy, C("#e3b95a"))
     return g
 
 
@@ -339,23 +351,28 @@ def leaves():
 
 
 def flower():
+    """Etapa V.5 (C): flor más pequeña dentro de la tesela.
+
+    La flor histórica ocupaba casi la tesela completa y parecía más alta que
+    el propio jugador. Se dejan márgenes transparentes (x=6..18, y=5..23)
+    para que la planta lea ~0.7 teselas sin tocar la generación del terreno.
+    """
     g = Grid(24, 24)
     stem = C(LEAF[1])
-    g.rect(12, 12, 2, 11, stem)
-    g.rect(12, 12, 1, 11, C(LEAF[0]))
-    g.poly([(12, 17), (8, 14), (4, 15), (7, 19), (12, 19)], C(LEAF[3]))
-    g.poly([(14, 19), (18, 16), (22, 17), (19, 21), (14, 21)], C(LEAF[2]))
-    g.line(7, 19, 12, 17, stem)
-    g.line(18, 17, 14, 19, stem)
-    for dx, dy in [(0, -5), (-5, -2), (5, -2), (-3, 3), (3, 3)]:
-        px, py = 12 + dx, 8 + dy
-        g.ellipse(px, py, 3.0, 3.0, C(CORAL[1]))
-        g.ellipse(px - 0.5, py - 0.5, 2.2, 2.2, C(CORAL[2]))
+    g.rect(11, 11, 2, 12, stem)
+    g.rect(11, 11, 1, 12, C(LEAF[0]))
+    g.poly([(11, 17), (8, 14), (6, 15), (8, 18), (11, 18)], C(LEAF[3]))
+    g.poly([(14, 19), (17, 16), (19, 17), (17, 20), (14, 20)], C(LEAF[2]))
+    g.line(8, 18, 11, 17, stem)
+    g.line(17, 17, 14, 19, stem)
+    for dx, dy in [(0, -4), (-4, -1), (4, -1), (-2, 3), (2, 3)]:
+        px, py = 12 + dx, 10 + dy
+        g.ellipse(px, py, 2.6, 2.6, C(CORAL[1]))
+        g.ellipse(px - 0.5, py - 0.5, 1.9, 1.9, C(CORAL[2]))
         g.set(px - 1, py - 1, C(CORAL[3]))
-    g.ellipse(12, 8, 3.2, 3.2, C("#a86f29"))
-    g.ellipse(12, 8, 2.4, 2.4, C(GOLD[2]))
-    g.set(11, 7, C(GOLD[4]))
-    g.set(12, 7, C(GOLD[4]))
+    g.ellipse(12, 10, 2.8, 2.8, C("#a86f29"))
+    g.ellipse(12, 10, 2.1, 2.1, C(GOLD[2]))
+    g.set(12, 9, C(GOLD[4]))
     return g
 
 
@@ -549,33 +566,35 @@ def cat_flower():
 
 
 def empanadilla_card():
-    g = Grid(28, 48)
-    g.rect(0, 0, 28, 48, C("#3b2b22"))
-    g.rect(1, 1, 26, 46, C(WOOD[1]))
-    g.rect(2, 2, 24, 44, C("#f6e6bf"))
-    g.frame(2, 2, 24, 44, C("#cbb083"))
-    for x, y in [(2, 2), (25, 2), (2, 45), (25, 45)]:
-        g.set(x, y, C("#d6a660"))
-    text(g, 3, 4, "EMPANA", C("#8c2f35"))
-    text(g, 5, 10, "DILLA", C("#8c2f35"))
-    # empanada con repulgue y carita
-    g.ellipse(14, 29, 9.5, 6.5, C("#8a5c39"))
-    g.ellipse(14, 28, 8.5, 5.5, C(GOLD[2]))
-    for i in range(9):
-        x = 5 + i * 2
-        g.set(x, 24, C(GOLD[4]))
-        g.set(x + 1, 25, C(GOLD[1]))
-    g.set(12, 28, C("#3b2b22"))
-    g.set(16, 28, C("#3b2b22"))
-    g.set(12, 27, WHITE)
-    g.set(16, 27, WHITE)
-    g.line(13, 31, 15, 31, C("#8c2f35"))
-    g.set(12, 30, C("#d77d75"))
-    g.set(16, 30, C("#d77d75"))
-    # papita coleccionable abajo
-    g.ellipse(14, 41, 3.6, 2.6, C("#a57446"))
-    g.set(13, 40, C(GOLD[3]))
-    g.rect(14, 37, 1, 2, C(LEAF[3]))
+    """Etapa V.5 (C): ítem pixel-art transparente, sin cartel ni texto.
+
+    El icono histórico era un reclamo publicitario con marco y fondo beige;
+    aquí es una empanadilla de media luna con repulgue y papa asomando, como
+    el resto de ítems del juego. Fondo transparente y cuadrado para que la
+    hotbar no lo deforme.
+    """
+    g = Grid(24, 24)
+    # Cuerpo: media luna tostada con cara plana arriba.
+    g.ellipse(12, 15, 10, 7, C("#7a4d24"))
+    g.ellipse(12, 14, 9, 6, C(GOLD[1]))
+    g.ellipse(12, 12, 8, 4, C(GOLD[2]))
+    g.rect(4, 17, 16, 1, C("#a36b29"))
+    # Costura oscura y repulgue con muescas alternas: se lee incluso a 32 px.
+    g.rect(4, 10, 16, 2, C("#6d4020"))
+    for i in range(6):
+        x = 5 + i * 3
+        g.rect(x, 9, 2, 3, C("#8a5c39"))
+        g.set(x, 9, C(GOLD[4]))
+        g.set(x + 1, 10, C(GOLD[3]))
+    # Papa asomando por la unión.
+    g.rect(9, 8, 3, 2, C("#d8b06b"))
+    g.rect(14, 8, 2, 2, C("#f0d89a"))
+    g.set(10, 8, C("#fff1bd"))
+    # Brillo y brote verde: sello "patatero".
+    g.set(7, 14, C(GOLD[4]))
+    g.set(8, 15, C("#fff1bd"))
+    g.rect(11, 22, 1, 2, C(LEAF[2]))
+    g.set(12, 21, C(LEAF[3]))
     return g
 
 
@@ -1893,7 +1912,7 @@ def main():
     save("tnt-1", bomb(1), 320)
     save("tnt-2", bomb(2), 320)
     save("cat-flower", cat_flower(), 512)
-    save("Empanadillas", empanadilla_card(), 606, 1280)
+    save("Empanadillas", empanadilla_card(), 384, 384)
     save("steve", steve_classic(), 233, 231)
     save("air", Grid(1, 1), 233, 231)
     save("inventory", inventory_gui(), 800, 750)
