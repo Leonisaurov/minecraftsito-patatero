@@ -59,7 +59,12 @@ export function resolveDemoWorld(id) {
     }
 }
 
-export function installDemoWorlds({ map, player, seed = null, worldId = null, mechanisms = null } = {}) {
+export function installDemoWorlds({ map, player, seed = null, worldId = null, mechanisms = null,
+    structures = null, npcs = null, economy = null, settlements = null, entities = null, farms = null, chest = null } = {}) {
+    // Las facades de Etapa V se pasan EXPLÍCITAS: durante installShell
+    // `__game.shell` aún es null (se publica al final), así que los
+    // builders que resuelven vía __game.shell verían null y caerían a
+    // hosts efímeros o no harían nada (verificado en demo-aldea).
     const id = DEMO_IDS.includes(worldId) ? worldId
         : DEMO_IDS.includes(seed) ? seed : null
     if (!id || !map || !player)
@@ -240,7 +245,7 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
                 const bx = Math.floor(player.position.x ?? 0) + 9
                 const by = typeof map.heightAt === 'function'
                     ? Math.floor(map.heightAt(bx)) + 2 : F + 1
-                builder({ map, player })
+                builder({ map, player, economy, settlements, npcs, entities, farms, chests: chest })
                 spawnOverride = { x: bx, y: by }
             } catch {}
             break
@@ -249,7 +254,7 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
             // Builder de Etapa V-A (shell/npcs.js): corredor con escalón,
             // escaleras, pozo y puerta sobre la plataforma genérica.
             try {
-                const built = installDemoNavegacion({ map, player, origin: { x: 6, y: F } })
+                const built = installDemoNavegacion({ map, player, npcs, origin: { x: 6, y: F } })
                 if (built?.origin)
                     spawnOverride = { x: built.origin.x, y: built.origin.y }
             } catch {}
@@ -261,7 +266,12 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
             // estructuras reales (con habitantes vía npcs) en la plataforma.
             try {
                 const builder = id === 'demo-aldea' ? installDemoAldea : installDemoExpedicion
-                builder({ map, player, worldId })
+                const res = builder({ map, player, worldId, structures })
+                // El builder recoloca al jugador junto a su estructura,
+                // pero el spawn genérico de abajo lo pisaría: conservarlo.
+                const pl = res?.placement ?? res?.placements?.[0] ?? null
+                if (pl)
+                    spawnOverride = { x: pl.x + 1, y: pl.y + 2 }
             } catch {}
             break
         }

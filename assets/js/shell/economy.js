@@ -926,6 +926,22 @@ function placeBlock(bctx, id, x, y) {
     } catch { return false }
 }
 
+/** Limpia tronco/hojas de la parcela demo (un árbol en el origen dejaba el
+ * puesto dentro de la copa: verificado en capturas de comercio/herrería). */
+function clearVegetation(bctx, x0, x1, oy) {
+    const map = bctx.map
+    if (!map || typeof map.getXY !== 'function')
+        return
+    for (let x = x0; x <= x1; x++) {
+        for (let y = oy - 1; y <= oy + 9; y++) {
+            const b = map.getXY(x, y)
+            const id = b?.id ?? b?.name
+            if (id === 'tronco' || id === 'hojas')
+                placeBlock(bctx, 'air', x, y)
+        }
+    }
+}
+
 function chestAdd(bctx, x, y, id, amount) {
     try {
         const chest = bctx.chests?.at?.(floor(x), floor(y))
@@ -1020,6 +1036,7 @@ export function installDemoAgricultor(ctx = {}) {
     for (let x = ox - 1; x <= ox + 8; x++)
         for (let y = oy - 1; y <= oy + 2; y++)
             placeBlock(bctx, 'air', x, y)
+    clearVegetation(bctx, ox - 1, ox + 8, oy + 2)
     for (let x = ox; x <= ox + 5; x++) {
         placeBlock(bctx, 'tierra', x, oy - 1)
         placeBlock(bctx, 'labrada', x, oy)
@@ -1062,6 +1079,7 @@ export function installDemoComercio(ctx = {}) {
     if (!bctx.map || !bctx.player)
         return null
     const { x: ox, y: oy } = demoOrigin(bctx)
+    clearVegetation(bctx, ox - 2, ox + 9, oy)
     const settlement = demoSettlement(bctx, 'Demo Comercio', ox, oy)
     placeBlock(bctx, 'trabajo', ox + 5, oy)
     placeBlock(bctx, 'cofre', ox + 6, oy)
@@ -1107,6 +1125,7 @@ export function installDemoHerreria(ctx = {}) {
     if (!bctx.map || !bctx.player)
         return null
     const { x: ox, y: oy } = demoOrigin(bctx)
+    clearVegetation(bctx, ox - 2, ox + 9, oy)
     const settlement = demoSettlement(bctx, 'Demo Herrería', ox, oy)
     placeBlock(bctx, 'trabajo', ox + 3, oy)
     placeBlock(bctx, 'horno', ox + 4, oy)

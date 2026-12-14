@@ -29,10 +29,12 @@
 </head>
 <body>
 <main>
-  <h1>Evidencias — Etapa IV: Ingeniería, circuitos y automatización</h1>
+  <h1>Evidencias — Etapa V: Civilización (y Etapa IV: Ingeniería)</h1>
   <p class="lead">Capturas reales del juego (Chromium headless sobre esta máquina; sin dispositivo
   Android real). Cada demo es un mundo efímero jugable: ábrelo con el enlace y recórrelo.
-  La página del juego está en <a href="index.html">index.html</a>.</p>
+  La página del juego está en <a href="index.html">index.html</a>. La Etapa V añade un mundo
+  habitado: aldeas, habitantes autónomos con profesiones y comercio real, estructuras
+  explorables y un mapa de lo descubierto.</p>
 
   <h2>Mundos de demostración (jugables)</h2>
   <div class="grid">
@@ -88,6 +90,71 @@
       lámparas y una memoria SR reutilizable: el motor compone sistemas que no estaban
       previstos pieza a pieza.
       <br><a class="demo-link" href="game.html?world=demo-contador">Abrir demo-contador</a></figcaption>
+    </figure>
+  </div>
+
+  <h2>Etapa V — Civilización: aldeas, habitantes y comercio (jugable)</h2>
+  <div class="grid">
+    <figure>
+      <img src="evidencias/demo-aldea.png" alt="Demo aldea patatera: interior de una casa con cama y un vecino">
+      <figcaption><strong>Aldea patatera.</strong> Casas con cama y cofre, almacén, granja y
+      puesto generados de forma determinista; los habitantes salen de casa, trabajan y vuelven.
+      <br><a class="demo-link" href="game.html?world=demo-aldea">Abrir demo-aldea</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-agricultor.png" alt="Demo agricultor: habitante con sombrero y azada junto al trigo maduro">
+      <figcaption><strong>Agricultor.</strong> Cosecha trigo maduro de su granja asignada, guarda
+      la cosecha en el cofre y replanta con semillas reales (nada inventado en la animación).
+      <br><a class="demo-link" href="game.html?world=demo-agricultor">Abrir demo-agricultor</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-comercio.png" alt="Demo comercio: comerciante con gorra roja en su puesto">
+      <figcaption><strong>Comerciante.</strong> Puesto con trabajo y cofre de mercancías; repone su
+      bolsa desde el cofre y trueca con existencias finitas (abajo, su interfaz en detalle).
+      <br><a class="demo-link" href="game.html?world=demo-comercio">Abrir demo-comercio</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-herreria.png" alt="Demo herrería: herrero con delantal junto al horno y la mesa de trabajo">
+      <figcaption><strong>Herrería.</strong> El herrero funde cobre en su horno asignado y fabrica
+      herramientas con recetas reales; el resultado se deposita en el cofre del taller.
+      <br><a class="demo-link" href="game.html?world=demo-herreria">Abrir demo-herreria</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-navegacion.png" alt="Demo navegación: habitante caminando el corredor con escalón, escaleras y pozo">
+      <figcaption><strong>Navegación.</strong> Un habitante cruza escalón, escaleras y pozo entre su
+      casa y su puesto con la física real (sin teletransportes); si la ruta se bloquea, replanifica.
+      <br><a class="demo-link" href="game.html?world=demo-navegacion">Abrir demo-navegacion</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-expedicion.png" alt="Demo expedición: ruina de cobblestone con cofre de botín">
+      <figcaption><strong>Expedición.</strong> Ruina, mina vieja, santuario y cabaña con botín de una
+      sola tirada por cofre: lugares con recompensa real, no cofres sueltos sin contexto.
+      <br><a class="demo-link" href="game.html?world=demo-expedicion">Abrir demo-expedicion</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-dialogo.png" alt="Diálogo social: retrato, nombre, profesión, actividad real y botón de encargo">
+      <figcaption><strong>Diálogo social.</strong> Nombre, profesión y actividad <em>real</em> del
+      habitante, una línea según su estado y el encargo ofrecido. Clic derecho sobre el habitante.
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-comercio-ui.png" alt="Interfaz de comercio: bolsa del comerciante y ofertas con iconos, existencias y motivos">
+      <figcaption><strong>Comercio real.</strong> Ofertas con iconos reales, existencias y motivos
+      honestos («te falta…», «no le queda… en su bolsa»). El trueque es atómico: sin éxito no se consume nada.
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-mapa.png" alt="Mapa de regiones exploradas con marcador de estructura descubierta y flecha del jugador">
+      <figcaption><strong>Mapa y marcadores.</strong> Terreno real muestreado por regiones, rombo de
+      lo descubierto y tu flecha. Se abre con <code>/mapa</code>; los marcadores persisten por mundo.
+      </figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/patateros.png" alt="Hoja ampliada de los seis oficios patateros con sus tres frames">
+      <figcaption><strong>Los habitantes.</strong> Seis oficios con silueta y accesorio propios
+      (azada, pico con lámpara, martillo y delantal, gorra con ficha, morral, brote), tres frames
+      cada uno y variantes horneadas. Arte original generado por script.
+      </figcaption>
     </figure>
   </div>
 
@@ -156,14 +223,28 @@
   (fuera de él las redes se suspenden, sin producción offline nueva), tope de 20000 nodos
   de señal y presupuestos por tick en transporte y máquinas.</p>
 
+  <p>Civilización (<code>tests/perf-etapa5.mjs</code>, updates síncronos in-page en esta máquina):</p>
+  <table>
+    <tr><th>Escenario</th><th>Resultado</th></tr>
+    <tr><td>10 habitantes activos</td><td>update p50 ≈ 0 ms, p95 0,2 ms (120 frames)</td></tr>
+    <tr><td>50 habitantes activos</td><td>p50 0,2 ms, p95 0,4 ms</td></tr>
+    <tr><td>100 habitantes activos</td><td>p50 0,3 ms, p95 0,7 ms; 100/100 rutas A* cruzando obstáculo</td></tr>
+    <tr><td>Suspensión regional (100)</td><td>≈ 0,5 ms; la reactivación conserva UID e inventario</td></tr>
+  </table>
+  <p class="note">JSON completo: <a href="evidencias/perf-etapa5-etapa5.json">perf-etapa5</a>
+  (cada escenario reporta su delta propio y el acumulado). Lejos del jugador los habitantes se
+  suspenden: el coste no crece con el tamaño del mundo, solo con lo activo en pantalla.</p>
+
   <h2>Pruebas (batería del repo, verde en local y en CI)</h2>
   <ul>
     <li><code>tests/run-all.mjs</code>: assets, física, puntero, consolidación, entidades,
-    animales, mundo, progresión (54), agricultura (46) y las nuevas de ingeniería:
-    <strong>circuits 50</strong>, <strong>automation 38</strong> (incluye fuzz de conservación
-    de ítems con semilla fija) y <strong>mechanisms 34</strong>.</li>
+    animales, mundo, progresión (54), agricultura (46), las de ingeniería: circuits 50,
+    automation 38 (incluye fuzz de conservación de ítems con semilla fija) y mechanisms 34;
+    y las de civilización: <strong>etapa5-npcs 23</strong> (suspensión/huérfanas/navegación),
+    <strong>etapa5-economy 30</strong> (comercio atómico, reservas, encargos, drenaje) y
+    <strong>etapa5-world 25</strong> (determinismo, veto, zombis, mapa/diálogo por toque).</li>
     <li>Cada frente pasó rondas de revisión crítica adversarial con reproducción ejecutada
-    hasta 0 hallazgos confirmados abiertos.</li>
+    hasta 0 hallazgos confirmados abiertos (Etapa V: 4 rondas en total entre los tres frentes).</li>
   </ul>
 
   <h2>Limitaciones honestas</h2>
@@ -171,10 +252,15 @@
     <li>Sin validación en Android real: el multitáctil se verifica por emulación CDP.</li>
     <li>Las redes alejadas (&gt;64 teselas) se suspenden y reanudan al acercarse; no hay
     producción offline nueva (el reloj agrícola de la Etapa III conserva su crédito).</li>
-    <li>La plataforma móvil es una lanzadera (±3 teselas) sin vaivén autónomo; el sprite del
-    pistón no rota (el facing se ve en inspección).</li>
-    <li>La fuente Caskaydia sigue sin subconjunto (fontTools no disponible en esta máquina);
-    su licencia SIL OFL ahora se distribuye en <code>assets/fonts/LICENSE-Caskaydia.txt</code>.</li>
+    <li>La plataforma móvil ya tiene vaivén autónomo configurable y el sprite del pistón rota
+    por facing (Etapa V, §16); la fuente Caskaydia sigue sin subconjunto (fontTools no
+    disponible en esta máquina); su licencia SIL OFL se distribuye en
+    <code>assets/fonts/LICENSE-Caskaydia.txt</code>.</li>
+    <li>La navegación de habitantes planifica escaleras pero la física de entidades no trepa
+    por ellas (usa peldaños); las aldeas vetan una huella con margen conservador (pueden
+    omitirse regiones con ediciones en el margen aunque la plantilla no las pisara).</li>
+    <li>Sin exportar/importar mundos como UI todavía (formato auditado en
+    <code>SAVE_FORMAT.md</code>); sin producción offline de habitantes ni muerte por hambre.</li>
   </ul>
 </main>
 <script>

@@ -1,0 +1,116 @@
+{
+  "heapStart": 8842543,
+  "scenarios": {
+    "npc10": {
+      "name": "habitantes-10",
+      "requested": 10,
+      "spawned": 10,
+      "spawnMs": 1,
+      "frame": {
+        "n": 120,
+        "totalMs": 4,
+        "p50Ms": 0,
+        "p95Ms": 0.2,
+        "maxMs": 0.3,
+        "deltaOwnTotalMs": 4,
+        "cumulativeTotalMs": 4
+      },
+      "path": {
+        "n": 100,
+        "totalMs": 38.9,
+        "p50Ms": 0.4,
+        "p95Ms": 0.6,
+        "maxMs": 1.3,
+        "ok": 100
+      },
+      "suspend": {
+        "count": 10,
+        "ms": 0.4
+      },
+      "activate": {
+        "count": 10,
+        "ms": 0.2
+      },
+      "heap": {
+        "active": 13870520,
+        "suspended": 13870520,
+        "restored": 13870520
+      }
+    },
+    "npc50": {
+      "name": "habitantes-50",
+      "requested": 50,
+      "spawned": 50,
+      "spawnMs": 0.4,
+      "frame": {
+        "n": 120,
+        "totalMs": 21.9,
+        "p50Ms": 0.2,
+        "p95Ms": 0.4,
+        "maxMs": 1,
+        "deltaOwnTotalMs": 21.9,
+        "cumulativeTotalMs": 25.9
+      },
+      "path": {
+        "n": 100,
+        "totalMs": 38.5,
+        "p50Ms": 0.4,
+        "p95Ms": 0.6,
+        "maxMs": 1,
+        "ok": 100
+      },
+      "suspend": {
+        "count": 50,
+        "ms": 0.3
+      },
+      "activate": {
+        "count": 50,
+        "ms": 0.5
+      },
+      "heap": {
+        "active": 21817232,
+        "suspended": 21817232,
+        "restored": 21817232
+      }
+    },
+    "npc100": {
+      "name": "habitantes-100",
+      "requested": 100,
+      "spawned": 100,
+      "spawnMs": 0.5,
+      "frame": {
+        "n": 120,
+        "totalMs": 41.8,
+        "p50Ms": 0.3,
+        "p95Ms": 0.7,
+        "maxMs": 1.8,
+        "deltaOwnTotalMs": 41.8,
+        "cumulativeTotalMs": 67.7
+      },
+      "path": {
+        "n": 100,
+        "totalMs": 38.8,
+        "p50Ms": 0.4,
+        "p95Ms": 0.5,
+        "maxMs": 1.7,
+        "ok": 100
+      },
+      "suspend": {
+        "count": 100,
+        "ms": 0.5
+      },
+      "activate": {
+        "count": 100,
+        "ms": 0.8
+      },
+      "heap": {
+        "active": 28733368,
+        "suspended": 28733368,
+        "restored": 28733368
+      }
+    }
+  },
+  "activeAfter": 0,
+  "suspendedAfter": 0,
+  "heapEnd": 28733368
+}

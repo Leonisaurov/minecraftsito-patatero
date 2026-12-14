@@ -375,7 +375,8 @@ export async function installShell(options = {}) {
     // Las demos se colocan AL FINAL: circuits/auto/machines se suscriben a
     // map.onSet al instalar y no hidrata bloques previos; colocar antes
     // dejaría sus fixtures sordos (sin nodos ni buffers registrados).
-    const demoWorlds = installDemoWorlds({ map, player, seed, worldId, mechanisms })
+    const demoWorlds = installDemoWorlds({ map, player, seed, worldId, mechanisms,
+        structures, npcs, economy, settlements, entities, farms, chest })
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
     // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al
