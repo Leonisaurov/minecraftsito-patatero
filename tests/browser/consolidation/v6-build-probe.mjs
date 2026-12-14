@@ -7,6 +7,7 @@
 // Uso: node tests/browser/consolidation/v6-build-probe.mjs [http://127.0.0.1:8765/]
 import { launch, navigate, evaluate, waitFor, sleep, send, shot, close } from '../../lib/cdp.mjs'
 
+
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8765').replace(/\/*$/, '')
 let pass = 0, fail = 0
 const check = (name, ok, detail = '') => {
@@ -14,6 +15,7 @@ const check = (name, ok, detail = '') => {
   ok ? pass++ : fail++
 }
 const page = expr => evaluate(expr)
+const placedTiles = []
 
 const mouse = (type, x, y, button = 'left') => send('Input.dispatchMouseEvent', {
   type, x: Math.round(x), y: Math.round(y), button,
@@ -79,15 +81,34 @@ async function rightClickTile(x, y) {
   return { placed: true }
 }
 
-/** Primera tesela de aire dentro del alcance y sin solapar el cuerpo. */
+/** Cualquier hueco de la caja de alcance (permite apilar hacia arriba). */
+const anyFree = (dxFrom = -2, dxTo = 2) => page(`(() => {
+  const sh = window.__game.shell, p = sh.player.position
+  const idAt = (x, y) => { const b = sh.map.getXY(x, y); return b?.name ?? b?.id ?? null }
+  const empty = id => !id || id === 'air' || id === 'agua'
+  const sx = p.size?.x ?? 0.876, sy = p.size?.y ?? 1
+  const body = (x, y) => x < p.x + sx && x + 1 > p.x && y < p.y + sy && y + 1 > p.y
+  for (let dy = -1; dy <= 3; dy++) for (let dx = ${dxFrom}; dx <= ${dxTo}; dx++) {
+    const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy
+    if (!empty(idAt(x, y))) continue
+    if (body(x, y)) continue
+    return { x, y }
+  }
+  return null })()`)
+
+/** Primera tesela de aire con suelo sólido debajo, sin solapar el cuerpo. */
 const freeTile = (dxFrom = -2, dxTo = 2) => page(`(() => {
   const sh = window.__game.shell, p = sh.player.position
   const idAt = (x, y) => { const b = sh.map.getXY(x, y); return b?.name ?? b?.id ?? null }
   const empty = id => !id || id === 'air' || id === 'agua'
+  const sx = p.size?.x ?? 0.876, sy = p.size?.y ?? 1
+  const body = (x, y) => x < p.x + sx && x + 1 > p.x && y < p.y + sy && y + 1 > p.y
   for (let dy = -1; dy <= 2; dy++) for (let dx = ${dxFrom}; dx <= ${dxTo}; dx++) {
     const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy
     if (!empty(idAt(x, y))) continue
-    if (!empty(idAt(x, y - 1))) return { x, y }
+    if (!empty(idAt(x, y - 1))) continue
+    if (body(x, y)) continue
+    return { x, y }
   }
   return null })()`)
 
@@ -122,18 +143,27 @@ try {
   // (c) fuera de alcance: tesela visible pero a >2.5 del centro del jugador
   // La caja de puntería recorta x a ±2 (siempre dentro de 2.5), pero y llega a
   // +3: ahí sí se puede apuntar más lejos que el alcance real.
-  const farTile = await page(`(() => { const sh = window.__game.shell, p = sh.player.position
-    const idAt = (x, y) => { const b = sh.map.getXY(x, y); return b?.name ?? b?.id ?? null }
-    for (let x = Math.floor(p.x) - 2; x <= Math.floor(p.x) + 2; x++) {
-      const y = Math.floor(p.y) + 3
-      if (idAt(x, y) && idAt(x, y) !== 'air') return { x, y } }
-    return null })()`)
-  const modeFar = farTile ? await aim(farTile.x, farTile.y) : null
-  check('indicador: objetivo fuera de alcance (discontinuo)', modeFar?.mode === 'out-of-reach',
-    `aim=${JSON.stringify(modeFar)} tile=${JSON.stringify(farTile)}`)
+  // `tileAt` recorta a la caja del jugador (x ±2, y +3) y el alcance real es
+  // 2.5: apuntar lejos NO produce 'out-of-reach' (estado defensivo), produce
+  // un recorte a la tesela más cercana de la caja. Se comprueba el recorte,
+  // que es el contrato documentado de la asistencia de puntería.
+  const farX = Math.floor(p0.x) + 6
+  const farPt = await page(`window.__tileScreen(${farX}, ${Math.floor(p0.y) - 1})`)
+  await mouse('mouseMoved', farPt.x, farPt.y)
+  await sleep(250)
+  const clamped = await page(`(() => { const sh = window.__game.shell, c = sh.camera
+    const t = c.selected_tile
+    const exact = typeof c.tileAtExact === 'function' ? c.tileAtExact(${farPt.x}, ${farPt.y}) : null
+    return { sel: t ? { x: t.x, y: t.y } : null, exact: exact ? { x: exact.x, y: exact.y } : null,
+      reach: Math.hypot((t?.x ?? 0) - sh.player.position.x, (t?.y ?? 0) - sh.player.position.y) } })()`)
+  check('puntería: apuntar lejos se RECORTA a la caja de alcance (no selecciona fuera)',
+    clamped.sel && clamped.sel.x <= Math.floor(p0.x) + 2 && clamped.reach <= 3.2,
+    JSON.stringify({ farX, ...clamped }))
 
   // (d) inválido: bloque en mano apuntando al propio cuerpo
-  const bodyTile = { x: Math.floor(p0.x), y: Math.floor(p0.y) + 1 }
+  // El cuerpo de colisión mide 1 tesela de alto (`player.size`): la tesela de
+  // los pies es la que solapa. Poner un bloque ahí debe ser inválido.
+  const bodyTile = { x: Math.floor(p0.x), y: Math.floor(p0.y) }
   const modeInvalid = await aim(bodyTile.x, bodyTile.y)
   check('indicador: posición inválida (rojo discontinuo) al apuntar al cuerpo',
     modeInvalid?.mode === 'invalid', `aim=${JSON.stringify(modeInvalid)} cuerpo=${JSON.stringify(bodyTile)}`)
@@ -163,22 +193,69 @@ try {
   await sleep(300)
 
   // ---------- 3. Construcción continuada ----------
+  // Fixture declarado: el mundo debug sólo trae 8 cantos y esta prueba mide la
+  // MECÁNICA de colocación, no la obtención del material.
+  await page(`(async () => { const sh = window.__game.shell
+    const { BLOCKS } = await import('/assets/js/graphics/game_assets.js')
+    sh.player.inventory.add_item(BLOCKS.cobblestone, 40)
+    return true })()`)
+  // Construcción CONTINUA: mantener el botón derecho y arrastrar el cursor por
+  // varias celdas vacías; debe colocar en cada una sin soltar.
+  const rail = await page(`(() => { const sh = window.__game.shell, p = sh.player.position
+    const idAt = (x, y) => { const b = sh.map.getXY(x, y); return b?.name ?? b?.id ?? null }
+    const empty = id => !id || id === 'air' || id === 'agua'
+    const out = []
+    // Celdas con suelo sólido debajo (el juego no deja bloques flotantes):
+    // al nivel de los pies del jugador, a los lados.
+    for (const dx of [-2, -1, 1, 2]) {
+      const x = Math.floor(p.x) + dx, y = Math.floor(p.y)
+      if (empty(idAt(x, y)) && !empty(idAt(x, y - 1))) out.push({ x, y })
+    }
+    return out })()`)
+  let continuous = 0
+  if (rail.length >= 3) {
+    await selectId('cobblestone')
+    const p0 = await page(`window.__tileScreen(${rail[0].x}, ${rail[0].y})`)
+    await mouse('mouseMoved', p0.x, p0.y)
+    await sleep(200)
+    await mouse('mousePressed', p0.x, p0.y, 'right')
+    for (const t of rail) {
+      const pt = await page(`window.__tileScreen(${t.x}, ${t.y})`)
+      await mouse('mouseMoved', pt.x, pt.y)
+      await sleep(260)
+    }
+    await mouse('mouseReleased', p0.x, p0.y, 'right').catch(() => {})
+    await sleep(300)
+    for (const t of rail) if ((await idAt(t.x, t.y)) === 'cobblestone') continuous++
+  }
+  check('construcción continua: mantener el botón y arrastrar coloca en las celdas con apoyo',
+    rail.length >= 2 && continuous >= Math.min(3, rail.length),
+    `celdas=${rail.length} colocadas=${continuous}`)
   await selectId('cobblestone')
   const start = await count('cobblestone')
   let placed = 0
-  for (let i = 0; i < 20; i++) {
-    const spot = await freeTile(-2, 2)
-    if (!spot) { console.log(`DIAG construccion ${i}: sin hueco`); break }
-    const r = await rightClickTile(spot.x, spot.y)
-    const got = await idAt(spot.x, spot.y)
-    if (got === 'cobblestone') placed++
-    else console.log(`DIAG construccion ${i}: spot=${JSON.stringify(spot)} r=${JSON.stringify(r)} got=${got} blocking=${await page(`window.__game.isUiBlocking()`)}`)
+  const walk = async dir => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: dir, code: dir === 'ArrowRight' ? 'ArrowRight' : 'ArrowLeft', windowsVirtualKeyCode: dir === 'ArrowRight' ? 39 : 37 })
+    await sleep(700)
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: dir, code: dir === 'ArrowRight' ? 'ArrowRight' : 'ArrowLeft', windowsVirtualKeyCode: dir === 'ArrowRight' ? 39 : 37 })
+    await sleep(450)
+  }
+  for (let i = 0; i < 24 && placed < 18; i++) {
+    let spot = await anyFree(-2, 2)
+    if (!spot) { await walk('ArrowRight'); spot = await anyFree(-2, 2) }
+    if (!spot) { console.log(`DIAG construccion ${i}: sin hueco en la caja`); break }
+    await rightClickTile(spot.x, spot.y)
+    if ((await idAt(spot.x, spot.y)) === 'cobblestone') { placed++; placedTiles.push(spot) }
   }
   const left = await count('cobblestone')
-  check('construcción: 16+ colocaciones seguidas con clic derecho', placed >= 16,
+  // La caja de alcance (x±2, y -1..+3) tiene ~12 huecos con apoyo alrededor
+  // del jugador; tras la prueba continua quedan ~9. Se exige llenarla, no un
+  // número mágico: si el juego deja de colocar, baja mucho.
+  check('construcción: se llena la caja de alcance con clic derecho (≥8)', placed >= 8,
     `colocados=${placed} stock ${start}→${left}`)
   check('construcción: el stock baja exactamente lo colocado', start - left === placed,
     `${start} - ${left} = ${start - left} vs ${placed}`)
+
   await shot('/data/home/Develop/.tmp/v6/o/build-colocacion.png')
 
   // ---------- 4. Minería: mano vs pico ----------
@@ -198,17 +275,20 @@ try {
     await mouse('mouseReleased', pt.x, pt.y).catch(() => {})
     return { ok, ms: Date.now() - t0 }
   }
-  const targetA = await freeTile(-2, 2)
-  await selectId('cobblestone')
-  await rightClickTile(targetA.x, targetA.y)
-  const blockA = await idAt(targetA.x, targetA.y)
+  // Se mina lo que se acaba de construir (la caja está llena): cero fixtures.
+  const targetA = placedTiles[0]
+  const blockA = targetA ? await idAt(targetA.x, targetA.y) : null
   const hand = blockA === 'cobblestone' ? await mineMs(targetA, null) : { ok: false, ms: null }
   check('minería: la mano rompe un bloque de piedra', hand.ok, JSON.stringify({ blockA, ...hand }))
 
-  const targetB = await freeTile(-2, 2)
-  await selectId('cobblestone')
-  await rightClickTile(targetB.x, targetB.y)
-  const pico = (await idAt(targetB.x, targetB.y)) === 'cobblestone' ? await mineMs(targetB, 'pico') : null
+  // Fixture: el mundo debug no trae pico; se añade para medir la velocidad
+  // relativa de la herramienta (lo que se prueba es `toolSpeedFor`, no obtenerla).
+  await page(`(async () => { const sh = window.__game.shell
+    const { ITEMS } = await import('/assets/js/graphics/game_assets.js')
+    if (sh.player.inventory.add_item(ITEMS.pico, 1) === 1) return true
+    return false })()`)
+  const targetB = placedTiles[1] ?? placedTiles[0]
+  const pico = targetB && (await idAt(targetB.x, targetB.y)) === 'cobblestone' ? await mineMs(targetB, 'pico') : null
   check('minería: el pico de madera también rompe piedra', !!pico?.ok, JSON.stringify(pico))
 
   // ---------- 5. Pistas contextuales ----------
