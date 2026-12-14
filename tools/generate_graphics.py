@@ -718,33 +718,54 @@ def inventory_gui():
 
 
 def creative_gui():
-    """Fondo PROPIO del creativo: paleta 9x4, inventario 3x9, hotbar y placa."""
+    """Fondo del creativo (Etapa V.5 C): MISMA familia que inventory.png.
+
+    Antes era un panel morado ajeno al resto. Ahora marco de madera,
+    pergamino, ranuras y banda de título calcados del inventario, con el teal
+    del juego como acento. Las coordenadas de las 4x9 + 3x9 + hotbar NO cambian.
+    """
     g = Grid(360, 330)
-    g.rect(0, 0, 360, 330, C("#17111f"))
-    g.rect(3, 3, 354, 324, C("#4a3a63"))
-    g.rect(6, 6, 348, 318, C("#2e2440"))
-    g.frame(6, 6, 348, 318, C("#8a6bb0"))
-    g.frame(9, 9, 342, 312, C("#5b4678"))
-    # Cabecera y franja de pestañas (las pestañas reales son Botones ui/).
-    g.rect(40, 0, 280, 14, C("#241a33"))
-    g.rect(42, 2, 276, 10, C("#6b4f8f"))
-    g.frame(42, 2, 276, 10, C("#c9a3e8"))
-    text(g, 180, 4, "CREATIVO", C("#fff1bd"))
-    g.rect(12, 16, 336, 18, C("#241a33"))
-    g.frame(12, 16, 336, 18, C("#5b4678"))
+    rng = random.Random(97)
+    g.rect(0, 0, 360, 330, C("#3b2b22"))
+    g.rect(3, 3, 354, 324, C(WOOD[1]))
+    g.rect(6, 6, 348, 318, C(WOOD[2]))
+    g.rect(9, 9, 342, 312, C("#e7d6ae"))
+    g.frame(9, 9, 342, 312, C("#f5e7c4"))
+    g.frame(11, 11, 338, 308, C("#c2a97d"))
+    for _ in range(120):
+        g.set(rng.randrange(13, 347), rng.randrange(13, 317),
+            C(rng.choice(["#d9c69b", "#efe0bd"])))
+    for x in range(17, 343, 6):
+        g.set(x, 15, C("#cbb083"))
+    for y in range(17, 316, 6):
+        g.set(15, y, C("#cbb083"))
+        g.set(344, y, C("#cbb083"))
+    for cx, cy in ((15, 15), (344, 15), (15, 315), (344, 315)):
+        g.rect(cx - 2, cy - 2, 5, 5, C("#d6a660"))
+        g.set(cx, cy, C("#4b3320"))
+    # Banda de título: mismas altura y rotulación que «MOCHILA».
+    g.rect(88, 0, 184, 14, C("#4b3320"))
+    g.rect(90, 2, 180, 10, C(WOOD[1]))
+    g.frame(90, 2, 180, 10, C("#d6a660"))
+    text(g, 166, 4, "CREATIVO", C("#f2d484"))
+    # Franja de pestañas (los Botones reales los dibuja shell/creative.js).
+    g.rect(12, 16, 336, 18, C("#e0cba1"))
+    g.frame(12, 16, 336, 18, C("#c2a97d"))
+    g.rect(13, 32, 334, 1, C("#2d7d78"))
     # Separador y placa del nombre del item señalado.
-    g.rect(12, 176, 336, 3, C("#8a6bb0"))
-    text(g, 14, 181, "MOCHILA", C("#c9a3e8"))
-    g.rect(200, 176, 148, 15, C("#17111f"))
-    g.frame(200, 176, 148, 15, C("#a886cf"))
+    g.rect(12, 176, 336, 3, C("#2d7d78"))
+    text(g, 14, 181, "MOCHILA", C("#7a4a3a"))
+    g.rect(200, 176, 148, 15, C("#e7d6ae"))
+    g.frame(200, 176, 148, 15, C("#25a5a2"))
 
     def slot(cx, cy):
         cx, cy = int(cx), int(cy)
-        g.rect(cx - 1, cy - 1, 30, 30, C("#150f1e"))
-        g.rect(cx, cy, 28, 28, C("#3d3052"))
-        g.frame(cx + 1, cy + 1, 26, 26, C("#6d568e"))
-        g.rect(cx + 2, cy + 2, 24, 1, C("#9c7ec2"))
-        g.rect(cx + 2, cy + 25, 24, 1, C("#241a33"))
+        g.rect(cx - 1, cy - 1, 30, 30, C("#7a5f3d"))
+        g.rect(cx, cy, 28, 28, C("#b9a37b"))
+        g.rect(cx + 1, cy + 1, 26, 26, C("#cdbb92"))
+        g.frame(cx + 1, cy + 1, 26, 26, C("#9d845c"))
+        g.rect(cx + 2, cy + 2, 24, 1, C("#f5e7c4"))
+        g.rect(cx + 2, cy + 25, 24, 1, C("#a88f68"))
 
     # Paleta: 9x4. Inventario del jugador: 3x9 + hotbar.
     for y in range(4):
@@ -1081,6 +1102,18 @@ def _parchment_panel(w_units, h_units, slot_units, rng_seed):
     for _ in range(140):
         x, y = rng.randrange(13, W - 13), rng.randrange(13, H - 13)
         g.set(x, y, C(rng.choice(["#d9c69b", "#efe0bd"])))
+    # Costura y banda de título: el texto lo dibuja la vista, aquí sólo el
+    # bisel de madera, para que mesa/cofre e inventario hablen el mismo idioma.
+    for x in range(16, W - 15, 6):
+        g.set(x, 15, C("#cbb083"))
+        g.set(x, H - 15, C("#cbb083"))
+    for y in range(16, H - 15, 6):
+        g.set(15, y, C("#cbb083"))
+        g.set(W - 15, y, C("#cbb083"))
+    bx = int(W * 0.14)
+    g.rect(bx, 0, W - bx * 2, 10, C("#4b3320"))
+    g.rect(bx + 2, 2, W - bx * 2 - 4, 6, C(WOOD[1]))
+    g.frame(bx + 2, 2, W - bx * 2 - 4, 6, C("#d6a660"))
     for cx, cy in ((15, 15), (W - 15, 15), (15, H - 15), (W - 15, H - 15)):
         g.rect(cx - 2, cy - 2, 5, 5, C("#d6a660"))
         g.set(cx, cy, C("#4b3320"))
