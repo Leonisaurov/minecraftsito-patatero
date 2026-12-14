@@ -83,23 +83,23 @@ export function installCreative(world, ctx = {}) {
     const background = new ImageView({ src: UI_GRAPHICS.creative, on_click: dropHeld })
     const tabs = SECTIONS.map((s, i) => new Button({
         text: s.name,
-        bgcolor: i === 0 ? '#4a3a63' : '#241a33',
-        border: { width: 1, color: '#a886cf' },
-        textProperties: { font_size: 11, font: 'sans-serif', color: '#f3e6ff' },
+        bgcolor: i === 0 ? '#7a4f28' : '#3a2a18',
+        border: { width: 1, color: '#c99a52' },
+        textProperties: { font_size: 11, font: 'Caskaydia', color: '#f5e6c8' },
         onclick: () => { section = i; page = 0; refresh() },
     }))
     const pageLabel = new TextView({
         text: '',
-        textProperties: new TextView.TextViewProperties({ font_size: 11, color: '#d9c2f5' }),
+        textProperties: new TextView.TextViewProperties({ font_size: 11, color: '#f2dfb4' }),
     })
     const prevPage = new Button({
-        text: '<', bgcolor: '#241a33', border: { width: 1, color: '#8a6bb0' },
-        textProperties: { font_size: 13, color: '#f3e6ff' },
+        text: '<', bgcolor: '#3a2a18', border: { width: 1, color: '#c99a52' },
+        textProperties: { font_size: 13, color: '#f5e6c8' },
         onclick: () => { page = Math.max(0, page - 1); refresh() },
     })
     const nextPage = new Button({
-        text: '>', bgcolor: '#241a33', border: { width: 1, color: '#8a6bb0' },
-        textProperties: { font_size: 13, color: '#f3e6ff' },
+        text: '>', bgcolor: '#3a2a18', border: { width: 1, color: '#c99a52' },
+        textProperties: { font_size: 13, color: '#f5e6c8' },
         onclick: () => { page++; refresh() },
     })
     const close = new CloseButton({
@@ -108,7 +108,7 @@ export function installCreative(world, ctx = {}) {
     })
     const nameView = new TextView({
         text: '',
-        textProperties: new TextView.TextViewProperties({ font_size: 11, color: '#f3e6ff' }),
+        textProperties: new TextView.TextViewProperties({ font_size: 11, color: '#f5e6c8' }),
     })
 
     // Paleta infinita (9x4).
@@ -257,7 +257,7 @@ export function installCreative(world, ctx = {}) {
         cursorSlot.setItem(held?.type ?? BLOCKS.air, held?.amount ?? 0)
         pageLabel.set_text(`${section + 1}/${SECTIONS.length}  ·  ${page + 1}/${pages}`)
         tabs.forEach((tab, i) => {
-            tab.bgcolor = Color.from(i === section ? '#4a3a63' : '#241a33')
+            tab.bgcolor = Color.from(i === section ? '#7a4f28' : '#3a2a18')
         })
         updateHover()
         overlay.invalidate?.()
