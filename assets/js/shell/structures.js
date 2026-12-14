@@ -49,10 +49,10 @@ export const STRUCTURES_VERSION = 1
 export const REGION_SIZE = 48
 const SCAN_MS = 1000
 const FOOTPRINT_W = {
-    // Crítico C: la aldea máxima escribe hasta x+46 (3 casas w6 + almacén +
-    // granja 5 + puesto); con 40 el veto no veía ediciones en x+45 y la
-    // plantilla pisaba bloques del jugador. 48 cubre el alcance real.
-    'aldea-llanura': 48, 'aldea-bosque': 48, 'mina-vieja': 11,
+    // V6-C: la aldea añade plaza de 5 + hueco 3, así que escribe hasta
+    // ~x+54. 56 cubre el alcance real y mantiene el veto de ediciones del
+    // jugador; las colocaciones ya guardadas conservan su bbox (sin migrar).
+    'aldea-llanura': 56, 'aldea-bosque': 56, 'mina-vieja': 11,
     'ruina': 8, 'cabana': 7, 'santuario-patatero': 8, 'colmenar': 6,
 }
 const HINT_H = 9

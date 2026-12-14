@@ -26,7 +26,7 @@
  * - Gallina: pone `huevo` periódicamente (data.nextEggAt) si el jugador
  *   está a <24 teselas y cabe en su bolsa.
  */
-import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
+import { BLOCKS, ITEMS, ENTITY_GRAPHICS, dry } from '../graphics/game_assets.js'
 import { idOf } from './blocks.js'
 import { materialForId } from './entities.js'
 import { registerBehavior as coreRegisterBehavior, registerEntity as coreRegisterEntity, setCurrentMod } from '../mods/api.js'
@@ -37,6 +37,32 @@ const BREED_COOLDOWN_SEC = 60
 
 export const VANILLA_ANIMAL_IDS = ['gallina', 'cerdo', 'vaca', 'oveja', 'papaseta', 'acechador']
 export const VANILLA_BEHAVIOR_IDS = ['wander', 'graze', 'flee', 'follow', 'idle']
+
+// V6-C: la IA guarda su modo en `behaviorState.mode`; el host llama a
+// framesFor(inst) CADA frame, así que la pose puede seguir a la actividad
+// real sin tocar game/entities.js (dueño del motor).
+const ACTIVITY_FRAMES = Object.freeze({ graze: 2, flee: 2, jump: 1 })
+function installActivityGraphics() {
+    for (const id of VANILLA_ANIMAL_IDS)
+        for (const [name, count] of Object.entries(ACTIVITY_FRAMES))
+            ENTITY_GRAPHICS[`${id}-${name}`] = Array.from(
+                { length: count }, (_, i) => dry(`${id}-${name}-${i}`))
+}
+installActivityGraphics()
+
+export function framesForAnimal(id) {
+    return inst => {
+        const mode = inst?.behaviorState?.mode
+        if (mode === 'graze' || mode === 'flee') {
+            const n = ACTIVITY_FRAMES[mode]
+            const list = Array.from({ length: n }, (_, i) => `${id}-${mode}-${i}`)
+            return { idle: list, walk: list }
+        }
+        if (!inst?.on_ground && Math.abs(Number(inst?.velocity?.y) || 0) > 0.5)
+            return { idle: [`${id}-jump-0`], walk: [`${id}-jump-0`] }
+        return null
+    }
+}
 
 // Cooldown global de cría por especie, por capas: (1) meta persistida en el
 // host (speciesBredAt, readyAt por especie — vale tras recargar para
@@ -484,8 +510,12 @@ export function registerVanillaAnimals(apiArg = null) {
             interact: spec.neverBreed ? undefined
                 : makeInteract({ feeds: spec.feeds, milkCow: spec.milkCow === true, onFed: spec.onFed }),
         })
-        if (entry)
+        if (entry) {
+            // registerEntity sanea las funciones: se injerta en la entrada
+            // viva, igual que hace game/npcs.js con framesForNpc.
+            entry.framesFor = framesForAnimal(spec.id)
             entities.push(spec.id)
+        }
     }
     setCurrentMod('core')
     return { behaviors, entities }

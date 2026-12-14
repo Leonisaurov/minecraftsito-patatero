@@ -182,7 +182,42 @@ function buildStall(ctx, surfaces, ox) {
     return { floorY, x: ox + 1, y: floorY + 1, tableAt: { x: ox + 1, y: floorY + 1 } }
 }
 
-/** Aldea completa (llanura o bosque): casas, almacén, granja y puesto. */
+/**
+ * V6-C: plaza con pozo y antorchas. Se apoya en la foto de superficies ya
+ * tomada, así que se adapta al relieve como las casas. El pozo es agua real
+ * rodeada de piedra; las antorchas dan iluminación nocturna a la calle.
+ */
+function buildPlaza(ctx, surfaces, ox, width = 5) {
+    for (let x = ox; x < ox + width; x++) {
+        const sy = surfaces[x]
+        if (sy == null)
+            continue
+        ctx.set(x, sy, 'tierra')
+        for (let y = sy + 1; y <= sy + 3; y++)
+            ctx.set(x, y, 'air')
+    }
+    const cx = ox + Math.floor(width / 2)
+    const sy = surfaces[cx]
+    if (sy != null) {
+        for (let x = cx - 1; x <= cx + 1; x++)
+            ctx.set(x, sy, 'cobblestone')
+        ctx.set(cx, sy, 'agua')
+        ctx.set(cx - 1, sy + 1, 'cobblestone')
+        ctx.set(cx + 1, sy + 1, 'cobblestone')
+        ctx.set(cx, sy + 2, 'cobblestone')
+    }
+    for (const x of [ox, ox + width - 1]) {
+        const y = surfaces[x]
+        if (y != null)
+            ctx.set(x, y + 1, 'antorcha')
+    }
+    // El ancla de la plaza debe ser un punto TRANSITABLE: el centro es el
+    // agua del pozo y está rodeado de piedra, así que nav no puede salir.
+    const px = ox + width - 1
+    return { x: px, y: (surfaces[px] ?? sy) + 1 }
+}
+
+/** Aldea completa (llanura o bosque): casas, almacén, plaza, granja y puesto. */
 function buildVillage(ctx, estilo) {
     const rng = ctx.rng
     const ox = ctx.x
@@ -192,6 +227,7 @@ function buildVillage(ctx, estilo) {
         widths.push(5 + Math.floor(rng() * 2)) // 5-6
     const storeW = 6
     const farmCols = 4 + Math.floor(rng() * 2) // 4-5 surcos
+    const plazaW = 5
     const gap = 3
     // Huella total para la foto de superficies ANTES de escribir nada.
     let cursor = ox
@@ -202,6 +238,8 @@ function buildVillage(ctx, estilo) {
     }
     const storeOx = cursor
     cursor += storeW + gap
+    const plazaOx = cursor
+    cursor += plazaW + gap
     const farmOx = cursor
     cursor += farmCols + 2
     const stallOx = cursor
@@ -219,21 +257,55 @@ function buildVillage(ctx, estilo) {
         estilo === 'bosque' ? 'bosque' : 'almacen',
         { chestTable: 'aldea-almacen', loot: estilo === 'bosque' ? null : 'horno' })
     ctx.home?.(store.insideX, store.insideY, store.bedAt)
+    const plaza = buildPlaza(ctx, surfaces, plazaOx, plazaW)
     const farm = buildFarm(ctx, surfaces, farmOx, farmCols)
     const stall = buildStall(ctx, surfaces, stallOx)
 
-    // Camino por la superficie real, de la primera puerta al puesto, SOLO
-    // fuera de casas y granja (no pisar camas/cofres/trabajo con tierra).
+    // V6-C: camino CONTINUO y transitable. Antes sólo se pintaba la tesela
+    // de superficie: con desniveles, hojas y cultivos encima, game/nav.js
+    // no encontraba camino de la plaza a la granja. Ahora se nivela a una
+    // cota común (sin borrar puertas) y se despeja la altura de un cuerpo.
+    const roadXs = []
     for (let x = ox; x <= endX; x++) {
         const insideHouse = houses.some(h => x >= h.doorX && x < h.doorX + h.w) ||
             (x >= storeOx && x < storeOx + storeW)
-        if (insideHouse || (x >= farmOx && x <= farmOx + farmCols + 1))
+        if (insideHouse || (x >= plazaOx && x < plazaOx + plazaW) ||
+            (x >= farmOx && x <= farmOx + farmCols + 1))
             continue
-        const sy = surfaces[x]
-        const idHere = ctx.blockAt(x, sy)
-        if (idHere && idHere !== 'cama' && idHere !== 'cofre' && idHere !== 'trabajo')
-            ctx.set(x, sy, 'tierra')
+        if (surfaces[x] != null)
+            roadXs.push(x)
     }
+    const roadY = roadXs.reduce((m, x) => Math.max(m, surfaces[x]), 0) + 1
+    for (const x of roadXs) {
+        const sy = surfaces[x]
+        for (let y = sy + 1; y < roadY; y++)
+            ctx.set(x, y, 'tierra')
+        ctx.set(x, roadY, 'tierra')
+        ctx.set(x, roadY + 1, 'air')
+        ctx.set(x, roadY + 2, 'air')
+    }
+    // Rampas en entradas: casa/plaza y plaza/granja quedan unidas aunque su
+    // suelo esté más alto o más bajo que la cota del camino (nav sólo sube 1).
+    const ramps = [plazaOx - 1, plazaOx + plazaW, farmOx - 1, farmOx + farmCols + 2,
+        ...houses.flatMap(h => [h.doorX - 1, h.doorX, h.doorX + h.w]),
+        storeOx - 1, storeOx + storeW]
+    for (const x of ramps) {
+        const sy = surfaces[x]
+        if (sy == null)
+            continue
+        if (sy < roadY)
+            for (let y = sy + 1; y <= roadY; y++)
+                ctx.set(x, y, 'tierra')
+        else if (sy > roadY)
+            for (let y = roadY + 1; y <= sy + 1; y++)
+                ctx.set(x, y, 'air')
+        ctx.set(x, roadY + 1, 'air')
+        ctx.set(x, roadY + 2, 'air')
+    }
+    // El ancla de la plaza es la calle junto al pozo, no el agua del pozo.
+    ctx.workplace?.('plaza', plazaOx - 1, roadY)
+    plaza.x = plazaOx - 1
+    plaza.y = roadY
 
     // Puestos del asentamiento y habitantes enlazados por índice.
     const farmWp = ctx.workplace?.('granja', farm.x, farm.y) ?? null
@@ -265,7 +337,7 @@ function buildVillage(ctx, estilo) {
         x: stall.x + 1, y: stall.y, role: 'work', index: 2,
         variant: clampVariant(rng), settlementId: sid,
     })
-    return { settlementId: sid, houses: homes.length, farm, stall }
+    return { settlementId: sid, houses: homes.length, plaza, farm, stall }
 }
 
 /** Ruina: muros rotos de cobblestone, escombros, vegetación y botín. */

@@ -26,6 +26,7 @@ import {
     setCurrentMod,
 } from '../mods/api.js'
 import { stackLimitFor } from './blocks.js'
+import { ENTITY_GRAPHICS, dry } from '../graphics/game_assets.js'
 
 export const PATATERO_TYPE = 'patatero'
 export const NPC_BEHAVIOR_ID = 'habitante'
@@ -230,14 +231,37 @@ export function ensureNpcData(inst, opts = {}) {
 export const isNpcInstance = inst => Boolean(inst?.data?.npc) ||
     String(inst?.data?.npc?.species ?? inst?.typeId) === PATATERO_TYPE
 
+/**
+ * V6-C: el arte de trabajo se deriva del sprite de la profesión; se registra
+ * en ENTITY_GRAPHICS con la misma convención `clave-N` que materialForId.
+ * El cerebro guarda la fase en behaviorState (`profPhase === 'work'`).
+ */
+const NPC_PROFESSIONS = ['vecino', 'agricultor', 'minero', 'herrero',
+    'comerciante', 'transportista']
+const NPC_VARIANTS = ['', '-v1', '-v2']
+for (const prof of NPC_PROFESSIONS)
+    for (const variant of NPC_VARIANTS) {
+        const stem = `patatero-${prof}${variant}`
+        ENTITY_GRAPHICS[`${stem}-work`] = [dry(`${stem}-work-0`), dry(`${stem}-work-1`)]
+    }
+
 /** Frames por profesión (contrato §8): textura segura aunque C no exista. */
 export function framesForNpc(inst) {
     const profRaw = inst?.data?.npc?.profession
     const prof = (typeof profRaw === 'string' && /^[a-z0-9-]+$/.test(profRaw))
         ? profRaw : DEFAULT_PROFESSION
+    const rawVariant = Number(inst?.data?.npc?.variant)
+    const variant = rawVariant === 1 ? '-v1' : rawVariant === 2 ? '-v2' : ''
+    const stem = `patatero-${prof}${variant}`
+    const state = inst?.behaviorState
+    // El agricultor en fase de trabajo mueve la azada: dos frames de gesto,
+    // no el ciclo de marcha disfrazado de "trabajo".
+    if (state?.profPhase === 'work' || state?.activity === 'trabajar')
+        return { idle: [`${stem}-work-0`], walk: [`${stem}-work-0`, `${stem}-work-1`] }
+    // Dormir/comer también tienen pose propia reutilizando el frame de reposo.
     return {
-        idle: [`patatero-${prof}-0`],
-        walk: [`patatero-${prof}-1`, `patatero-${prof}-0`, `patatero-${prof}-2`],
+        idle: [`${stem}-0`],
+        walk: [`${stem}-1`, `${stem}-0`, `${stem}-2`],
     }
 }
 
