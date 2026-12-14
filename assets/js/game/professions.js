@@ -297,6 +297,16 @@ function agricultorActivity(ctx) {
         const inv = invAdapterOf(ctx)
         if (!inv)
             return 'idle'
+        // Crítico B (CONFIRMADO): sin granja asignada NO se cosecha nada
+        // (antes escaneaba radio 16 alrededor del habitante y podía
+        // cosechar el trigo del jugador). Mismo patrón que minero/herrero.
+        const wp0 = workplaceOf(ctx)
+        if (!wp0 || wp0.kind !== 'granja') {
+            releaseTask(ctx, state)
+            state.target = null
+            state.phase = null
+            return 'idle'
+        }
         if (state.phase === 'deposit') {
             const pending = inv.totalOf('trigo-4')
             const status = depositIntoChest(ctx, state, ['trigo-4'])

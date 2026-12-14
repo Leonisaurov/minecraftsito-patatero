@@ -720,6 +720,11 @@ function recordTransit(stack, src, dst) {
     if (!norm)
         return
     transferTransitMeta.push({ stack: { ...norm }, src: src ?? null, dst: dst ?? null, at: Date.now() })
+    // Crítico B (incierto, acotado): la meta no crece sin límite; al pasar
+    // el tope se olvida la ruta de reintento más antigua (la pila SIGUE en
+    // el buffer de tránsito, observable vía transferTransitCount).
+    if (transferTransitMeta.length > 512)
+        transferTransitMeta.splice(0, transferTransitMeta.length - 512)
 }
 
 /** Unidades en el buffer de tránsito (para `auto.transit()`). */

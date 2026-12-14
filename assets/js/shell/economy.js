@@ -733,14 +733,42 @@ export function installEconomy(deps = {}) {
             const first = def.take[0]
             const inChest = chestAd.totalOf?.(first.id) ?? 0
             bundles = Math.min(bundles, Math.floor(inChest / Math.max(1, first.amount)))
-            if (bundles <= 0)
+            // Crítico B (CONFIRMADO): `restock` debe ser ATÓMICO por oferta.
+            // Pre-validar TODAS las pilas (cofre alcanza + bolsa NPC cabe)
+            // antes de mover la primera; si un adaptador miente a mitad,
+            // revertir lo movido y no acreditar stock.
+            const wantById = new Map()
+            for (const stack of def.take)
+                wantById.set(stack.id, (wantById.get(stack.id) ?? 0) + stack.amount * bundles)
+            let preOk = bundles > 0
+            for (const [id, want] of wantById) {
+                if ((chestAd.totalOf?.(id) ?? 0) < want) {
+                    preOk = false
+                    break
+                }
+                const cap = npcAd.canInsert?.({ id, amount: want })
+                if (cap != null && cap < want) {
+                    preOk = false
+                    break
+                }
+            }
+            if (!preOk)
                 continue
             let bundlesMoved = bundles
+            const movedStacks = []
             for (const stack of def.take) {
                 const want = stack.amount * bundles
                 const got = transferOnce(chestAd, npcAd, exactFilter(stack), want)
                 moved += got
+                if (got > 0)
+                    movedStacks.push({ stack, got })
                 bundlesMoved = Math.min(bundlesMoved, Math.floor(got / Math.max(1, stack.amount)))
+            }
+            if (bundlesMoved < bundles) {
+                // Rollback fiel: devolver al cofre lo movido, sin acreditar.
+                for (const { stack, got } of movedStacks)
+                    transferOnce(npcAd, chestAd, exactFilter(stack), got)
+                bundlesMoved = 0
             }
             if (!def.infinite && bundlesMoved > 0) {
                 npc.tradeStock[def.id] = Math.min(

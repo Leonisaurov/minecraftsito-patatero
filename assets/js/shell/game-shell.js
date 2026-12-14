@@ -36,6 +36,9 @@ import { installEconomy } from './economy.js'
 import { installSettlements } from './settlements.js'
 import { registerInhabitants } from '../game/npcs.js'
 import { installNpcs } from './npcs.js'
+import { installStructures } from './structures.js'
+import { installExploration } from './exploration.js'
+import { openDialogFor } from '../ui/DialogView.js'
 
 const SHELL = Symbol.for('mcp.shell.installed')
 
@@ -320,6 +323,13 @@ export async function installShell(options = {}) {
     // de installDemoWorlds para que sus builders encuentren las facades.
     const settlements = installSettlements({ map, worldId, world, player, camera })
     const economy = installEconomy({ map, player, worldId, world, camera, overlay, entities, inventory: player.inventory })
+    // Etapa V-C: estructuras deterministas (aldeas/POIs, sin tocar la
+    // generación de terreno) + exploración/mapa + diálogo social.
+    const structures = installStructures({ map, player, world, worldId, seed, npcs, settlements, chest })
+    const exploration = installExploration({ map, player, worldId, overlay, structures, settlements })
+    try {
+        npcs.onDialogRequest = inst => openDialogFor(inst, { overlay, player, economy })
+    } catch {}
     // Etapa IV-C: mecanismos físicos (resuelve circuits perezosamente por
     // tick a través de su facade; tolera cualquier orden de instalación) y
     // mundos demo efímeros ?world=demo-* (null fuera de esos mundos).
@@ -456,6 +466,8 @@ export async function installShell(options = {}) {
         farms,
         settlements,
         economy,
+        structures,
+        exploration,
         mechanisms,
         demoWorlds,
         circuits,
@@ -490,6 +502,8 @@ export async function installShell(options = {}) {
             particles.dispose?.()
             farms.dispose?.()
             economy?.dispose?.()
+            exploration?.dispose?.()
+            structures?.dispose?.()
             settlements?.dispose?.()
             mechanisms.dispose?.()
             circuits.dispose?.()

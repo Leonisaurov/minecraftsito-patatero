@@ -23,11 +23,13 @@ import { getRegistries } from '../mods/api.js'
 import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
 import { installDemoAgricultor, installDemoComercio, installDemoHerreria } from './economy.js'
 import { installDemoNavegacion } from './npcs.js'
+import { installDemoAldea, installDemoExpedicion } from './structures.js'
 
 export const DEMO_IDS = [
     'demo-puerta', 'demo-logica', 'demo-almacen', 'demo-fundicion',
     'demo-granja', 'demo-programable', 'demo-mod', 'demo-contador',
     'demo-agricultor', 'demo-comercio', 'demo-herreria', 'demo-navegacion',
+    'demo-aldea', 'demo-expedicion',
 ]
 const DEMO_NAMES = {
     'demo-puerta': 'Puerta y placa',
@@ -42,6 +44,8 @@ const DEMO_NAMES = {
     'demo-comercio': 'Comercio patatero',
     'demo-herreria': 'Herrería patatera',
     'demo-navegacion': 'Navegación de habitantes',
+    'demo-aldea': 'Aldea patatera',
+    'demo-expedicion': 'Expedición: ruinas y santuario',
 }
 
 export function resolveDemoWorld(id) {
@@ -248,6 +252,16 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
                 const built = installDemoNavegacion({ map, player, origin: { x: 6, y: F } })
                 if (built?.origin)
                     spawnOverride = { x: built.origin.x, y: built.origin.y }
+            } catch {}
+            break
+        }
+        case 'demo-aldea':
+        case 'demo-expedicion': {
+            // Builders de Etapa V-C (shell/structures.js): materializan
+            // estructuras reales (con habitantes vía npcs) en la plataforma.
+            try {
+                const builder = id === 'demo-aldea' ? installDemoAldea : installDemoExpedicion
+                builder({ map, player, worldId })
             } catch {}
             break
         }

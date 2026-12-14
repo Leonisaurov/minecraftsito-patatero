@@ -579,7 +579,10 @@ export function installSettlements({ map, worldId = null, world = null, player =
                 clearTimeout(saveTimer)
             save()
             disposed = true
-            try { map.onSet = prevOnSet } catch {}
+            // Crítico B (CONFIRMADO): restaurar solo si seguimos siendo el
+            // handler vigente; si otro host encadenó encima (mechanisms,
+            // circuits…), restaurar incondicional amputaba su handler.
+            try { if (map.onSet === wrappedOnSet) map.onSet = prevOnSet } catch {}
             try {
                 document.removeEventListener('visibilitychange', onVisibility)
                 globalThis.removeEventListener?.('pagehide', onPageHide)
