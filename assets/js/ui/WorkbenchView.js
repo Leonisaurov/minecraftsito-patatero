@@ -33,7 +33,7 @@ import { guiMetrics } from "./measures/gui.js"
 import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
-import { View, VISIBILITY } from "./View.js"
+import { View, VISIBILITY, ALIGN } from "./View.js"
 
 const nameOf = type => type?.name ?? type?.id ?? "item"
 
@@ -104,7 +104,9 @@ export class WorkbenchView extends RelativeLayout {
 
         // Etapa V.6: libro 3×3 alimentado por la MISMA rejilla que el matcher.
         this.bookButton = new Button({
-            text: 'Libro', bgcolor: '#7a4f28',
+            text: 'Recetas', bgcolor: '#7a4f28',
+            align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
+            border: { color: '#f5e6c8', width: 1 },
             textProperties: new TextView.TextViewProperties({ font_size: 12, color: '#f5e6c8' }),
             onclick: () => this.toggleRecipeBook(),
         })
@@ -382,8 +384,10 @@ export class WorkbenchView extends RelativeLayout {
         this.title.textProperties.refresh(String(this.title.text ?? ''))
         placeGuiClose(this.closeButton, m)
         if (this.bookButton) {
-            setRect(this.bookButton, X + 100 * k, Y + 64 * k, 48 * k, 14 * k)
-            this.bookButton.textProperties.font_size = Math.max(10, Math.round(10 * k))
+            // Justo debajo del resultado (antes se dibujaba encima del panel
+            // con el texto desbordado: parecía una etiqueta suelta).
+            setRect(this.bookButton, X + 100 * k, Y + 60 * k, 52 * k, 15 * k)
+            this.bookButton.textProperties.font_size = Math.max(10, Math.round(9 * k))
             this.bookButton.textProperties.refresh(String(this.bookButton.text ?? ''))
         }
         this.recipeBookView?.layout(this.guiRect)

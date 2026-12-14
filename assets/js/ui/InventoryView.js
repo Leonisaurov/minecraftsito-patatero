@@ -15,7 +15,7 @@ import { Cord } from "./measures/cord.js"
 import { RelativeLayout } from "./RelativeLayout.js"
 import TextView from "./TextView.js"
 import CloseButton from "./CloseButton.js"
-import { View, VISIBILITY } from "./View.js"
+import { View, VISIBILITY, ALIGN } from "./View.js"
 
 /**
  * Diálogo de inventario dibujado con el sistema ui/ actual.
@@ -56,8 +56,10 @@ export class InventoryView extends RelativeLayout {
         // Etapa V.6: botón sobre la rejilla 2×2 y libro lateral. El libro lee
         // el registro real y usa `inventory.crafting` como rejilla.
         this.bookButton = new Button({
-            text: 'Libro', bgcolor: '#7a4f28',
-            textProperties: new TextView.TextViewProperties({ font_size: 12, color: 'white' }),
+            text: 'Recetas', bgcolor: '#7a4f28',
+            align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
+            border: { color: '#f5e6c8', width: 1 },
+            textProperties: new TextView.TextViewProperties({ font_size: 12, color: '#f5e6c8' }),
             onclick: () => this.toggleRecipeBook(),
         })
         this.addView(this.bookButton)
@@ -208,9 +210,11 @@ export class InventoryView extends RelativeLayout {
         // Botón del libro a la derecha del resultado, sin tapar la rejilla.
         // buildSlots() ya dispara resize() antes de crearlos: guardas opt-in.
         if (this.bookButton) {
-            setRect(this.bookButton, m.craftX + 80 * m.sx, m.craftY + 52 * m.sy,
-                50 * m.sx, 20 * m.sy)
-            this.bookButton.textProperties.font_size = Math.max(10, Math.round(11 * m.sx))
+            // Debajo del resultado y dentro del panel: antes caía sobre el
+            // borde de la rejilla con el texto a tamaño de titular.
+            setRect(this.bookButton, m.craftX + 60 * m.sx, m.craftY + 60 * m.sy,
+                64 * m.sx, 16 * m.sy)
+            this.bookButton.textProperties.font_size = Math.max(10, Math.round(10 * m.sx))
             this.bookButton.textProperties.refresh(String(this.bookButton.text ?? ''))
         }
         this.recipeBookView?.layout(m)

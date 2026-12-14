@@ -373,7 +373,7 @@ try {
     await typeText('pico')
     await sleep(120)
     check('búsqueda en 3×3: aparecen picos',
-        await E(`__RB.wb.recipebook.query==='pico' && __RB.wb.recipebook.recipes().recipes.some(r=>r.name.includes('pico'))`))
+        await E(`__RB.wb.recipebook.query==='pico' && __RB.wb.recipebook.recipes().recipes.some(r=>r.name.toLowerCase().includes('pico'))`))
     await E(`__RB.wb.recipebook.setQuery('')`)
 
     await E(`__RB.clear(); __RB.add(__RB.BLOCKS.wood, 10)`)

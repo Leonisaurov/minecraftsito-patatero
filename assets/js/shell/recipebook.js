@@ -25,6 +25,7 @@ import { FOODS, idOf, isToolId, maxDurabilityFor, stackLimitFor } from "../game/
 import { matchRecipe, recipesForGridSize } from "../game/crafting.js"
 import { getRegistries, onChange } from "../mods/api.js"
 import { blockForId } from "./edits.js"
+import { labelFor } from "../game/hints.js"
 
 const AIR = BLOCKS.air
 const clampDur = value => {
@@ -82,8 +83,12 @@ export function graphicForId(id) {
 export function nameForId(id) {
     if (!id || id === 'air')
         return 'Aire'
+    // Nombre humano cuando existe (game/hints.js concentra los `DISPLAY` de
+    // V.6); antes la lista mostraba ids crudos («wood», «trabajo», «stick»).
     const def = graphicForId(id)
-    return def?.name ?? def?.id ?? String(id)
+    const raw = def?.name ?? def?.id ?? String(id)
+    const human = labelFor(raw)
+    return human || raw
 }
 
 const CATEGORY_LABELS = {
