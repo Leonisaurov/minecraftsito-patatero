@@ -285,12 +285,68 @@ export function installStructures({
             for (const roll of rolls)
                 if (rng() < (roll.chance === undefined ? 1 : Number(roll.chance)))
                     rolled.push({ id: roll.id, amount: roll.amount ?? 1 })
-            placement.lootPending = [...(placement.lootPending ?? []), { at: ck, table: String(lootTableId), rolled }]
+            // Crítico C r2: dedup por `at` — reanudar sin facade no apila
+            // entradas idénticas (misma semilla ⇒ misma tirada).
+            const pending = (placement.lootPending ?? []).filter(e => e?.at !== ck)
+            pending.push({ at: ck, table: String(lootTableId), rolled })
+            placement.lootPending = pending
             // Crítico C: SIN adaptador NO se marca el cofre como tirado —
             // al reanudar la colocación (crash/zombi) fillChest reintenta
             // con la misma semilla en vez de perder el botín en silencio.
             return true
         }
+    }
+
+    /**
+     * Crítico C r2: drena el botín que se tiró sin facade de cofre
+     * (`lootPending`) en cuanto hay facade: entrega EXACTAMENTE la tirada
+     * registrada, marca el cofre y limpia la entrada. Idempotente.
+     */
+    const drainLootPending = () => {
+        const cf = chestFacade()
+        if (!cf || typeof cf.at !== 'function')
+            return 0
+        let drained = 0
+        for (const placement of placements) {
+            if (!placement.lootPending?.length)
+                continue
+            const keep = []
+            for (const entry of placement.lootPending) {
+                const [x, y] = String(entry.at).split(',').map(Number)
+                if (!Number.isFinite(x) || !Number.isFinite(y)) {
+                    keep.push(entry)
+                    continue
+                }
+                let adapter = null
+                try {
+                    const chestObj = cf.at(x, y)
+                    if (chestObj)
+                        adapter = new ChestAdapter(chestObj, { onChange: () => cf.save?.() })
+                } catch {}
+                if (!adapter) {
+                    keep.push(entry)
+                    continue
+                }
+                const remaining = []
+                for (const roll of entry.rolled ?? []) {
+                    const want = roll.amount ?? 1
+                    const got = Math.max(0, adapter.insert({ id: roll.id, amount: want }))
+                    if (got < want)
+                        remaining.push({ id: roll.id, amount: want - got })
+                }
+                if (remaining.length) {
+                    keep.push({ ...entry, rolled: remaining })
+                } else {
+                    drained++
+                    if (!(placement.chests ?? []).includes(entry.at))
+                        placement.chests = [...(placement.chests ?? []), entry.at]
+                }
+            }
+            placement.lootPending = keep
+        }
+        if (drained)
+            saveNow()
+        return drained
     }
 
     // ---- ctx de construcción (§6) -------------------------------------------
@@ -598,6 +654,7 @@ export function installStructures({
             try { materialize(p) } catch {}
         }
     }
+    try { drainLootPending() } catch {}
 
     const scanTimer = setInterval(() => { try { scanNow() } catch {} }, SCAN_MS)
     try { scanTimer?.unref?.() } catch {}

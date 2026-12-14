@@ -542,6 +542,44 @@ async function main() {
         check('crítico C: colocación zombi (built:false persistido) se reanuda al instalar',
             zombi.built === true, JSON.stringify(zombi))
 
+        // ---------- (4) lootPending: drena con facade presente, sin duplicar ----------
+        const pendAt = await evaluate(`(() => {
+          const x = 2950, y = window.__st.surfaceY(x) + 1
+          window.__map.set_map(new window.__Cord(x, y), window.__GA.BLOCKS.cofre, 'player')
+          try { window.__edits?.save?.() } catch {}
+          try { __game.shell.chest?.save?.() } catch {}
+          window.__pendAt = x + ',' + y
+          return window.__pendAt
+        })()`)
+        await navigate(BASE + 'index.html')
+        await sleep(400)
+        await evaluate(`(() => {
+          const k = 'mcp.world.structures.${WORLD}'
+          const raw = JSON.parse(localStorage.getItem(k))
+          raw.placements = (raw.placements ?? []).filter(p => p.id !== 'ruina@61,0')
+          raw.placements.push({ id: 'ruina@61,0', structId: 'ruina', rx: 61, ry: 0,
+            x: 2950, y: 12, seedStr: 'pendiente-seed', built: true, chests: [],
+            spawned: [], lootPending: [{ at: '${pendAt}', table: 'ruina',
+              rolled: [{ id: 'papa', amount: 2 }, { id: 'carbon', amount: 1 }] }] })
+          localStorage.setItem(k, JSON.stringify(raw))
+          return true
+        })()`)
+        await bootSession()
+        await sleep(800)
+        const drained = await evaluate(`(() => {
+          const p = window.__st.getPlacement('ruina@61,0')
+          const [x, y] = '${pendAt}'.split(',').map(Number)
+          return {
+            contents: window.__chestContents(x, y),
+            pendingLeft: p?.lootPending?.length ?? null,
+            chestsHas: (p?.chests ?? []).includes('${pendAt}'),
+          }
+        })()`)
+        check('crítico C r2: lootPending drena al instalar con chest (tirada exacta, sin duplicar)',
+            drained.pendingLeft === 0 && drained.chestsHas &&
+            drained.contents.includes('papax2') && drained.contents.includes('carbonx1'),
+            JSON.stringify(drained))
+
         const ev = getEvents()
         check('sin excepciones JS durante la sonda', ev.exception.length === 0,
             JSON.stringify(ev.exception.slice(0, 3)))
