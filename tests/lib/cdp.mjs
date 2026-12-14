@@ -40,6 +40,35 @@ export const clearEvents = () => {
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+/**
+ * Helper inyectado en toda página: coordenada de PANTALLA del centro de una
+ * tesela del mundo, inversa exacta de `Camera.draw`. La geometría dejó de ser
+ * un cuadrado centrado (Etapa V.5): el eje x usa `tile_offset_x` (depende de
+ * las columnas visibles) y el eje y `tile_offset`, ambos con la traslación
+ * fraccionaria de la cámara. Antes cada sonda repetía `+2` / `+3` a mano.
+ */
+export const AIM_SOURCE = `
+window.__tileScreen = (bx, by) => {
+  const cam = (window.__game && window.__game.frame && window.__game.frame.camera) || window.__world?.camera
+  if (!cam || !cam.offset) return null
+  const rx = Math.floor(cam.position.x)
+  const ry = Math.floor(cam.position.y)
+  const fx = cam.position.x - rx
+  const fy = cam.position.y - ry
+  const offX = cam.tile_offset_x ?? cam.tile_offset
+  return {
+    x: cam.offset.x + (bx - rx + offX - fx + 0.5) * cam.tile_size,
+    y: cam.offset.y + (ry - by + cam.tile_offset + fy + 0.5) * cam.tile_size,
+  }
+}
+window.__tileSelected = (bx, by, tol = 0) => {
+  const cam = (window.__game && window.__game.frame && window.__game.frame.camera) || window.__world?.camera
+  const t = cam && cam.selected_tile
+  if (!t) return false
+  return Math.abs(t.x - bx) <= tol && Math.abs(t.y - by) <= tol
+}
+`
+
 async function freePort() {
   const server = net.createServer()
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -100,6 +129,7 @@ export async function launch({
   await send('Runtime.enable')
   await send('Log.enable')
   await send('Network.enable')
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: AIM_SOURCE })
   await send('Emulation.setDeviceMetricsOverride', {
     width, height, deviceScaleFactor: 1, mobile: false,
   })

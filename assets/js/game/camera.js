@@ -138,6 +138,39 @@ export function tryInteract(player, tile) {
 const MIN_COLS = 7
 const MIN_ROWS = 5
 
+/**
+ * Etiqueta de interacción: qué hace el clic derecho sobre lo que apuntas.
+ * Sin esto el jugador nuevo no sabe que el horno, el cofre, la mesa, la puerta
+ * o un habitante son interactuables (Etapa V.5 §23). Se muestra una sola línea
+ * corta, con el nombre visible del bloque, nunca el id interno.
+ */
+const INTERACT_LABELS = Object.freeze({
+    cofre: 'Abrir cofre',
+    trabajo: 'Abrir mesa de trabajo',
+    horno: 'Abrir horno',
+    'bloque-comandos': 'Abrir bloque de comandos',
+    puerta: 'Abrir puerta',
+    'puerta-abierta': 'Cerrar puerta',
+    palanca: 'Usar palanca',
+    boton: 'Pulsar botón',
+    'placa-presion': 'Pisar la placa',
+    cama: 'Descansar',
+    tienda: 'Comerciar',
+    colmenar: 'Recoger miel',
+    'prensa-patata': 'Usar la prensa',
+    fabrica: 'Abrir la fábrica',
+})
+const ENTITY_LABELS = Object.freeze({
+    patatero: 'Hablar',
+    gallina: 'Alimentar',
+    cerdo: 'Alimentar',
+    vaca: 'Alimentar',
+    oveja: 'Alimentar',
+    papaseta: 'Alimentar',
+    acechador: 'Atacar',
+})
+const HINT_REACH = 3.4
+
 export class Camera extends Entity {
     constructor({ world, player, tiles }) {
         super()
@@ -163,6 +196,9 @@ export class Camera extends Entity {
         this.lighting = null
         this._bgCache = null
         this._bgKey = ''
+        // Etiqueta de interacción (HUD contextual): texto, alfa animada y
+        // caché con throttle para no recorrer entidades cada frame.
+        this._hint = { text: '', alpha: 0, at: -1e9, x: 0, y: 0 }
 
         this.ui = []
         const position_layout = new LinearLayout({
@@ -373,8 +409,9 @@ export class Camera extends Entity {
                     'puerta', 'puerta-abierta', 'plataforma',
                 ])
                 ctx.save()
-                ctx.font = '0.34px sans-serif'
-                ctx.textBaseline = 'top'
+                ctx.font = '600 0.17px Caskaydia, monospace'
+                ctx.textBaseline = 'middle'
+                ctx.textAlign = 'center'
                 for (let gy = -1; gy <= rows; gy++) {
                     for (let gx = -1; gx <= cols; gx++) {
                         const bx = rx + gx - offX
@@ -384,10 +421,12 @@ export class Camera extends Entity {
                             continue
                         if (SIGNAL_IDS.has(bid)) {
                             const lvl = signalLevelAt(bx, by)
-                            ctx.fillStyle = 'rgba(0,0,0,0.62)'
-                            ctx.fillRect(gx + 0.04, gy + 0.04, 0.34, 0.38)
-                            ctx.fillStyle = lvl > 0 ? '#ffd66e' : '#e8ede4'
-                            ctx.fillText(String(lvl), gx + 0.09, gy + 0.07)
+                            // Placa pequeña en la esquina: el número ya no
+                            // desborda la tesela ni tapa el sprite del bloque.
+                            ctx.fillStyle = lvl > 0 ? 'rgba(52,34,8,0.88)' : 'rgba(10,16,18,0.72)'
+                            ctx.fillRect(gx + 0.64, gy + 0.05, 0.3, 0.26)
+                            ctx.fillStyle = lvl > 0 ? '#ffd66e' : '#a9b6b2'
+                            ctx.fillText(String(lvl), gx + 0.79, gy + 0.185)
                         }
                         if ((bid === 'piston' || bid === 'piston-adhesivo') &&
                             mechFacade?.stuckAt?.(bx, by)) {
@@ -568,6 +607,99 @@ export class Camera extends Entity {
             return
         const s = Math.max(16, Math.min(38, (this.tile_size || 120) * 0.15))
         draw_image(UI_GRAPHICS.crosshair, x - s / 2, y - s / 2, s, s)
+        this.#drawInteractionHint(x, y)
+    }
+
+    /**
+     * Texto bajo la mira con la acción disponible sobre el objetivo. Se
+     * recalcula como mucho cada 120 ms (recorrer entidades cada frame cuesta
+     * una lista de hasta 400 instancias) y se desvanece al cambiar de estado.
+     */
+    #drawInteractionHint(x, y) {
+        const hint = this._hint
+        if (!hint)
+            return
+        let blocked = false
+        try { blocked = globalThis.__game?.isUiBlocking?.() === true } catch {}
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        if (blocked) {
+            hint.text = ''
+        } else if (now - hint.at > 120) {
+            hint.at = now
+            hint.text = this.#hintTextAt()
+        }
+        const target = hint.text ? 1 : 0
+        const fadeDt = Math.min(0.12, Math.max(0, (now - (hint.fadeAt ?? now)) / 1000))
+        hint.fadeAt = now
+        hint.alpha += (target - hint.alpha) * Math.min(1, fadeDt * 10)
+        if (hint.alpha < 0.02) {
+            hint.alpha = 0
+            return
+        }
+        const size = Math.max(13, Math.min(24, (this.tile_size || 120) * 0.115))
+        ctx.save()
+        ctx.globalAlpha = Math.min(1, hint.alpha)
+        ctx.font = `${Math.round(size)}px Caskaydia`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        const tw = ctx.measureText(hint.text).width
+        const padX = size * 0.6
+        const bh = Math.round(size * 1.7)
+        const bw = Math.round(tw + padX * 2)
+        const bx = Math.round(Math.min(Math.max(x, bw / 2 + 6), (this.view?.x ?? this.size) - bw / 2 - 6))
+        const by = Math.round(y + size * 1.15)
+        ctx.fillStyle = 'rgba(12,18,20,0.82)'
+        ctx.fillRect(bx - bw / 2, by, bw, bh)
+        ctx.strokeStyle = 'rgba(120,220,205,0.55)'
+        ctx.lineWidth = 1
+        ctx.strokeRect(bx - bw / 2 + 0.5, by + 0.5, bw - 1, bh - 1)
+        ctx.fillStyle = '#eef7f4'
+        ctx.fillText(hint.text, bx, by + bh / 2 + 0.5)
+        ctx.restore()
+    }
+
+    /** Acción disponible sobre el tile apuntado o sobre una entidad cercana. */
+    #hintTextAt() {
+        try {
+            const p = this.player
+            if (!p?.position || !this.selected_tile)
+                return ''
+            const pcx = p.position.x + (p.size?.x ?? 1) / 2
+            const pcy = p.position.y + (p.size?.y ?? 1) / 2
+            const t = this.selected_tile
+            const id = idOf(this.map?.getXY?.(t.x, t.y))
+            const label = id ? INTERACT_LABELS[id] : ''
+            if (label) {
+                const d = Math.hypot(t.x + 0.5 - pcx, t.y + 0.5 - pcy)
+                if (d <= HINT_REACH)
+                    return label
+            }
+            const facade = globalThis.__game?.shell?.entities
+            const list = typeof facade?.list === 'function' ? facade.list() : null
+            if (!Array.isArray(list) || !list.length)
+                return ''
+            let best = null
+            for (const inst of list) {
+                if (!inst || !(inst.health > 0))
+                    continue
+                const cx = (inst.x ?? 0) + (inst.w ?? 1) / 2
+                const cy = (inst.y ?? 0) + (inst.h ?? 1) / 2
+                const d = Math.hypot(cx - pcx, cy - pcy)
+                if (d > HINT_REACH)
+                    continue
+                // Sólo si el puntero está sobre la criatura o muy cerca.
+                const gx = cx - Math.floor(this.position.x) + (this.tile_offset_x ?? this.tile_offset)
+                const gy = Math.floor(this.position.y) - cy + this.tile_offset
+                const px = this.offset.x + gx * this.tile_size
+                const py = this.offset.y + gy * this.tile_size
+                const near = Math.hypot(mouse.x - px, mouse.y - py) <= this.tile_size * 1.1
+                if (!near)
+                    continue
+                if (!best || d < best.d)
+                    best = { d, id: inst.typeId }
+            }
+            return best ? (ENTITY_LABELS[best.id] ?? '') : ''
+        } catch { return '' }
     }
 
     /**

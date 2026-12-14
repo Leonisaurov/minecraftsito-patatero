@@ -19,7 +19,7 @@ export function installDebugWorld({ map, player, seed } = {}) {
     // en `worlds`, así que edits nunca vuelca su delta).
     const horno = block('horno')
     if (horno)
-        map.set_map(new Cord(10, 8), horno, 'mod')
+        map.set_map(new Cord(12, 8), horno, 'mod')
 
     // Muestra de bloques para probar texturas, colisión y creativo.
     const samples = ['trigo', 'trigo-2', 'trigo-3', 'trigo-4', 'tronco',
@@ -46,6 +46,19 @@ export function installDebugWorld({ map, player, seed } = {}) {
 
     player.position.x = 10
     player.position.y = 8
+    // La cámara arranca encima del jugador: sin esto el mundo `debug` paneaba
+    // desde x=0 hasta el jugador durante ~1,3 s y cualquier sonda que
+    // calculara coordenadas de clic al cargar apuntaba a otra tesela.
+    try {
+        player.velocity.x = 0
+        player.velocity.y = 0
+        player.on_ground = false
+        const camera = globalThis.__world?.camera ?? globalThis.__game?.frame?.camera
+        if (camera?.position) {
+            camera.position.x = player.position.x
+            camera.position.y = player.position.y
+        }
+    } catch {}
     return true
 }
 

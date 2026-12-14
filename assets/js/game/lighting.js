@@ -90,6 +90,7 @@ export function installLighting(options = {}) {
     let lastCols = 0
     let lastRows = 0
     let levels = []
+    let sky = new Uint8Array(0)
     let gridW = 0
     let gridH = 0
     let cells = 0
@@ -105,13 +106,9 @@ export function installLighting(options = {}) {
     }
 
     // Nivel base (sin emisores) de una tesela del mundo.
-    // Por encima de la superficie (aire abierto) no se oscurece: el cielo ya
-    // lleva su propio degradado por hora en el fondo parallax, y una capa de
-    // oscuridad encima dejaba una banda diagonal visible sobre el cielo. La
-    // penumbra se aplica bajo tierra (profundidad) y con los emisores.
     const baseLevel = (x, y, ambient) => {
         const depth = map.heightAt(x) - y
-        if (depth <= 0) return 1
+        if (depth <= 0) return ambient
         return ambient * Math.max(0.5, 1 - depth * 0.1)
     }
 
@@ -181,14 +178,20 @@ export function installLighting(options = {}) {
                     emitters.push({ x: bx, y: by, radius })
             }
 
-        // 2) Niveles por celda de rejilla.
+        // 2) Niveles por celda de rejilla. `sky[i]` marca el aire abierto por
+        // encima de la superficie: ahí NO se pinta oscuridad (el cielo ya lleva
+        // su degradado por hora en el fondo parallax; una capa encima dejaba
+        // una banda diagonal visible). El nivel se calcula igual, así que la
+        // sonda de luz (`levelAt`) y los sensores siguen viendo día/noche.
         levels = new Float32Array(cells)
+        sky = new Uint8Array(cells)
         let i = 0
         for (let gy = -1; gy <= rows; gy++)
             for (let gx = -1; gx <= cols; gx++, i++) {
                 const bx = rx + gx - offX
                 const by = ry - gy + offY
                 levels[i] = withEmitters(bx, by, baseLevel(bx, by, ambient))
+                sky[i] = map.heightAt(bx) - by <= 0 ? 1 : 0
             }
 
         // 3) Pintar el offscreen (si hay DOM): UNA celda = UN píxel. El blit a
@@ -206,6 +209,7 @@ export function installLighting(options = {}) {
             let j = 0
             for (let gy = 0; gy < gridH; gy++)
                 for (let gx = 0; gx < gridW; gx++, j++) {
+                    if (sky[j]) continue
                     const alpha = (1 - levels[j]) * MAX_DARK_ALPHA
                     if (alpha <= 0.01) continue
                     g.fillStyle = `rgba(${DARK},${alpha.toFixed(3)})`
