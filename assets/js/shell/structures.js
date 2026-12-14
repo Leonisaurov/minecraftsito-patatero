@@ -60,7 +60,10 @@ export function installStructures({
 } = {}) {
     const shellNow = () => { try { return globalThis.__game?.shell ?? null } catch { return null } }
     const existing = shellNow()?.structures
-    if (existing && typeof existing.dispose === 'function' && !map)
+    // Integración V: un segundo instalador (sondas que reinstalan con map)
+    // NO debe crear un host paralelo con su propio escaneo y la misma
+    // clave de persistencia — devolvemos la facade viva (patrón mechanisms).
+    if (existing && typeof existing.dispose === 'function')
         return existing
     if (!map || !player)
         return { dispose() {}, buildAt: () => null, placementAt: () => null, list: () => [], scanNow: () => null, candidateFor: () => null }

@@ -129,6 +129,8 @@ async function registrosPage() {
     dialogues: Object.keys(reg.dialogues ?? {}),
     activityFns: Object.fromEntries(Object.entries(reg.professions ?? {})
       .map(([k, v]) => [k, typeof v.activityFn])),
+    professionsAll: Object.fromEntries(Object.entries(reg.professions ?? {})
+      .map(([k, v]) => [k, typeof v.activityFn === 'function' || (Array.isArray(v.activities) && v.activities.length > 0)])),
     comerciante: tradesOf('comerciante'),
     agricultor: tradesOf('agricultor'),
     minero: tradesOf('minero'),
@@ -544,7 +546,12 @@ try {
   const hasAll = (arr, ids) => ids.every(id => arr.includes(id))
   check('registros: 6 profesiones vanilla', hasAll(regs.professions, ['vecino', 'agricultor', 'minero', 'herrero', 'comerciante', 'transportista']), JSON.stringify(regs.professions))
   check('registros: lugares de trabajo, necesidades y encargos', hasAll(regs.workplaces, ['granja', 'mina', 'taller', 'puesto', 'almacen']) && hasAll(regs.needs, ['hambre', 'sueno']) && regs.quests.length >= 4, JSON.stringify({ w: regs.workplaces, n: regs.needs, q: regs.quests }))
-  check('registros: diálogo por profesión y activityFn en las 6', hasAll(regs.dialogues, ['dialogo-vecino', 'dialogo-agricultor', 'dialogo-minero', 'dialogo-herrero', 'dialogo-comerciante', 'dialogo-transportista']) && Object.values(regs.activityFns).every(t => t === 'function'), JSON.stringify(regs.dialogues))
+  // Las 6 vanilla tienen activityFn; una profesión extra (mod demo de C:
+  // apicultor-patatero por actividades) vale con activityFn O con lista de
+  // actividades — el contrato §5 admite ambas. Antes se exigía función a
+  // TODAS y el mod demo rompía la aserción (contrato obsoleto, no regresión).
+  const vanilla6 = ['vecino', 'agricultor', 'minero', 'herrero', 'comerciante', 'transportista']
+  check('registros: diálogo por profesión y activityFn en las 6', hasAll(regs.dialogues, ['dialogo-vecino', 'dialogo-agricultor', 'dialogo-minero', 'dialogo-herrero', 'dialogo-comerciante', 'dialogo-transportista']) && vanilla6.every(p => regs.activityFns[p] === 'function') && Object.entries(regs.professionsAll ?? {}).every(([, hasWork]) => hasWork), JSON.stringify(regs.dialogues))
   const expectedComerciante = {
     'comerciante-papa-ficha': [[['papa', 6]], [['ficha', 1]]],
     'comerciante-trigo-ficha': [[['trigo-4', 8]], [['ficha', 1]]],

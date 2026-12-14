@@ -393,6 +393,13 @@ async function main() {
             tradeRes.opened === 'probe-npc-1' && tradeRes.open === false, JSON.stringify(tradeRes))
 
         // ---------- Sesión 3 (storage limpio): determinismo + veto ----------
+        // OJO: limpiar con la página de juego viva NO basta — su flush de
+        // pagehide RESUCITA las claves al navegar (y la aldea se
+        // reconstruiría sobre su propio tejado: hash y bbox distintos de
+        // forma dependiente de tiempos). Se descarga primero al índice
+        // (sin savers de partida), se limpia ahí y luego se arranca.
+        await navigate(BASE + 'index.html')
+        await sleep(400)
         await evaluate(`(() => {
           for (const k of Object.keys(localStorage))
             if (k.includes('${WORLD}')) localStorage.removeItem(k)
@@ -405,8 +412,15 @@ async function main() {
           const p = window.__st.buildAt('aldea-llanura', 140, 10, 'probe-seed-A')
           const f = p.bbox
           const chest = window.__chestAt(p)
+          const counts = {}
+          for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) {
+            const id = __idAt(x, y)
+            if (id && id !== 'air') counts[id] = (counts[id] ?? 0) + 1
+          }
           return {
-            cand: c, hash: __hashBox(f.x0, f.x1, f.y0, f.y1),
+            cand: c, hash: __hashBox(f.x0, f.x1, f.y0, f.y1), bbox: f, counts,
+            placements: (window.__st.list?.() ?? []).map(q => q.id + ':' + (q.built ? 'built' : q.reason ?? 'skip')),
+            playerAt: { x: Math.floor(window.__player.position.x), y: Math.floor(window.__player.position.y) },
             contents: chest ? __chestContents(chest.x, chest.y) : [],
             markers: window.__ex.list().length, boot: Boolean(p),
           }
@@ -416,7 +430,12 @@ async function main() {
             det.hash === build1.hash &&
             JSON.stringify(det.contents) === JSON.stringify(build1.contents) &&
             det.markers === 0,
-            JSON.stringify({ cand: det.cand, era: cand1.ruina, sameHash: det.hash === build1.hash, markers: det.markers }))
+            JSON.stringify({ cand: det.cand, era: cand1.ruina, sameHash: det.hash === build1.hash, markers: det.markers,
+              hashLen: [build1.hash.length, det.hash.length],
+              firstDiff: (() => { const A = build1.hash.split(';'), B = det.hash.split(';'); for (let i = 0; i < Math.max(A.length, B.length); i++) if (A[i] !== B[i]) return i + ':' + A[i] + '!=' + B[i]; return -1 })(),
+              contentsEq: JSON.stringify(det.contents) === JSON.stringify(build1.contents),
+              c1: build1.contents, c3: det.contents, bbox1: build1.bbox, bbox3: det.bbox,
+              counts1: build1.counts, counts3: det.counts, placements3: det.placements, player3: det.playerAt }))
 
         const veto = await evaluate(`(async () => {
           const cand = ${JSON.stringify(cand1.ruina)}
