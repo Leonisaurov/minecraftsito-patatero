@@ -150,9 +150,10 @@ reales y JSONs: `evidencias.html` + `evidencias/` en el repo.
   afirma su resultado en esta tabla.
 - `perf.mjs` y `tests/perf-cons2.mjs` no aprueban ni suspenden: producen
   JSON comparable (ver `PERFORMANCE.md`).
-- Los arneses **no** forman parte del artefacto de Pages (el workflow
-  publica solo runtime: HTML + `assets/` + `mods/`). surge.sh sigue
-  sirviendo la versión legacy, sin cambios.
+- Los arneses **no** forman parte del artefacto de Pages: el workflow publica
+  `index.html`, `game.html`, `evidencias.html`, `favicon.ico` y las carpetas
+  `assets/`, `mods/` y `evidencias/` (las capturas de la página de evidencias
+  se sirven desde ahí). surge.sh sigue sirviendo la versión legacy, sin cambios.
 
 ## Arnés de la Etapa V.5 (frente A)
 
