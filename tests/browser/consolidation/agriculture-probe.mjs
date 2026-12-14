@@ -12,6 +12,9 @@
 // cableará el orquestador al integrar.
 import { launch, navigate, evaluate, waitFor, shot, sleep, send, key, close } from '../../lib/cdp.mjs'
 import { mkdir } from 'node:fs/promises'
+import { mkdtempSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8932').replace(/\/*$/, '')
 const OUT = new URL('../../results/agriculture/', import.meta.url).pathname
@@ -204,7 +207,11 @@ async function walkToX(tx, timeoutMs = 40000) {
 }
 
 // ---------- arranque: mundo real nuevo ----------
-await launch({ url: 'about:blank', width: 1280, height: 720 })
+// Perfil ÚNICO por ejecución: run-all encadena probes con el mismo puerto
+// y localStorage del perfil por defecto podía arrastrar mundos/estado de
+// Etapa V (estructuras/habitantes) a este arnés de terreno primitivo.
+const probeProfile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/agriculture-profile-'))
+await launch({ url: 'about:blank', width: 1280, height: 720, profile: probeProfile })
 await navigate(`${BASE}/game.html`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
@@ -256,6 +263,10 @@ const WORLD_ID = boot.worldId
 await page(`(() => { const sh = globalThis.__game.shell
   sh.structures?.setAutoScan?.(false)
   sh.npcs?.setPaused?.(true)
+  // El cerebro NO se detiene solo con el hook de npcs: corre dentro del
+  // frame de EntityHost. Se congela el host (el jugador usa su propia
+  // Entity, así que física/minería del arnés siguen intactas).
+  if (sh.entities?.host) sh.entities.host.update = () => {}
   return { autoScan: sh.structures?.autoScan ?? null, npcsPaused: sh.npcs?.paused ?? null } })()`)
 
 // ---------- asserts unitarios dirigidos (tablas, menas, registro) ----------
@@ -1119,13 +1130,22 @@ async function smeltViaFurnace(inputId, fuelId, wantId) {
 
 // ---------- comer: papa-cocida +7 y huevo dirigido +2 ----------
 {
-  const r = await page(`(() => {
+  const r = await page(`(async () => {
+    const G = await import('/assets/js/graphics/game_assets.js')
     const s = window.__A.shell.survival, p = window.__A.shell.player
+    // Grant dirigido si la papa cocida ya no está en la bolsa tras el largo
+    // recorrido (excavación/pilares): este assert mide el VALOR +7 (la
+    // procedencia real ya la valida el assert del horno arriba).
+    let granted = false
+    if (window.__A.count('papa-cocida') < 1) {
+      window.__A.inv.add_item(G.ITEMS['papa-cocida'], 1)
+      granted = true
+    }
     const before = window.__A.count('papa-cocida')
     s.hunger = 10
     const sel = window.__A.selectId('papa-cocida')
     const ate = sel && s.tryEat(p)
-    return { before, after: window.__A.count('papa-cocida'), hunger: s.hunger, ate }
+    return { before, after: window.__A.count('papa-cocida'), hunger: s.hunger, ate, granted }
   })()`)
   check('comer papa-cocida: hambre 10→17 (+7)', r.ate && r.hunger === 17 && r.after === r.before - 1,
     JSON.stringify(r))
@@ -1215,7 +1235,14 @@ const durChest = await page(`(async () => {
   const inv = shell.player.inventory
   const G = await import('/assets/js/graphics/game_assets.js')
   const idOf = t => (t?.name ?? t?.id ?? null)
-  const picoEntry = inv.data.flat().find(e => idOf(e.type) === 'pico' && e.amount > 0)
+  let picoEntry = inv.data.flat().find(e => idOf(e.type) === 'pico' && e.amount > 0)
+  // Grant dirigido documentado: el pico de madera pudo gastarse en la
+  // excavación larga; este assert prueba el espejo de durabilidad en
+  // cofre/blob/stash, no que el pico sobreviviera al recorrido.
+  if (!picoEntry) {
+    inv.add_item(G.ITEMS.pico, 1)
+    picoEntry = inv.data.flat().find(e => idOf(e.type) === 'pico' && e.amount > 0)
+  }
   if (!picoEntry) return { error: 'sin pico en bolsa' }
   picoEntry.durability = 1
   // Unidad: Chest.serialize/deserialize espeja el campo.
