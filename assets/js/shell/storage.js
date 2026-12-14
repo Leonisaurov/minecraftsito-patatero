@@ -117,6 +117,19 @@ export function readRaw(key) {
     try { return globalThis.localStorage?.getItem(key) ?? null } catch { return null }
 }
 
+/** Claves del almacenamiento (para exportar todo el estado de un mundo). */
+export function listRawKeys() {
+    try { return Object.keys(globalThis.localStorage ?? {}) } catch { return [] }
+}
+
+/** Escritura cruda para dueños de formatos propios (export/import de mundos). */
+export function writeRaw(key, value) {
+    try {
+        globalThis.localStorage?.setItem(key, String(value))
+        return true
+    } catch { return false }
+}
+
 /** Borra una clave y devuelve si existía. Nunca lanza (cuota/privacidad). */
 export function removeRaw(key) {
     try {
@@ -171,4 +184,4 @@ export function watchStorage(onChange) {
     return () => globalThis.removeEventListener('storage', handler)
 }
 
-export default { registerSchema, getSchema, readVersioned, writeVersioned, watchStorage }
+export default { registerSchema, getSchema, readVersioned, writeVersioned, readRaw, writeRaw, removeRaw, listRawKeys, watchStorage }
