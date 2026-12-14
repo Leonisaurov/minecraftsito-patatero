@@ -75,6 +75,9 @@ canvas {
 #mcp-touch-controls {
     --mcp-stick-size: 104px;
     --mcp-btn-size: 60px;
+    /* El cluster se asienta POR ENCIMA del hotbar: en móvil los botones y la
+       barra de objetos antes se pisaban y un toque podía seleccionar ranura. */
+    --mcp-hotbar-space: 100px;
 
     position: fixed !important;
     inset: 0 !important;
@@ -86,7 +89,7 @@ canvas {
     padding: 16px;
     padding: max(16px, env(safe-area-inset-top))
              max(16px, env(safe-area-inset-right))
-             max(16px, env(safe-area-inset-bottom))
+             calc(max(16px, env(safe-area-inset-bottom)) + var(--mcp-hotbar-space))
              max(16px, env(safe-area-inset-left));
     box-sizing: border-box;
     pointer-events: none !important;
@@ -276,10 +279,11 @@ canvas {
     #mcp-touch-controls {
         --mcp-stick-size: 88px;
         --mcp-btn-size: 52px;
+        --mcp-hotbar-space: 62px;
         gap: 8px;
         padding: max(12px, env(safe-area-inset-top))
                  max(10px, env(safe-area-inset-right))
-                 max(10px, env(safe-area-inset-bottom))
+                 calc(max(10px, env(safe-area-inset-bottom)) + var(--mcp-hotbar-space))
                  max(10px, env(safe-area-inset-left));
     }
 

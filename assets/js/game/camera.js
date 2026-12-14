@@ -259,8 +259,15 @@ export class Camera extends Entity {
             align: [ALIGN.BOTTOM, ALIGN.RIGHT],
             padding: new Cord4(0, 0, 120, 300),
         })
+        // Q-V5-005: las coordenadas son información de depuración, no HUD.
+        // Se muestran sólo con ?debug=1 o activando __game.shell.debugHud.
+        this._debugHudUrl = (() => {
+            try { return new URLSearchParams(globalThis.location?.search ?? '').get('debug') === '1' }
+            catch { return false }
+        })()
         this.position_ui = new TextView({
             bgcolor: '#000000aa',
+            visibility: this._debugHudUrl ? VISIBILITY.VISIBLE : VISIBILITY.GONE,
             text: this.player.position.toString(),
             textProperties: {
                 color: 'ghostwhite',
@@ -597,7 +604,12 @@ export class Camera extends Entity {
             lighting?.draw?.(this)
         } catch {}
 
-        this.position_ui.set_text(this.player.position.toString(2))
+        const debugHud = this._debugHudUrl || globalThis.__game?.shell?.debugHud === true
+        const debugVisibility = debugHud ? VISIBILITY.VISIBLE : VISIBILITY.GONE
+        if (this.position_ui.visibility !== debugVisibility)
+            this.position_ui.visibility = debugVisibility
+        if (debugHud)
+            this.position_ui.set_text(this.player.position.toString(2))
         for (const layout of this.ui) {
             // Una vista que lanza al dibujar (p. ej. un HUD de mod) no debe
             // romper el frame entero: se avisa una sola vez por vista.

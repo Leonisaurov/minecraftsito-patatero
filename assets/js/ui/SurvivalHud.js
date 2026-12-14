@@ -3,6 +3,7 @@
 /** HUD de supervivencia: 10 corazones + 10 muslos dibujados en canvas. */
 import { ctx } from "../canvas.js"
 import { Cord } from "./measures/cord.js"
+import { hudMetrics } from "./measures/hud.js"
 import { View, VISIBILITY } from "./View.js"
 
 const HEART = [
@@ -76,9 +77,9 @@ function spritesFor(grid, full, empty) {
     return set
 }
 
-function drawIcon(set, ox, oy, value) {
+function drawIcon(set, ox, oy, size, value) {
     const sprite = value >= 2 ? set.full : value === 1 ? set.half : set.empty
-    ctx.drawImage(sprite, ox, oy)
+    ctx.drawImage(sprite, ox, oy, size, size)
 }
 
 export class SurvivalHud extends View {
@@ -90,6 +91,32 @@ export class SurvivalHud extends View {
         })
         this.survival = survival
         this.values = { mode: 'survival', health: 20, hunger: 20 }
+        this.icon = 9
+        this.step = 10
+        this.gapY = 2
+    }
+
+    /**
+     * La escala del HUD sigue a la tesela del mundo (Q-V5-003): iconos de
+     * 12..22 px en vez de 9 px fijos, con el margen recortado a la pantalla.
+     * `survival.installHud` llama a `camera.resize` tras montarlo, así que este
+     * resize se aplica nada más entrar en partida y en cada cambio de tamaño.
+     */
+    resize(father) {
+        const m = hudMetrics()
+        const icon = Math.max(12, Math.min(22, Math.round(m.tile * 0.085)))
+        this.icon = icon
+        this.step = icon + Math.max(1, Math.round(icon * 0.12))
+        this.gapY = Math.max(1, Math.round(icon * 0.12))
+        this.defined_size = new Cord(
+            9 * this.step + icon,
+            3 * icon + 2 * this.gapY,
+        )
+        // En pantallas estrechas la insignia «Versión de pruebas» ocupa la
+        // esquina superior; bajar el HUD evita que los corazones queden debajo.
+        const badgeSpace = m.w < 600 ? 46 : 0
+        this.defined_position = new Cord(m.margin, m.margin + badgeSpace)
+        super.resize(father)
     }
 
     setValues(values) {
@@ -106,15 +133,23 @@ export class SurvivalHud extends View {
             return
         const x = this.position.x
         const y = this.position.y
+        const s = this.icon
+        const step = this.step
+        const rowStep = s + this.gapY
         const hearts = spritesFor(HEART, '#d63232', '#4a1c1c')
         const food = spritesFor(FOOD, '#b57b32', '#46311a')
         const bubbles = spritesFor(BUBBLE, '#9fe6ff', '#1d3b4a')
+        // Los sprites son pixel-art de 9×9: al escalarlos queremos píxeles
+        // duros, no un degradado borroso.
+        ctx.save()
+        ctx.imageSmoothingEnabled = false
         for (let i = 0; i < 10; i++) {
-            drawIcon(hearts, x + i * 10, y, this.values.health - i * 2)
-            drawIcon(food, x + i * 10, y + 11, this.values.hunger - i * 2)
+            drawIcon(hearts, x + i * step, y, s, this.values.health - i * 2)
+            drawIcon(food, x + i * step, y + rowStep, s, this.values.hunger - i * 2)
             if (this.values.oxygen != null && this.values.oxygen < 15)
-                drawIcon(bubbles, x + i * 10, y + 22, this.values.oxygen - i * 2)
+                drawIcon(bubbles, x + i * step, y + rowStep * 2, s, this.values.oxygen - i * 2)
         }
+        ctx.restore()
     }
 }
 
