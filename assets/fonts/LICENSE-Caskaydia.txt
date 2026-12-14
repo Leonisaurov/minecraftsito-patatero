@@ -1,0 +1,30 @@
+Caskaydia.ttf — identificación y licencia
+==========================================
+
+Fuente: CaskaydiaCove Nerd Font (parche Nerd Fonts de Cascadia Code de
+Microsoft), empaquetada en este repositorio como assets/fonts/Caskaydia.ttf.
+
+Datos extraídos de la tabla `name` de la propia TTF:
+
+  ID 0  (Copyright) : © 2021 Microsoft Corporation. All Rights Reserved.
+  ID 7  (Marca)     : Cascadia Code is a trademark of the Microsoft group
+                      of companies.
+  ID 8  (Diseñador) : Saja Typeworks
+  ID 9  (Autor)     : Aaron Bell
+  ID 13 (Licencia)  : Microsoft supplied font. You may use this font to
+                      create, display, and print content as permitted by
+                      the license terms or terms of use, of the Microsoft
+                      product, service, or content in which this font
+                      was included.
+  ID 14 (URL licencia): https://scripts.sil.org/OFL
+
+Licencia declarada por la fuente: SIL Open Font License 1.1 (OFL 1.1).
+El texto canónico completo de la OFL 1.1 se publica en la URL anterior
+(scripts.sil.org/OFL); esta ficha distribuible identifica la fuente y su
+licencia sin reproducir el texto canónico de memoria. Si se redistribuye
+la fuente, debe acompañarse del texto completo de la OFL 1.1 obtenido de
+esa URL oficial.
+
+La preparación de esta ficha no convierte la fuente en obra propia de
+este repositorio: la autoría y los derechos corresponden a sus autores
+arriba citados.

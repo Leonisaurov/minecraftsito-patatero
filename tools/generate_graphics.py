@@ -1788,6 +1788,37 @@ def reaper_block():
     return g
 
 
+def potato_press_block():
+    """Prensa-patata (máquina demo del mod de prueba, Etapa IV-B):
+    bastidor de madera, husillo y placa de hierro sobre una papa."""
+    g = Grid(24, 24)
+    rng = random.Random(281)
+    g.rect(0, 0, 24, 24, C("#33291f"))
+    g.noise(3, 3, 18, 18, [C(WOOD[1]), C(WOOD[2])], rng)
+    g.rect(3, 3, 3, 18, C(WOOD[2])); g.rect(18, 3, 3, 18, C(WOOD[2]))
+    g.rect(3, 3, 18, 3, C(WOOD[3])); g.rect(3, 3, 18, 1, C(WOOD[4]))
+    g.rect(11, 6, 2, 5, C("#9aa19d")); g.rect(11, 6, 2, 1, C("#dde3da"))
+    g.rect(7, 10, 10, 3, C("#5a615e")); g.rect(7, 10, 10, 1, C("#c6ccc6"))
+    g.ellipse(12, 16, 4.6, 3.4, C("#c9a06a"))
+    g.ellipse(12, 16, 3.2, 2.2, C("#a87f4e"))
+    g.set(10, 15, C("#8a6535")); g.set(14, 17, C("#8a6535"))
+    g.rect(5, 20, 14, 2, C(WOOD[2])); g.rect(5, 20, 14, 1, C(WOOD[4]))
+    return g
+
+
+def sensor_sack_block():
+    """Sensor-bulto (sensor demo del mod de prueba): panel de señal con
+    una papa y puntos de conteo ascendentes."""
+    g = _mech_panel(283)
+    g.ellipse(10, 11, 4, 3, C("#c9a06a"))
+    g.ellipse(10, 11, 2.6, 1.8, C("#a87f4e"))
+    g.set(9, 10, C("#8a6535"))
+    for i, x in enumerate((15, 18, 21)):
+        g.set(x, 8 + i, C(GOLD[2])); g.set(x, 9 + i, C(GOLD[3]))
+    _chev(g, 12, 19, gold_hi(g), 3)
+    return g
+
+
 def wrench_item():
     """Llave inglesa: aro con boca arriba-derecha, mango diagonal y dientes."""
     g = Grid(28, 28)
@@ -1957,6 +1988,10 @@ def main():
     save("lingote-cobre", copper_ingot(), 256)
     save("llave", wrench_item(), 256)
     save("pure-papa", pure_potato(), 256)
+    # Bloques del mod demo de la Etapa IV-B (test-mod): sin estas texturas
+    # el loader pedía PNGs inexistentes (404 en cada arranque).
+    save("prensa-patata", potato_press_block(), 256)
+    save("sensor-bulto", sensor_sack_block(), 256)
     # Tercer frame de marcha (intermedio neutro) gallina/cerdo/vaca/oveja.
     for _kind in ("gallina", "cerdo", "vaca", "oveja"):
         save(f"{_kind}-2", animal(_kind, 2), 256, 192)

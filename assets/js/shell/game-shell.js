@@ -3,7 +3,8 @@
 // Punto de enganche único: game.js solo añade una importación y una llamada
 // installShell({ map, player, world, camera, seed, worldId }).
 import { worlds, settings } from './worlds.js'
-import { edits } from './edits.js'
+import { edits, blockForId } from './edits.js'
+import { BLOCKS as ASSET_BLOCKS, ITEMS as ASSET_ITEMS } from '../graphics/game_assets.js'
 import { createCommands, bridgeApi, getWorldTime, setWorldTime } from './commands.js'
 import { installConsole } from './console.js'
 import { installTouchControls, clear_pressed } from './controls.js'
@@ -192,6 +193,36 @@ export async function installShell(options = {}) {
     const unlinkGeneration = onChange((_registry, event = {}) => {
         if (event.type === 'generation')
             linkGenerator()
+    })
+
+    // Fantasmas de bolsa (pendiente III): una entrada cuyo tipo era de un
+    // mod apagado se restauró como placeholder sin imagen; al cambiar el
+    // registro (reactivar el mod) se re-resuelve SOLO si ahora hay gráfico
+    // real, y la bolsa se repinta con la revisión nueva. Sin resoluble, la
+    // entrada queda intacta (id/cantidad/durabilidad se conservan).
+    const unlinkGhostRefresh = onChange(() => {
+        const inv = player.inventory
+        if (!inv?.data)
+            return
+        let changed = false
+        for (const row of inv.data) {
+            for (const entry of row ?? []) {
+                if (!entry || !(entry.amount > 0))
+                    continue
+                const id = entry.type?.id ?? entry.type?.name
+                if (!id || id === 'air')
+                    continue
+                let resolved = null
+                try { resolved = ASSET_BLOCKS[id] ?? ASSET_ITEMS[id] ?? blockForId(id) } catch {}
+                if (resolved && resolved !== entry.type && resolved.img) {
+                    entry.type = resolved
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            try { inv.bump?.() } catch {}
+        }
     })
 
     const detachEdits = edits.attach(map, worldId, meta, editsLog)
@@ -452,6 +483,7 @@ export async function installShell(options = {}) {
             disposeAssets()
             unlinkModViews()
             unlinkGeneration()
+            unlinkGhostRefresh()
             detachEdits()
             consoleFacade?.dispose?.()
             overlay.dispose?.()
