@@ -102,6 +102,9 @@ export const BLOCKS = {
     'piston-adhesivo': dry('piston-adhesivo'),
     plataforma: dry('plataforma'),
     'cobre-mineral': dry('cobre-mineral'),
+    // Etapa V-C: cama decorativa atravesable (metadata en game/blocks.js:
+    // PASSABLE como las flores) y frames de habitantes en ENTITY_GRAPHICS.
+    cama: dry('cama'),
 }
 
 /**
@@ -138,6 +141,9 @@ export const ITEMS = {
     'lingote-cobre': dry('lingote-cobre'),
     llave: dry('llave'),
     'pure-papa': dry('pure-papa'),
+    // Etapa V-C: moneda de trueque (sin receta de fabricación; solo vía
+    // trueque/almacenes generados, contrato §5).
+    ficha: dry('ficha'),
 }
 
 /**
@@ -155,6 +161,30 @@ export const ENTITY_GRAPHICS = {
     oveja: [dry('oveja-0'), dry('oveja-1'), dry('oveja-2')],
     papaseta: [dry('papaseta-0'), dry('papaseta-1')],
     acechador: [dry('acechador-0'), dry('acechador-1')],
+    // Etapa V-C: habitantes patateros por profesión (frames idle/andando
+    // ×2, tools/generate_npcs.py). Silueta y ACCESORIO propios por oficio
+    // (azada, pico, martillo, gorra+bolsa, morral, brote+pañuelo).
+    // La variante 0 es la clave `patatero-<prof>`; las variantes 1/2 van
+    // horneadas con piel/túnica/acento propios en claves `-v1`/`-v2`
+    // para que `framesFor(inst)` de A pueda elegir por data.npc.variant.
+    'patatero-vecino': [dry('patatero-vecino-0'), dry('patatero-vecino-1'), dry('patatero-vecino-2')],
+    'patatero-agricultor': [dry('patatero-agricultor-0'), dry('patatero-agricultor-1'), dry('patatero-agricultor-2')],
+    'patatero-minero': [dry('patatero-minero-0'), dry('patatero-minero-1'), dry('patatero-minero-2')],
+    'patatero-herrero': [dry('patatero-herrero-0'), dry('patatero-herrero-1'), dry('patatero-herrero-2')],
+    'patatero-comerciante': [dry('patatero-comerciante-0'), dry('patatero-comerciante-1'), dry('patatero-comerciante-2')],
+    'patatero-transportista': [dry('patatero-transportista-0'), dry('patatero-transportista-1'), dry('patatero-transportista-2')],
+    'patatero-vecino-v1': [dry('patatero-vecino-v1-0'), dry('patatero-vecino-v1-1'), dry('patatero-vecino-v1-2')],
+    'patatero-agricultor-v1': [dry('patatero-agricultor-v1-0'), dry('patatero-agricultor-v1-1'), dry('patatero-agricultor-v1-2')],
+    'patatero-minero-v1': [dry('patatero-minero-v1-0'), dry('patatero-minero-v1-1'), dry('patatero-minero-v1-2')],
+    'patatero-herrero-v1': [dry('patatero-herrero-v1-0'), dry('patatero-herrero-v1-1'), dry('patatero-herrero-v1-2')],
+    'patatero-comerciante-v1': [dry('patatero-comerciante-v1-0'), dry('patatero-comerciante-v1-1'), dry('patatero-comerciante-v1-2')],
+    'patatero-transportista-v1': [dry('patatero-transportista-v1-0'), dry('patatero-transportista-v1-1'), dry('patatero-transportista-v1-2')],
+    'patatero-vecino-v2': [dry('patatero-vecino-v2-0'), dry('patatero-vecino-v2-1'), dry('patatero-vecino-v2-2')],
+    'patatero-agricultor-v2': [dry('patatero-agricultor-v2-0'), dry('patatero-agricultor-v2-1'), dry('patatero-agricultor-v2-2')],
+    'patatero-minero-v2': [dry('patatero-minero-v2-0'), dry('patatero-minero-v2-1'), dry('patatero-minero-v2-2')],
+    'patatero-herrero-v2': [dry('patatero-herrero-v2-0'), dry('patatero-herrero-v2-1'), dry('patatero-herrero-v2-2')],
+    'patatero-comerciante-v2': [dry('patatero-comerciante-v2-0'), dry('patatero-comerciante-v2-1'), dry('patatero-comerciante-v2-2')],
+    'patatero-transportista-v2': [dry('patatero-transportista-v2-0'), dry('patatero-transportista-v2-1'), dry('patatero-transportista-v2-2')],
 }
 
 /**

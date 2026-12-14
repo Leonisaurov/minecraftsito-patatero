@@ -4,6 +4,11 @@
             "id": "test-mod",
             "path": "mods/test-mod/mod.json",
             "enabled": true
+        },
+        {
+            "id": "civilizacion-demo",
+            "path": "mods/civilizacion-demo/mod.json",
+            "enabled": true
         }
     ]
 }

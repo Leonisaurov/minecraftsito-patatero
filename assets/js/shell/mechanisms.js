@@ -228,7 +228,7 @@ export function installMechanisms({
         else if (PISTON_IDS.includes(id))
             st = { kind: 'piston', x, y, facing: 0, sticky: id === 'piston-adhesivo', extended: false, jammed: false, lastReason: '' }
         else if (id === 'plataforma')
-            st = { kind: 'platform', x, y, facing: 0, ox: x, oy: y, off: 0, timer: 0, jammed: false }
+            st = { kind: 'platform', x, y, facing: 0, ox: x, oy: y, off: 0, timer: 0, jammed: false, autoDir: 1, pauseTimer: 0 }
         if (st)
             states.set(k, st)
         return st ?? null
@@ -272,6 +272,8 @@ export function installMechanisms({
                 manualOpen: st.manualOpen === true,
                 sticky: st.sticky === true,
                 ox: st.ox, oy: st.oy, off: st.off,
+                autoDir: st.autoDir === -1 ? -1 : 1,
+                pauseTimer: Number(st.pauseTimer) || 0,
             }
         }
         const configs = {}
@@ -314,7 +316,7 @@ export function installMechanisms({
                 : rec.kind === 'piston'
                     ? { kind: 'piston', x, y, facing: clampFacing(rec.facing), sticky: rec.sticky === true, extended: false, jammed: false, lastReason: '' }
                     : rec.kind === 'platform'
-                        ? { kind: 'platform', x: Number(rec.x) || x, y: Number(rec.y) || y, facing: clampFacing(rec.facing), ox: Number.isFinite(Number(rec.ox)) ? Number(rec.ox) : x, oy: Number.isFinite(Number(rec.oy)) ? Number(rec.oy) : y, off: Math.max(-3, Math.min(3, Number(rec.off) || 0)), timer: 0, jammed: false }
+                        ? { kind: 'platform', x: Number(rec.x) || x, y: Number(rec.y) || y, facing: clampFacing(rec.facing), ox: Number.isFinite(Number(rec.ox)) ? Number(rec.ox) : x, oy: Number.isFinite(Number(rec.oy)) ? Number(rec.oy) : y, off: Math.max(-3, Math.min(3, Number(rec.off) || 0)), timer: 0, jammed: false, autoDir: rec.autoDir === -1 ? -1 : 1, pauseTimer: Math.max(0, Number(rec.pauseTimer) || 0) }
                         : null
             if (st)
                 states.set(keyOf(st.x, st.y), st)
@@ -380,6 +382,7 @@ export function installMechanisms({
             // caminaba hasta 6 teselas desde el nuevo origen.
             if (st.kind === 'platform') {
                 st.ox = st.x; st.oy = st.y; st.off = 0; st.timer = 0
+                st.autoDir = 1; st.pauseTimer = 0
             }
         }
         facings.set(keyOf(x, y), next)
@@ -570,19 +573,133 @@ export function installMechanisms({
     }
 
     // ---- plataforma -----------------------------------------------------------
+    // §16-C: plataforma vaivén autónoma configurable. Config persistida en
+    // localConfig (clave = ORIGEN de la plataforma, estable aunque se mueva;
+    // la clave de la tesela actual se acepta como fallback al leer):
+    // {mode:'power'|'auto', minOff, maxOff, speed (s/tile), pauseS}.
+    // Default = comportamiento histórico (power, 0..3, 0.45 s/tile, sin pausa).
+    const PLATFORM_DEFAULTS = { mode: 'power', minOff: 0, maxOff: 3, speed: 0.45, pauseS: 0 }
+    const clampOff = v => Math.max(-3, Math.min(3, Math.round(Number(v)) || 0))
+    const normalizePlatformConfig = raw => {
+        const cfg = { ...PLATFORM_DEFAULTS }
+        if (raw && typeof raw === 'object') {
+            for (const k of ['mode', 'minOff', 'maxOff', 'speed', 'pauseS'])
+                if (raw[k] !== undefined)
+                    cfg[k] = raw[k]
+        }
+        cfg.mode = cfg.mode === 'auto' ? 'auto' : 'power'
+        cfg.minOff = clampOff(cfg.minOff)
+        cfg.maxOff = clampOff(cfg.maxOff)
+        if (cfg.minOff > cfg.maxOff)
+            [cfg.minOff, cfg.maxOff] = [cfg.maxOff, cfg.minOff]
+        cfg.speed = Math.max(0.1, Math.min(2, Number(cfg.speed) || 0.45))
+        cfg.pauseS = Math.max(0, Math.min(5, Number(cfg.pauseS) || 0))
+        return cfg
+    }
+    const platformConfigForState = st => {
+        if (!st)
+            return { ...PLATFORM_DEFAULTS }
+        const originKey = keyOf(st.ox ?? st.x, st.oy ?? st.y)
+        const tileKey = keyOf(st.x, st.y)
+        const raw = localConfig.get(originKey) ?? localConfig.get(tileKey) ?? {}
+        // Los campos de plataforma pueden vivir también vía setConfigField
+        // genérico (patch.config): se leen de la misma entrada.
+        return normalizePlatformConfig({
+            mode: raw.pMode ?? raw.mode,
+            minOff: raw.pMinOff ?? raw.minOff,
+            maxOff: raw.pMaxOff ?? raw.maxOff,
+            speed: raw.pSpeed ?? raw.speed,
+            pauseS: raw.pPauseS ?? raw.pauseS,
+        })
+    }
+    const getPlatformConfig = (x, y) => {
+        const st = states.get(keyOf(x, y)) ??
+            [...states.values()].find(s => s.kind === 'platform' &&
+                ((s.ox === x && s.oy === y) || (s.x === x && s.y === y)))
+        if (st?.kind === 'platform')
+            return platformConfigForState(st)
+        const raw = localConfig.get(keyOf(x, y)) ?? {}
+        return normalizePlatformConfig({
+            mode: raw.pMode ?? raw.mode, minOff: raw.pMinOff ?? raw.minOff,
+            maxOff: raw.pMaxOff ?? raw.maxOff, speed: raw.pSpeed ?? raw.speed,
+            pauseS: raw.pPauseS ?? raw.pauseS,
+        })
+    }
+    const setPlatformConfig = (x, y, patch = {}) => {
+        const st = states.get(keyOf(x, y))
+        const base = getPlatformConfig(x, y)
+        const next = normalizePlatformConfig({ ...base, ...patch })
+        const storeKey = st?.kind === 'platform'
+            ? keyOf(st.ox ?? st.x, st.oy ?? st.y) : keyOf(x, y)
+        localConfig.set(storeKey, {
+            ...(localConfig.get(storeKey) ?? {}),
+            pMode: next.mode, pMinOff: next.minOff, pMaxOff: next.maxOff,
+            pSpeed: next.speed, pPauseS: next.pauseS,
+        })
+        scheduleSave()
+        return next
+    }
+    const cyclePlatformField = (x, y, field, step) => {
+        const cfg = getPlatformConfig(x, y)
+        const dir = Math.sign(Number(step) || 1) || 1
+        if (field === 'mode')
+            cfg.mode = cfg.mode === 'auto' ? 'power' : 'auto'
+        else if (field === 'minOff')
+            cfg.minOff = Math.max(-3, Math.min(cfg.maxOff, cfg.minOff + dir))
+        else if (field === 'maxOff')
+            cfg.maxOff = Math.max(cfg.minOff, Math.min(3, cfg.maxOff + dir))
+        else if (field === 'speed')
+            cfg.speed = Math.round(Math.max(0.1, Math.min(2, cfg.speed + dir * 0.15)) * 100) / 100
+        else if (field === 'pauseS')
+            cfg.pauseS = Math.round(Math.max(0, Math.min(5, cfg.pauseS + dir * 0.5)) * 10) / 10
+        else
+            return cfg
+        const st = states.get(keyOf(x, y))
+        if (st?.kind === 'platform') {
+            st.autoDir = 1
+            st.pauseTimer = 0
+            st.timer = 0
+        }
+        return setPlatformConfig(x, y, cfg)
+    }
     const platformTile = st => {
         const [dx, dy] = DIRS[st.facing]
         return { x: st.ox + dx * st.off, y: st.oy + dy * st.off }
     }
     const tickPlatform = (st, dt) => {
+        const cfg = platformConfigForState(st)
         st.timer += dt
-        const powered = powerAt(st.x, st.y) > 0
-        const target = powered ? 3 : 0
+        let target
+        if (cfg.mode === 'auto') {
+            // Vaivén autónomo: hacia el extremo en autoDir; la pausa se
+            // arma al PISAR un extremo (ver el paso exitoso) y aquí solo
+            // se descuenta y se invierte la dirección en el extremo.
+            if (cfg.minOff === cfg.maxOff) {
+                st.jammed = false
+                return
+            }
+            if (st.pauseTimer > 0) {
+                st.pauseTimer = Math.max(0, st.pauseTimer - dt)
+                st.jammed = false
+                return
+            }
+            if (st.autoDir === -1 && st.off <= cfg.minOff) {
+                st.autoDir = 1
+                st.timer = 0
+            } else if (st.autoDir !== -1 && st.off >= cfg.maxOff) {
+                st.autoDir = -1
+                st.timer = 0
+            }
+            target = st.autoDir === -1 ? cfg.minOff : cfg.maxOff
+        } else {
+            const powered = powerAt(st.x, st.y) > 0
+            target = powered ? cfg.maxOff : cfg.minOff
+        }
         if (st.off === target) {
             st.jammed = false
             return
         }
-        if (st.timer < 0.45)
+        if (st.timer < cfg.speed)
             return
         st.timer = 0
         const step = Math.sign(target - st.off)
@@ -618,6 +735,8 @@ export function installMechanisms({
         setBlock(old.x, old.y, 'air')
         st.x = nx; st.y = ny
         st.off += step
+        if (cfg.mode === 'auto' && (st.off === cfg.minOff || st.off === cfg.maxOff))
+            st.pauseTimer = cfg.pauseS
         states.set(keyOf(nx, ny), st)
         applyEntityMoves(moves)
         st.jammed = false
@@ -746,6 +865,37 @@ export function installMechanisms({
                 statusText: () => `Radio ${getConfigField(x, y, 'radio', 3)} teselas`,
             }
         }
+        if (id === 'plataforma') {
+            // §16-C: panel de plataforma (modo/rango/velocidad/pausa +
+            // facing). ComponentView modo 'platform': las 5 ranuras son
+            // los campos, −/+ ciclan el seleccionado, las flechas rotan.
+            const fields = ['mode', 'minOff', 'maxOff', 'speed', 'pauseS']
+            return {
+                ...base, mode: 'platform', platformFields: fields, rotatable: true,
+                getValue: () => getFacing(x, y, id),
+                onSetFacing: dir => setFacing(x, y, dir),
+                onRotate: () => rotateAt(x, y),
+                onClear: clear,
+                platformValues: () => {
+                    const cfg = getPlatformConfig(x, y)
+                    return [
+                        { field: 'mode', amount: cfg.mode === 'auto' ? 2 : 1 },
+                        { field: 'minOff', amount: cfg.minOff + 3 },
+                        { field: 'maxOff', amount: cfg.maxOff + 3 },
+                        { field: 'speed', amount: Math.round(cfg.speed * 100) },
+                        { field: 'pauseS', amount: Math.round(cfg.pauseS * 10) },
+                    ]
+                },
+                onPlatformCycle: (field, step) => {
+                    cyclePlatformField(x, y, field, step)
+                    return true
+                },
+                statusText: () => {
+                    const cfg = getPlatformConfig(x, y)
+                    return `Modo ${cfg.mode === 'auto' ? 'auto' : 'potencia'} · ${cfg.minOff}..${cfg.maxOff} · ${cfg.speed} s/tile · pausa ${cfg.pauseS}s`
+                },
+            }
+        }
         if (ORIENTABLE_IDS.has(id)) {
             return {
                 ...base, mode: 'facing',
@@ -860,7 +1010,11 @@ export function installMechanisms({
                     delay: getConfigField(x, y, 'delay', 1),
                     period: getConfigField(x, y, 'period', 4),
                     radio: getConfigField(x, y, 'radio', 3),
+                    ...getPlatformConfig(x, y),
                 },
+                platform: getPlatformConfig(x, y),
+                autoDir: st?.autoDir ?? 1,
+                pauseTimer: st?.pauseTimer ?? 0,
             }
         },
         setAt(x, y, patch = {}) {
@@ -885,6 +1039,8 @@ export function installMechanisms({
             }
             for (const [field, value] of Object.entries(patch.config ?? {}))
                 setConfigField(x, y, field, value)
+            if (patch.platform && typeof patch.platform === 'object')
+                setPlatformConfig(x, y, patch.platform)
             scheduleSave()
             return this.at(x, y)
         },
@@ -903,8 +1059,12 @@ export function installMechanisms({
             period: getConfigField(x, y, 'period', 4),
             radio: getConfigField(x, y, 'radio', 3),
             facing: getFacing(x, y),
+            ...getPlatformConfig(x, y),
         }),
         setConfig: (x, y, field, value) => setConfigField(x, y, field, value),
+        getPlatformConfig: (x, y) => getPlatformConfig(x, y),
+        setPlatformConfig: (x, y, patch) => setPlatformConfig(x, y, patch),
+        cyclePlatformField: (x, y, field, step) => cyclePlatformField(x, y, field, step),
         setPower(x, y, value) {
             localPower.set(keyOf(x, y), Math.max(0, Math.min(15, Math.round(Number(value)) || 0)))
             return powerAt(x, y)

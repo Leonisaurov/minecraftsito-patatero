@@ -71,6 +71,10 @@ const PASSABLE = new Set([
     // Etapa V: la puerta ABIERTA se atraviesa (antes el swap puerta→
     // puerta-abierta dejaba la tesela sólida y nadie podía pasar).
     'puerta-abierta',
+    // Etapa V-C: la cama es decorativa atravesable (mueble bajo en la
+    // tesela de suelo de las casas; el habitante duerme "en" ella lógicamente
+    // vía hogar, no necesita colisión propia).
+    'cama',
 ])
 
 export const idOf = graphic => graphic?.id ?? graphic?.name

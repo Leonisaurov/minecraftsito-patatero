@@ -104,6 +104,7 @@ export class ComponentView extends RelativeLayout {
         this.player = player
         this.descriptor = null
         this.target = null
+        this._platformField = 0
 
         this.dim = new View({ bgcolor: '#00000066', on_click: () => this.hide() })
         // Fondo del panel como hermano (patrón FurnaceView): los hijos de un
@@ -214,7 +215,18 @@ export class ComponentView extends RelativeLayout {
 
     selectSlot(index) {
         const d = this.descriptor
-        if (!d || d.mode !== 'steps')
+        if (!d)
+            return 0
+        if (d.mode === 'platform') {
+            // Ranura = campo seleccionado (mode/min/max/speed/pause).
+            const values = typeof d.platformValues === 'function' ? d.platformValues() : []
+            if (index < 0 || index >= values.length)
+                return 0
+            this._platformField = index
+            this.refresh()
+            return 1
+        }
+        if (d.mode !== 'steps')
             return 0
         const options = d.options ?? []
         if (index < 0 || index >= options.length)
@@ -231,6 +243,17 @@ export class ComponentView extends RelativeLayout {
         const d = this.descriptor
         if (!d || d.mode === 'facing')
             return 0
+        if (d.mode === 'platform') {
+            const fields = d.platformFields ??
+                (typeof d.platformValues === 'function'
+                    ? d.platformValues().map(v => v.field) : [])
+            const field = fields[this._platformField ?? 0] ?? fields[0]
+            if (!field || typeof d.onPlatformCycle !== 'function')
+                return 0
+            const ok = d.onPlatformCycle(field, step) !== false
+            if (ok) this.refresh()
+            return ok ? 1 : 0
+        }
         const cur = this.currentValue()
         if (d.mode === 'range') {
             const lo = d.min ?? 0, hi = d.max ?? 0
@@ -294,14 +317,28 @@ export class ComponentView extends RelativeLayout {
             this.stepSlots[0].setItem(d.icon ?? BLOCKS.air, value ?? 0)
             this.stepSlots[0].setSelected(true)
         }
+        if (mode === 'platform') {
+            // §16-C: 5 ranuras de campos (modo/rango/velocidad/pausa); la
+            // cantidad codifica el valor y la seleccionada, el campo que
+            // −/+ modifican. Las flechas de facing siguen visibles.
+            const values = typeof d.platformValues === 'function' ? d.platformValues() : []
+            this.stepSlots.forEach((slot, i) => {
+                const visible = i < values.length
+                slot.visibility = visible ? VISIBILITY.VISIBLE : VISIBILITY.GONE
+                if (visible) {
+                    slot.setItem(d.icon ?? BLOCKS.air, values[i].amount ?? 0)
+                    slot.setSelected(i === (this._platformField ?? 0))
+                }
+            })
+        }
         const showSteps = mode !== 'facing'
         this.minusSlot.visibility = showSteps ? VISIBILITY.VISIBLE : VISIBILITY.GONE
         this.plusSlot.visibility = showSteps ? VISIBILITY.VISIBLE : VISIBILITY.GONE
-        this.rotateSlot.visibility = (mode === 'facing' || d?.rotatable)
+        this.rotateSlot.visibility = (mode === 'facing' || mode === 'platform' || d?.rotatable)
             ? VISIBILITY.VISIBLE : VISIBILITY.GONE
         this.clearSlot.visibility = VISIBILITY.VISIBLE
         this.faceSlots.forEach((slot, dir) => {
-            const visible = mode === 'facing'
+            const visible = mode === 'facing' || mode === 'platform'
             slot.visibility = visible ? VISIBILITY.VISIBLE : VISIBILITY.GONE
             slot.selected = visible && dir === (value ?? 0)
         })
@@ -330,9 +367,14 @@ export class ComponentView extends RelativeLayout {
         this.iconSlot.layout(X + 8 * k, Y + 22 * k, 22 * k, 12)
         const d = this.descriptor
         const mode = d?.mode ?? 'steps'
+        const platformCount = mode === 'platform'
+            ? Math.min(MAX_STEP_SLOTS,
+                (typeof d?.platformValues === 'function' ? d.platformValues().length : MAX_STEP_SLOTS))
+            : 0
         const count = mode === 'facing' ? 0
             : mode === 'range' ? 1
-                : Math.min(MAX_STEP_SLOTS, (d?.options ?? []).length)
+                : mode === 'platform' ? platformCount
+                    : Math.min(MAX_STEP_SLOTS, (d?.options ?? []).length)
         const slot = 20 * k
         this.stepSlots.forEach((s, i) => {
             if (i < count)
@@ -341,6 +383,9 @@ export class ComponentView extends RelativeLayout {
         this.faceSlots.forEach((s, dir) => {
             if (mode === 'facing')
                 setRect(s, X + (40 + dir * 24) * k, Y + 22 * k, 20 * k, 20 * k)
+            else if (mode === 'platform')
+                // Debajo de las ranuras de campos, la fila de facing.
+                setRect(s, X + (36 + dir * 24) * k, Y + 46 * k, 20 * k, 20 * k)
         })
         P(this.minusSlot, 104, 48, 22, 22)
         P(this.plusSlot, 132, 48, 22, 22)

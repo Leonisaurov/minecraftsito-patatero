@@ -236,8 +236,46 @@ export class Camera extends Entity {
                     // rezagado hacia su origen; la lógica ya lo movió.
                     let glide = null
                     try { glide = mechFacade?.glidesAt?.(bx, by) ?? null } catch {}
+                    // §16-C: sprite de pistón rotado por facing (la textura
+                    // mira al este en reposo: cabeza de madera a la derecha)
+                    // y brazo/cabeza al extenderse, en el marco rotado.
+                    // facing mechanisms: 0=este,1=sur(pantalla abajo),
+                    // 2=oeste,3=norte(pantalla arriba). Sin facade (o sin
+                    // estado) at() es null/0 y se dibuja como hasta hoy.
+                    let pistonAngle = 0
+                    let pistonExtended = false
+                    if (bid === 'piston' || bid === 'piston-adhesivo') {
+                        try {
+                            const info = mechFacade?.at?.(bx, by) ?? null
+                            if (info) {
+                                const angles = [0, Math.PI / 2, Math.PI, -Math.PI / 2]
+                                pistonAngle = angles[info.facing] ?? 0
+                                pistonExtended = info.extended === true
+                            }
+                        } catch {}
+                    }
                     if (glide && (!glide.id || glide.id === bid))
                         draw_image(block, x + (glide.sx ?? 0), y + (glide.sy ?? 0), 1, 1)
+                    else if (pistonAngle !== 0 || pistonExtended) {
+                        ctx.save()
+                        ctx.translate(x + 0.5, y + 0.5)
+                        ctx.rotate(pistonAngle)
+                        draw_image(block, -0.5, -0.5, 1, 1)
+                        if (pistonExtended) {
+                            // Brazo + cabeza en el marco rotado (+x = facing).
+                            ctx.fillStyle = '#8a5c39'
+                            ctx.fillRect(0.16, -0.13, 0.34, 0.26)
+                            ctx.fillStyle = '#a2733c'
+                            ctx.fillRect(0.44, -0.21, 0.11, 0.42)
+                            ctx.fillStyle = '#5d3b22'
+                            ctx.fillRect(0.44, -0.21, 0.11, 0.07)
+                            if (bid === 'piston-adhesivo') {
+                                ctx.fillStyle = '#57a967'
+                                ctx.fillRect(0.52, -0.10, 0.05, 0.20)
+                            }
+                        }
+                        ctx.restore()
+                    }
                     else
                         draw_image(block, x, y, 1, 1)
                     // Brillo por nivel de señal en cables y lámparas (0..15).

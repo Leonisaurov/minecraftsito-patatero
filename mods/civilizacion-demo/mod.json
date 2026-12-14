@@ -1,0 +1,9 @@
+{
+    "id": "civilizacion-demo",
+    "name": "Civilización demo (apicultor patatero)",
+    "version": "1.0.0",
+    "apiVersion": "1.0.0",
+    "description": "Profesión apicultor-patatero: pasea a las flores, produce miel-patatero, trueque miel×2→ficha, diálogo y estructura colmenar.",
+    "depends": [],
+    "loadAfter": []
+}
