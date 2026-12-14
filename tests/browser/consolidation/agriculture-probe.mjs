@@ -946,20 +946,9 @@ for (let step = 0; step < 70; step++) {
     }
   }
   await mineAdjacentOres()
-  if (st.id !== 'air' && st.id !== 'hierro-mineral') {
-    await page(`window.__A.selectId('pico')`)
-    await mineTile({ x: st.tx, y: st.ty }, 30000).catch(() => null)
-  }
-  const bodyTile = await page(`(() => {
-    const p = window.__A.player.position
-    const tx = Math.floor(p.x) - 1, ty = Math.floor(p.y)
-    const b = window.__A.map.getXY(tx, ty)
-    return { tx, ty, id: b?.name ?? b?.id } })()`)
-  if (bodyTile.id && bodyTile.id !== 'air' && bodyTile.id !== 'agua' && bodyTile.ty !== st.ty &&
-      bodyTile.id !== 'hierro-mineral') {
-    await page(`window.__A.selectId('pico')`)
-    await mineTile({ x: bodyTile.tx, y: bodyTile.ty }, 25000).catch(() => null)
-  }
+  // V.6: el peldaño (st) y el tile-cuerpo (bodyTile) los cubre el bucle de
+  // abajo, que despeja py-1/py/py+1 de la columna de avance. Antes se minaban
+  // aquí por separado (dos llamadas redundantes por paso: ~1/3 del tiempo).
   const ironNow = await page(`window.__A.count('hierro-crudo')`)
   if (st.cobble >= 8 && ironNow >= 3) break
   // V.6: un jugador real cava una escalera de 2 de alto (pies + cabeza) y
