@@ -725,10 +725,14 @@ async function main() {
             }
           }
           void pcy
-          const stalkers = __game.shell.entities.list().filter(e => e.typeId === 'acechador').length
-          return { stalkers, fresh, freshCount: fresh.length, stats: __game.shell.spawner.stats() }
+          // V.6: sólo cuentan los acechadores APARECIDOS en este tick de día.
+          // Los que quedaron vivos de la noche anterior no son responsabilidad
+          // del spawner diurno y hacían fallar la sonda por tiempo de reloj.
+          const stalkers = fresh.filter(f => f.typeId === 'acechador').length
+          const nightLeft = __game.shell.entities.list().filter(e => e.typeId === 'acechador').length
+          return { stalkers, nightLeft, fresh, freshCount: fresh.length, stats: __game.shell.spawner.stats() }
         })()`)
-        check('spawner de día: naturales nuevos a 9-24 horizontal centro-centro (±0.5 por redondeo) y ningún acechador',
+        check('spawner de día: naturales nuevos a 9-24 horizontal centro-centro (±0.5 por redondeo) y ningún acechador NUEVO',
             spawnerDay.stalkers === 0 && spawnerDay.freshCount >= 1 &&
             spawnerDay.fresh.every(n => n.dist >= 8.5 && n.dist <= 24.5),
             JSON.stringify(spawnerDay))

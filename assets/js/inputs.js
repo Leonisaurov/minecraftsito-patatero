@@ -355,6 +355,11 @@ if (canvas) {
             emitPinch('end', 1)
             aimPointerId = null
             aimAnchor = null
+            // El dedo que queda puede VOLVER a apuntar: el contrato de dueño
+            // por pointerId es que al levantar el dueño, el otro dedo hereda
+            // la mira. Antes había que levantar todos los dedos (verify-c:
+            // «al soltar el dueño, el 2º dedo apunta» fallaba).
+            pinchCooldown = false
         }
         if (touchPointers.size === 0)
             pinchCooldown = false

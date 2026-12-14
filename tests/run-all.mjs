@@ -47,6 +47,11 @@ const SUITES = [
   ['stairs', ['tests/browser/consolidation/b-stairs-probe.mjs', BASE + '/']],
   ['combat', ['tests/browser/consolidation/b-combat-probe.mjs', BASE + '/']],
   ['survival-feel', ['tests/browser/consolidation/b-survival-probe.mjs', BASE + '/']],
+  // --- Etapa V.6 -------------------------------------------------------------
+  ['build-v6', ['tests/browser/consolidation/v6-build-probe.mjs', BASE]],
+  ['recipebook-v6', ['tests/browser/consolidation/v6-recipebook.mjs', BASE]],
+  ['touch-zoom-v6', ['tests/browser/consolidation/v6-touch-zoom.mjs', BASE + '/']],
+  ['profile-leak', ['tests/profile-leak-verify.mjs']],
 ]
 
 function run(cmd, args, logName) {
