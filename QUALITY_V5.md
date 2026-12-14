@@ -228,12 +228,11 @@ refieren al registro común.
 
 ### Q-V5-020 — Las insignias de versión y evidencias tapan el juego (P2, §21)
 - **Reproducido**: `96-console-390.png`, `97-console-390.png`, `res-390x844.png`: el badge
-  «Versión de pruebas — integrate-on-remote» y el enlace «Evidencias» se superponen a la
-  consola, al HUD y al mundo en pantallas estrechas (y a la etiqueta de coordenadas).
-- **Solución propuesta**: mostrarlos solo en el menú (`index.html`) y, en partida, dejar un
-  acceso discreto fuera del área de juego (o retirarlos del canvas). El enlace de evidencias
-  ya existe en el menú.
-- **Estado**: Detectado. **Responsable**: D (CSS/menú). **Revisor**: —
+  «Versión de pruebas — integrate-on-remote» y el enlace «Evidencias» se superponían a la
+  consola, al HUD y al mundo en pantallas estrechas.
+- **Solución**: retirados de `game.html` (solo menú) y el enlace del menú pasa a decir
+  «Evidencias Etapa V.5». Ver `Q-V5-024`.
+- **Estado**: Corregido (duplicado de Q-V5-024). **Responsable**: orquestador. **Revisor**: crítico ronda 2.
 
 ### Q-V5-021 — TextView no re-parte el texto al cambiar de tamaño (P2, §21)
 - **Reproducido**: abrir la consola en 1280×720, redimensionar a 390×844: el registro sigue
