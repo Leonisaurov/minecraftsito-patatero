@@ -10,9 +10,7 @@ const check = (name, pass, detail = '') => {
   console.log(`${pass ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`)
 }
 // Bajo carga de otros frentes el timeout por defecto de cdp (15 s) es corto.
-let __stage = 0
 const page = async expr => {
-  console.log('EVAL', ++__stage, expr.slice(0, 60).replace(/\n/g, ' '))
   const r = await send('Runtime.evaluate', {
     expression: expr, returnByValue: true, awaitPromise: true, userGesture: true,
   }, 60000)
@@ -21,7 +19,7 @@ const page = async expr => {
   return r.result?.value
 }
 
-await launch({ url: 'about:blank', width: 960, height: 540 })
+await launch({ url: 'about:blank', width: Number(process.env.B_W ?? 640), height: Number(process.env.B_H ?? 360) })
 try {
   await navigate(`${BASE}/game.html?world=demo-navegacion`)
   await waitFor('Boolean(window.__game?.shell?.npcs && window.__world?.map)', 25000)
@@ -53,7 +51,6 @@ try {
   check('demo-navegacion: habitante y escalera de mano instalados',
     setup.uid != null && setup.ladder.every(id => id === 'ladder'), JSON.stringify(setup))
 
-  // Un único viaje CDP: la página muestrea y devuelve la traza ella misma.
   const started = await page(`new Promise(resolve => {
     const ok = window.__game.shell.npcs.goto(window.__stUid, window.__stTarget.x, window.__stTarget.y)
     const inst = window.__game.shell.entities.get(window.__stUid)
@@ -64,10 +61,10 @@ try {
       if (e) trace.push({t:performance.now(), y:e.y, x:e.x, vy:e.vy,
         climbing:!!e.climbing, dir:e._climbDir??0, ground:e.on_ground,
         status:e.behaviorState?.nav?.status ?? null})
-      if (performance.now() - t0 < 4500) setTimeout(tick, 60)
+      if (performance.now() - t0 < 4000) setTimeout(tick, 70)
       else resolve({ok, y:inst?.y, target:window.__stTarget, trace})
     }
-    setTimeout(tick, 60)
+    setTimeout(tick, 70)
   })`)
   const { trace } = started
   const ys = trace.map(r => r.y)
