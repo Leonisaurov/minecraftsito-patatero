@@ -35,6 +35,25 @@ const ui = new LinearLayout({
 notify_resize(ui)
 notify_click(ui)
 
+/**
+ * Los menús se diseñan en un espacio fijo de 790×660 y se escalan de forma
+ * uniforme para caber en cualquier viewport. Antes el panel de 560/720/760 px
+ * se recortaba en 390×844 y 844×390 (Q-V5-006). La transformación se aplica
+ * ANTES de dibujar para que `screen_rect` (hover, InputView y X) use ya las
+ * coordenadas reales; el clic se desescala con el mismo centro.
+ */
+const MENU_DESIGN = { w: 790, h: 660 }
+let uiScale = 1
+const menuCenter = () => ({ x: canvas.width / 2, y: canvas.height / 2 })
+const fromScreen = click => {
+    const c = menuCenter()
+    return new Cord(
+        (Number(click?.x) - c.x) / uiScale + c.x,
+        (Number(click?.y) - c.y) / uiScale + c.y,
+    )
+}
+ui.click = click => LinearLayout.prototype.click.call(ui, fromScreen(click))
+
 const navigate = name => {
     if (location.hash == `#${name}`)
         render()
@@ -465,7 +484,17 @@ publishGlobals({
 
 const draw = () => {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
+    // El fondo cubre TODO el canvas: la raíz se escala y no alcanza los bordes.
+    ctx.fillStyle = MENU_THEME.backdrop
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    uiScale = Math.min(1, canvas.width / MENU_DESIGN.w, canvas.height / MENU_DESIGN.h)
+    const c = menuCenter()
+    ctx.save()
+    ctx.translate(c.x, c.y)
+    ctx.scale(uiScale, uiScale)
+    ctx.translate(-c.x, -c.y)
     ui.drawInto(ctx)
+    ctx.restore()
 }
 
 const update = delta => {

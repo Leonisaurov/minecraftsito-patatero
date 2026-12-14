@@ -112,7 +112,10 @@ export class SurvivalHud extends View {
             9 * this.step + icon,
             3 * icon + 2 * this.gapY,
         )
-        this.defined_position = new Cord(m.margin, m.margin)
+        // En pantallas estrechas la insignia «Versión de pruebas» ocupa la
+        // esquina superior; bajar el HUD evita que los corazones queden debajo.
+        const badgeSpace = m.w < 600 ? 46 : 0
+        this.defined_position = new Cord(m.margin, m.margin + badgeSpace)
         super.resize(father)
     }
 

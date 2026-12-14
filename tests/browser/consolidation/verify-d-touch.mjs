@@ -129,13 +129,14 @@ async function runViewport(W, H) {
       const root = document.querySelector('#mcp-touch-controls')
       const v = window.__game.shell.player.inventory.main
       const c = v.closeButton
-      const r = c?.screen_rect
       return { open: v.visibility === 'VISIBLE', blocked: root?.classList.contains('mcp-touch-blocked'),
-        close: r ? { x:r.x + r.width/2, y:r.y + r.height/2, w:r.width, h:r.height } : null,
+        close: c ? { x:c.position.x + c.size.x/2, y:c.position.y + c.size.y/2,
+          w:c.size.x, h:c.size.y } : null,
         ctor: c?.constructor?.name }
     })()`)
     check(`${tag} inventario táctil y X única`, menu.open === true && menu.blocked === true &&
-        menu.ctor === 'CloseButton' && menu.close?.w >= 30, JSON.stringify(menu))
+        menu.ctor === 'CloseButton' && menu.close?.w >= 44 && menu.close?.h >= 44,
+        JSON.stringify(menu))
     if (menu.close) {
       await send('Input.dispatchMouseEvent', { type:'mousePressed', x:Math.round(menu.close.x),
         y:Math.round(menu.close.y), button:'left', buttons:1, clickCount:1 })

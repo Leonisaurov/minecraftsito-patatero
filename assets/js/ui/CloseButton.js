@@ -36,6 +36,9 @@ export class CloseButton extends Button {
         // `Button.click` muta `bgcolor` al oscurecerlo: se conserva el base
         // como string para que el dibujo no dependa de ese fundido.
         this._baseBgcolor = typeof bgcolor === 'string' ? bgcolor : MENU_THEME.buttonDanger
+        // setRect respeta este mínimo: la X es el único botón táctil de los
+        // menús y debe medir al menos 44 px aunque `k` sea pequeño.
+        this.isCloseButton = true
     }
 
     get _hovered() {

@@ -489,6 +489,38 @@ export function installTouchControls(options = {}) {
     document.body.appendChild(root)
     syncBlocked()
 
+    /**
+     * Un toque en un mando táctil puede generar, además de pointerup, un
+     * `click` sintético cuyo target es el CANVAS (medido con CDP en 390×844).
+     * Ese clic caía en el inventario recién abierto y lo cerraba. Se muerde
+     * SOLO ese clic: mismo punto que el pointerdown del mando y antes de
+     * 800 ms; cualquier otro clic del jugador sigue llegando al mundo.
+     */
+    const canvasEl = document.querySelector('canvas')
+    let lastControlDown = null
+    const markControlDown = ev => {
+        if (!ev.target?.closest?.('#mcp-touch-controls'))
+            return
+        lastControlDown = {
+            t: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+            x: ev.clientX, y: ev.clientY,
+        }
+    }
+    const swallowSyntheticClick = ev => {
+        if (!lastControlDown || ev.target !== canvasEl)
+            return
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        const same = Math.abs(ev.clientX - lastControlDown.x) <= 8 &&
+            Math.abs(ev.clientY - lastControlDown.y) <= 8
+        if (now - lastControlDown.t > 800 || !same)
+            return
+        lastControlDown = null
+        ev.preventDefault()
+        ev.stopPropagation()
+    }
+    document.addEventListener('pointerdown', markControlDown, true)
+    document.addEventListener('click', swallowSyntheticClick, true)
+
     // Sondeo ligero: abrir un menú con los dedos quietos también debe
     // ocultar el cluster y soltar lo retenido (ver syncBlocked).
     const blockTimer = typeof globalThis.setInterval === 'function'
@@ -506,6 +538,8 @@ export function installTouchControls(options = {}) {
             base.removeEventListener(type, fn)
         for (const stop of buttonCleanup)
             stop()
+        document.removeEventListener('pointerdown', markControlDown, true)
+        document.removeEventListener('click', swallowSyntheticClick, true)
         globalThis.removeEventListener?.('blur', onBlur)
         zoneReleasers.delete(releaseAll)
         releaseAll()
