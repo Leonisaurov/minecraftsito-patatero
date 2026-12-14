@@ -75,11 +75,12 @@ const setup = await page(`(async () => {
     return { done, t, half, state: { ...st } }
   }
   return { debugCounts: { trigo4: count('trigo-4'), tronco: count('tronco'), emp: count('empanadillas') },
-    hornoAt108: window.__B.getId({x:10,y:8}), modeDef: window.__B.survival.modeDef() }
+    // El fixture del mundo debug se movió a (12,8) en V.5 (cámara sin paneo).
+    hornoAt108: window.__B.getId({x:12,y:8}), modeDef: window.__B.survival.modeDef() }
 })()`)
 check('debug reparte materiales', setup.debugCounts.trigo4 >= 16 && setup.debugCounts.tronco >= 16 && setup.debugCounts.emp >= 8,
   JSON.stringify(setup.debugCounts))
-check('debug horno en (10,8)', setup.hornoAt108 === 'horno', String(setup.hornoAt108))
+check('debug horno en (12,8)', setup.hornoAt108 === 'horno', String(setup.hornoAt108))
 check('modeDef survival', setup.modeDef.instantBreak === false && setup.modeDef.damage === true && setup.modeDef.hunger === true,
   JSON.stringify(setup.modeDef))
 
@@ -421,13 +422,13 @@ await page(`(async () => {
   const count = id => { let n = 0; for (const r of inv.data) for (const e of r) if ((e.type?.name ?? e.type?.id) === id) n += e.amount || 0; return n }
   // materiales: 4 troncos, 4 trigo-4
   inv.add_item(G.BLOCKS.tronco, 4); inv.add_item(G.BLOCKS['trigo-4'], 4); inv.add_item(G.BLOCKS.wood, 4)
-  const f = shell.furnace.at(10, 8)
+  const f = shell.furnace.at(12, 8)
   // usar la vista: seleccionar tronco en la mano y meterlo
   const findEntry = id => { for (const e of inv.hotbar_data) if ((e.type?.name ?? e.type?.id) === id && e.amount > 0) return e;
     for (const r of inv.data) for (const e of r) if ((e.type?.name ?? e.type?.id) === id && e.amount > 0) return e; return null }
   const troncoEntry = findEntry('tronco')
   shell.player.hand = troncoEntry
-  shell.furnace.open(10, 8)
+  shell.furnace.open(12, 8)
   const view = shell.furnace.view
   view.insertInput()
   shell.player.hand = findEntry('wood')

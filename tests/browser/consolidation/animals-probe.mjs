@@ -674,9 +674,16 @@ async function main() {
 
         // --- acechador: persigue y daña por contacto; spawner noche/día/hostiles
         await evaluate(`__probeClear()`)
-        await evaluate(`__game.shell.time.set(18000)`)
-        const nightValue = await evaluate(`__game.shell.time.value`)
-        check('hora nocturna fijable vía shell.time (18000)', nightValue === 18000, String(nightValue))
+        // El reloj avanza en tiempo real: la lectura CDP separada podía caer
+        // en un tick posterior (18012). Se exige el valor fijado y una ventana
+        // acotada de avance, no una igualdad contra un reloj que no se detiene.
+        const night = await evaluate(`(() => {
+          const set = __game.shell.time.set(18000)
+          return { set, value: __game.shell.time.value }
+        })()`)
+        check('hora nocturna fijable vía shell.time (18000)',
+          night.set === 18000 && night.value >= 18000 && night.value <= 18100,
+          JSON.stringify(night))
         const stalker = await evaluate(`(async () => {
           const p = __game.snapshot().player
           const e = __game.shell.entities.spawn('acechador', p.x + 6, p.y)

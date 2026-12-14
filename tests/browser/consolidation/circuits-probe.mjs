@@ -471,7 +471,8 @@ async function main() {
           out.afterUnless = await run('/scoreboard players get jugador puntos')
           out.chain = await run('/execute as jugador positioned ~ ~ run scoreboard players add jugador puntos 1')
           out.afterChain = await run('/scoreboard players get jugador puntos')
-          out.ifBlock = await run('/execute if block 10 8 horno run scoreboard players add jugador puntos 1')
+          // El horno del mundo debug está en (12,8) desde V.5.
+          out.ifBlock = await run('/execute if block 12 8 horno run scoreboard players add jugador puntos 1')
           out.afterBlock = await run('/scoreboard players get jugador puntos')
           return out
         })()`)

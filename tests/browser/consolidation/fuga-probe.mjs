@@ -54,7 +54,10 @@ console.log('tras cerrar manteniendo (esperado tronco):', afterCloseWhileHeld)
 await mouseEv('mouseReleased', setup.x, setup.y, 'left', 0)
 await sleep(200)
 await mouseEv('mousePressed', setup.x, setup.y, 'left', 1)
-await sleep(2600)
+// Bajo carga (batería completa) la minería a mano tarda más que 0,9 s de
+// reloj: se espera al estado final, no a un sueño fijo que flaquea.
+await waitFor(`(() => { const b = __game.shell.map.getXY(${setup.tile.x}, ${setup.tile.y})
+  return (b?.id ?? b?.name) === 'air' })()`, 6000).catch(() => {})
 const afterFreshPress = await tileName()
 console.log('tras pulsacion nueva (esperado air):', afterFreshPress)
 await mouseEv('mouseReleased', setup.x, setup.y, 'left', 0)

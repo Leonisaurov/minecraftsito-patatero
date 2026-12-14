@@ -101,13 +101,20 @@ check('huérfano congelado: purgeBroken entrega el contenido original sin transf
 await sleep(200)
 await page(`(() => {
   const B = window.__B3
-  const f = B.shell.furnace.at(10, 8)
+  const f = B.shell.furnace.at(12, 8)
   f.addInput(B.G.BLOCKS['trigo-4'], 2); f.addFuel(B.G.BLOCKS.tronco, 1)
   return 'primed'
 })()`)
-await sleep(1800)
+// Bajo carga de la batería el cocinado puede tardar más que 1,8 s de reloj:
+// se espera al estado final en vez de a un sueño fijo.
+await page(`new Promise(r => { const t0 = performance.now()
+  const tick = () => {
+    const f = window.__B3.shell.furnace.at(12, 8)
+    if (f.outputAmount >= 1 || performance.now() - t0 > 5000) return r(true)
+    setTimeout(tick, 100)
+  }; tick() })`)
 const normalCooks = await page(`(() => {
-  const f = window.__B3.shell.furnace.at(10, 8)
+  const f = window.__B3.shell.furnace.at(12, 8)
   return { output: f.outputAmount, outputId: f.outputType?.name }
 })()`)
 check('horno normal (bloque presente) sigue cocinando', normalCooks.output >= 1, JSON.stringify(normalCooks))
