@@ -20,7 +20,10 @@ import ImageView from "./ImageView.js"
 import { idOf } from "../game/blocks.js"
 import { process_recipe } from "../game/crafting.js"
 import { keys } from "../inputs.js"
+import { RecipeBook } from "../shell/recipebook.js"
+import Button from "./Button.js"
 import CloseButton from "./CloseButton.js"
+import RecipeBookView from "./RecipeBookView.js"
 import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
 import setRect from "./setRect.js"
@@ -98,6 +101,53 @@ export class WorkbenchView extends RelativeLayout {
         for (const view of [this.dim, this.background, ...this.backings, this.title,
             this.arrow, this.status, this.closeButton, ...this.slots, this.resultSlot, this.grid])
             this.addView(view)
+
+        // Etapa V.6: libro 3×3 alimentado por la MISMA rejilla que el matcher.
+        this.bookButton = new Button({
+            text: 'Libro', bgcolor: '#7a4f28',
+            textProperties: new TextView.TextViewProperties({ font_size: 12, color: '#f5e6c8' }),
+            onclick: () => this.toggleRecipeBook(),
+        })
+        this.recipeBook = new RecipeBook({
+            inventory, size: 3, gridSlots: () => this.cells, label: 'Mesa 3×3',
+        })
+        this.recipeBookView = new RecipeBookView({
+            book: this.recipeBook,
+            onClose: () => this.closeRecipeBook(),
+        })
+        this.recipeBookView.onAutofill = () => this.refresh()
+        this.addView(this.bookButton)
+        this.addView(this.recipeBookView)
+    }
+
+    closeRecipeBook() {
+        const result = this.recipeBook.close()
+        if (!result.ok) {
+            this.recipeBookView.say(result.reason ?? 'No caben los materiales.')
+            return false
+        }
+        this.recipeBookView.hide()
+        this.invalidatePaint()
+        return true
+    }
+
+    toggleRecipeBook() {
+        if (this.recipeBookView.isOpen)
+            return this.closeRecipeBook()
+        this.recipeBookView.layout(this.guiRect ?? { X: 0, Y: 0, W: 0, H: 0 })
+        this.recipeBookView.open()
+        this.invalidatePaint()
+        return true
+    }
+
+    /** Con el libro abierto, los clics van a él; fuera, lo cierran sin cerrar la mesa. */
+    click(click) {
+        if (!this.recipeBookView?.isOpen)
+            return super.click(click)
+        if (this.recipeBookView.click(click))
+            return true
+        this.closeRecipeBook()
+        return true
     }
 
     open() {
@@ -108,8 +158,10 @@ export class WorkbenchView extends RelativeLayout {
         return this
     }
 
-    /** Cierre seguro: devuelve la rejilla a la bolsa o se queda abierto. */
+    /** Cierre seguro: cierra el libro y devuelve la rejilla a la bolsa. */
     requestClose() {
+        if (this.recipeBookView?.isOpen && !this.closeRecipeBook())
+            return false
         if (!this.tryReturnAll()) {
             this.say("Bolsa llena: vacía la rejilla antes de cerrar.")
             return false
@@ -271,6 +323,8 @@ export class WorkbenchView extends RelativeLayout {
         }
         const added = inv.add_item?.(result.type, result.amount, { durability: result.durability }) ?? 0
         this.refresh()
+        if (added)
+            this.recipeBook?.markCrafted(this.recipeBook.selectedKey)
         this.say(added ? `Fabricaste ${added} ${nameOf(result.type)}.` : "No cupo el resultado.")
         return added
     }
@@ -318,6 +372,8 @@ export class WorkbenchView extends RelativeLayout {
         const H = m.H
         const X = m.X
         const Y = m.Y
+        this._k = k
+        this.guiRect = { X, Y, W, H }
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.background, X, Y, W, H)
         const t = guiTitleRect(m)
@@ -325,6 +381,12 @@ export class WorkbenchView extends RelativeLayout {
         this.title.textProperties = guiTitleProps(k)
         this.title.textProperties.refresh(String(this.title.text ?? ''))
         placeGuiClose(this.closeButton, m)
+        if (this.bookButton) {
+            setRect(this.bookButton, X + 100 * k, Y + 64 * k, 48 * k, 14 * k)
+            this.bookButton.textProperties.font_size = Math.max(10, Math.round(10 * k))
+            this.bookButton.textProperties.refresh(String(this.bookButton.text ?? ''))
+        }
+        this.recipeBookView?.layout(this.guiRect)
         setRect(this.arrow, X + 76 * k, Y + 34 * k, 22 * k, 20 * k)
         setRect(this.status, X + 4 * k, Y + H + 6, W - 8 * k, 16)
         this.slots.forEach((slot, i) => {
@@ -344,6 +406,12 @@ export class WorkbenchView extends RelativeLayout {
         for (let c = 0; c < 9; c++)
             backingAt(8 + c * 18, 150)
         return this
+    }
+
+    dispose() {
+        try { this.recipeBookView?.search?.dispose?.() } catch {}
+        try { this.recipeBook?.dispose?.() } catch {}
+        super.dispose()
     }
 }
 

@@ -356,6 +356,9 @@ export function installWorkbench(world, {
 
     const facade = {
         view,
+        /** Etapa V.6: el libro 3×3 comparte esta rejilla y el matcher real. */
+        recipebook: view.recipeBook,
+        recipeBookView: view.recipeBookView,
         open,
         close,
         save,
@@ -389,6 +392,7 @@ export function installWorkbench(world, {
                 stashCellsSession(view.cells)
             }
             view.hide()
+            try { view.dispose?.() } catch {}
             overlay.views = (overlay.views ?? []).filter(v => v !== view)
             overlay.invalidate?.()
         },
@@ -397,6 +401,8 @@ export function installWorkbench(world, {
         const shell = globalThis.__game?.shell
         if (shell && !shell.workbench)
             shell.workbench = facade
+        if (shell && !shell.recipebook)
+            shell.recipebook = facade.recipebook
     } catch {}
     return facade
 }

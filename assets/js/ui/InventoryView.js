@@ -2,7 +2,10 @@
 
 import { canvas } from "../canvas.js"
 import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
-import { mouse } from "../inputs.js"
+import { keyDown, mouse } from "../inputs.js"
+import { RecipeBook } from "../shell/recipebook.js"
+import Button from "./Button.js"
+import RecipeBookView from "./RecipeBookView.js"
 import setRect from "./setRect.js"
 import { placeGuiClose } from "./GuiChrome.js"
 import { guiMetrics } from "./measures/gui.js"
@@ -49,10 +52,59 @@ export class InventoryView extends RelativeLayout {
         this.buildSlots()
         // Al final: se dibuja por encima de los slots.
         this.addView(this.closeButton)
+
+        // Etapa V.6: botón sobre la rejilla 2×2 y libro lateral. El libro lee
+        // el registro real y usa `inventory.crafting` como rejilla.
+        this.bookButton = new Button({
+            text: 'Libro', bgcolor: '#7a4f28',
+            textProperties: new TextView.TextViewProperties({ font_size: 12, color: 'white' }),
+            onclick: () => this.toggleRecipeBook(),
+        })
+        this.addView(this.bookButton)
+        this.recipeBook = new RecipeBook({
+            inventory: this.inventory, size: 2,
+            gridSlots: () => this.inventory?.crafting ?? [],
+            label: 'Inventario 2×2',
+        })
+        this.recipeBookView = new RecipeBookView({
+            book: this.recipeBook,
+            onClose: () => this.closeRecipeBook(),
+        })
+        this.recipeBookView.onAutofill = () => {
+            this.refreshSelection()
+            this.player?.syncHand?.()
+        }
+        this.addView(this.recipeBookView)
+        keyDown('l', () => {
+            if (this.visibility === VISIBILITY.VISIBLE)
+                this.toggleRecipeBook()
+        })
+    }
+
+    /** El libro se cierra antes que el inventario (nada se pierde). */
+    closeRecipeBook() {
+        const result = this.recipeBook.close()
+        if (!result.ok) {
+            this.recipeBookView.say(result.reason ?? 'No caben los materiales.')
+            return false
+        }
+        this.recipeBookView.hide()
+        return true
+    }
+
+    toggleRecipeBook() {
+        if (this.recipeBookView.isOpen)
+            return this.closeRecipeBook()
+        this.recipeBookView.layout(this.metrics())
+        this.recipeBookView.open()
+        this.invalidatePaint()
+        return true
     }
 
     /** Cierre único (X, clic fuera): pasa por el setter del jugador. */
     close() {
+        if (this.recipeBookView?.isOpen && !this.closeRecipeBook())
+            return false
         if (this.player)
             this.player.is_inventory_open = false
         else
@@ -153,6 +205,15 @@ export class InventoryView extends RelativeLayout {
         setRect(this.portrait, m.portrait.x, m.portrait.y, m.portrait.size, m.portrait.size)
         // X única: mismo margen y 44 px táctiles que el resto de GUIs.
         placeGuiClose(this.closeButton, m)
+        // Botón del libro a la derecha del resultado, sin tapar la rejilla.
+        // buildSlots() ya dispara resize() antes de crearlos: guardas opt-in.
+        if (this.bookButton) {
+            setRect(this.bookButton, m.craftX + 80 * m.sx, m.craftY + 52 * m.sy,
+                50 * m.sx, 20 * m.sy)
+            this.bookButton.textProperties.font_size = Math.max(10, Math.round(11 * m.sx))
+            this.bookButton.textProperties.refresh(String(this.bookButton.text ?? ''))
+        }
+        this.recipeBookView?.layout(m)
 
         for (const s of this.slots) {
             const pos = this.slotPos(s.row, s.col, m)
@@ -203,6 +264,17 @@ export class InventoryView extends RelativeLayout {
     update(dt) {
         if (this.visibility === VISIBILITY.VISIBLE)
             this.trackCursor()
+        // E fuera del libro cierra el inventario: devolver lo que el libro puso
+        // aunque el cierre no pasara por close(). Una sola tentativa: si la
+        // bolsa está llena se conserva la rejilla (no se pierde nada) y no se
+        // reintenta 60 veces por segundo.
+        if (this.recipeBook?.placed && this.visibility !== VISIBILITY.VISIBLE &&
+            !this._bookReturnTried) {
+            this._bookReturnTried = true
+            this.recipeBook.close()
+        }
+        if (this.visibility === VISIBILITY.VISIBLE)
+            this._bookReturnTried = false
         super.update(dt)
     }
 
@@ -220,6 +292,12 @@ export class InventoryView extends RelativeLayout {
     click(click) {
         if (this.visibility !== VISIBILITY.VISIBLE)
             return false
+        // El libro (si está abierto) tiene prioridad: su panel consume los
+        // clics interiores; fuera de él deja pasar al inventario.
+        if (this.recipeBookView?.isOpen && this.recipeBookView.click(click))
+            return true
+        if (this.bookButton?.click(click))
+            return true
         // Los slots consumen sin cerrar: un clic en una ranura selecciona,
         // no cae al dim (semántica View.click: handler ejecutado consume).
         for (let i = this.slots.length - 1; i >= 0; i--) {
@@ -238,6 +316,12 @@ export class InventoryView extends RelativeLayout {
         if (this.dim.click(click))
             return true
         return false
+    }
+
+    dispose() {
+        try { this.recipeBookView?.search?.dispose?.() } catch {}
+        try { this.recipeBook?.dispose?.() } catch {}
+        super.dispose()
     }
 }
 
