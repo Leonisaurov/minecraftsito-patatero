@@ -19,7 +19,7 @@ export function installDebugWorld({ map, player, seed } = {}) {
     // en `worlds`, así que edits nunca vuelca su delta).
     const horno = block('horno')
     if (horno)
-        map.set_map(new Cord(12, 8), horno, 'mod')
+        map.set_map(new Cord(9, 8), horno, 'mod')
 
     // Muestra de bloques para probar texturas, colisión y creativo.
     const samples = ['trigo', 'trigo-2', 'trigo-3', 'trigo-4', 'tronco',
