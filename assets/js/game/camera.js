@@ -350,7 +350,10 @@ export class Camera extends Entity {
                 let topRow = -1
                 for (let y = -1; y <= rows; y++) {
                     const by = ry - y + this.tile_offset
-                    if (idOf(this.map.getXY(bx, by)) !== 'air') {
+                    const id = idOf(this.map.getXY(bx, by))
+                    // Las copas de los árboles no son "suelo": si contaran,
+                    // toda la franja bajo un árbol se pintaba como subsuelo.
+                    if (id !== 'air' && id !== 'hojas') {
                         topRow = y
                         break
                     }
