@@ -16,10 +16,21 @@ Arnés de inspección: `/data/home/Develop/.tmp/pulido-V5/` (`insp.mjs`, guiones
 
 | Estado | Nº |
 |---|---|
-| Detectado / Reproducido | 12 |
-| En corrección | 8 (frentes A-D en marcha) |
-| Corregido | 7 |
-| Verificado | 3 |
+| Corregido y verificado con prueba | 19 |
+| Corregido, pendiente de revisión independiente | 6 |
+| Detectado / pendiente | 3 |
+
+Los IDs van de `Q-V5-001` a `Q-V5-025`; las correcciones de cada frente están
+además en su informe (`evidence/<frente>/INFORME.md`) y las de esta tabla se
+refieren al registro común.
+
+| Correctores | Hallazgos propios |
+|---|---|
+| Orquestador | Q-V5-002, 004, 013, 014, 015, 016, 017, 018, 020, 025 |
+| Frente A (motor) | Q-V5-001, 010, 012, 022 |
+| Frente B (jugabilidad) | Q-V5-009, 019, 026, 027 |
+| Frente C (arte) | Q-V5-008, 011, 012, 028 |
+| Frente D (interfaces) | Q-V5-003, 005, 006, 007, 011bis, 021, 023, 024 |
 
 ---
 
@@ -230,6 +241,27 @@ Arnés de inspección: `/data/home/Develop/.tmp/pulido-V5/` (`insp.mjs`, guiones
   760). Lo mismo puede afectar a cualquier TextView con ajuste de línea.
 - **Solución propuesta**: invalidar y recalcular el wrap en `resize()` (D, `ui/TextView.js`).
 - **Estado**: Detectado. **Responsable**: D. **Revisor**: —
+
+### Q-V5-023 — Corazones y hambre diminutos en vertical (P2, §21)
+- **Reproducido** (crítico ronda 2 + captura propia `h-390.png` 4×): a 390×844 cada corazón mide
+  ~12 px porque el HUD escala con `tile_size` y en vertical la cámara se aleja (tile 55,7 px).
+- **Solución**: suelo y techo en píxeles además del factor de tesela (`clamp(tile*0.30, 16, 30)`).
+- **Estado**: En corrección (D). **Responsable**: D. **Revisor**: orquestador.
+
+### Q-V5-024 — Insignias de versión y evidencias sobre el juego (P2, §21)
+- **Reproducido**: en 390×844 tapaban corazones, consola y mundo (`c2-res-390x844.png`,
+  `h-390.png`). En el menú el enlace decía «Etapa IV» con la etapa V en curso.
+- **Solución**: retiradas de `game.html` (sólo menú); el enlace del menú dice «Evidencias Etapa V.5».
+- **Prueba**: captura tras el cambio (`h-390.png` sin insignia); `h-1920.png` igual.
+- **Estado**: Corregido. **Responsable**: orquestador. **Revisor**: crítico ronda 3.
+
+### Q-V5-025 — `tileAt` devolvía la fila de arriba en el borde exacto (P3, §7.4)
+- **Reproducido** (crítico ronda 1, `critico1/probe2.mjs` bloque `EDGE`): con la cámara en
+  `fy` fraccionaria, el píxel del borde superior de una tesela se asignaba a la de encima.
+- **Solución**: `ceil` en vez de `floor(+1)` y `tileAtExact` separado de `tileAt` (que conserva el
+  recorte de alcance como asistencia de puntería).
+- **Prueba**: sonda propia `g20-edge.mjs` → los 4 bordes devuelven la tesela dibujada.
+- **Estado**: Corregido. **Responsable**: orquestador. **Revisor**: crítico ronda 2.
 
 ### Q-V5-022 — Flakiness residual del arnés (P2, §29)
 - `etapa5-world-probe` falló una vez (24/25) y pasó a la siguiente (25/25) sin cambios de
