@@ -34,6 +34,8 @@ import { installMechanisms } from './mechanisms.js'
 import { installDemoWorlds, resolveDemoWorld } from './demo-worlds.js'
 import { installEconomy } from './economy.js'
 import { installSettlements } from './settlements.js'
+import { registerInhabitants } from '../game/npcs.js'
+import { installNpcs } from './npcs.js'
 
 const SHELL = Symbol.for('mcp.shell.installed')
 
@@ -302,8 +304,12 @@ export async function installShell(options = {}) {
     const commandBlock = installCommandBlock({ map, player, camera, worldId, overlay, commands, world })
     const effects = installEffects()
     registerVanillaAnimals()
+    registerInhabitants()
     const entities = installEntities({ map, world, camera, worldId, effects })
     const spawner = installSpawner({ map, world, camera, worldId, entities, effects })
+    // Etapa V-A: habitantes autónomos sobre el EntityHost (cerebro único
+    // vía setNpcBrain; suspensión regional al host de entidades).
+    const npcs = installNpcs({ map, world, camera, worldId, entities, player })
     const audio = installAudio({ settingsFacade: settings })
     const dayCycle = installTime({ worldId })
     const lighting = installLighting({ map, camera })
@@ -441,6 +447,7 @@ export async function installShell(options = {}) {
         commandBlock,
         effects,
         entities,
+        npcs,
         spawner,
         audio,
         dayCycle,
@@ -473,6 +480,7 @@ export async function installShell(options = {}) {
             workbench.dispose()
             chest.dispose()
             commandBlock.dispose()
+            npcs?.dispose?.()
             entities.dispose()
             effects.dispose()
             spawner.dispose()

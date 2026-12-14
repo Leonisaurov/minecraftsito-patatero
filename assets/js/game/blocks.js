@@ -68,6 +68,9 @@ const PASSABLE = new Set([
     'piedra-suelta',
     'papa-silvestre',
     'antorcha',
+    // Etapa V: la puerta ABIERTA se atraviesa (antes el swap puerta→
+    // puerta-abierta dejaba la tesela sólida y nadie podía pasar).
+    'puerta-abierta',
 ])
 
 export const idOf = graphic => graphic?.id ?? graphic?.name

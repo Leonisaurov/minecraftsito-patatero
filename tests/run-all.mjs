@@ -35,6 +35,7 @@ const SUITES = [
   ['automation', ['tests/browser/consolidation/automation-probe.mjs', BASE + '/']],
   ['mechanisms', ['tests/browser/consolidation/mechanisms-probe.mjs', BASE + '/']],
   ['etapa5-economy', ['tests/browser/consolidation/etapa5-economy-probe.mjs', BASE + '/']],
+  ['etapa5-npcs', ['tests/browser/consolidation/etapa5-npcs-probe.mjs', BASE + '/']],
 ]
 
 function run(cmd, args, logName) {

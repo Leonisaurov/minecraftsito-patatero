@@ -22,11 +22,12 @@ import { Cord } from '../ui/measures/cord.js'
 import { getRegistries } from '../mods/api.js'
 import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
 import { installDemoAgricultor, installDemoComercio, installDemoHerreria } from './economy.js'
+import { installDemoNavegacion } from './npcs.js'
 
 export const DEMO_IDS = [
     'demo-puerta', 'demo-logica', 'demo-almacen', 'demo-fundicion',
     'demo-granja', 'demo-programable', 'demo-mod', 'demo-contador',
-    'demo-agricultor', 'demo-comercio', 'demo-herreria',
+    'demo-agricultor', 'demo-comercio', 'demo-herreria', 'demo-navegacion',
 ]
 const DEMO_NAMES = {
     'demo-puerta': 'Puerta y placa',
@@ -40,6 +41,7 @@ const DEMO_NAMES = {
     'demo-agricultor': 'Agricultor patatero',
     'demo-comercio': 'Comercio patatero',
     'demo-herreria': 'Herrería patatera',
+    'demo-navegacion': 'Navegación de habitantes',
 }
 
 export function resolveDemoWorld(id) {
@@ -236,6 +238,16 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
                     ? Math.floor(map.heightAt(bx)) + 2 : F + 1
                 builder({ map, player })
                 spawnOverride = { x: bx, y: by }
+            } catch {}
+            break
+        }
+        case 'demo-navegacion': {
+            // Builder de Etapa V-A (shell/npcs.js): corredor con escalón,
+            // escaleras, pozo y puerta sobre la plataforma genérica.
+            try {
+                const built = installDemoNavegacion({ map, player, origin: { x: 6, y: F } })
+                if (built?.origin)
+                    spawnOverride = { x: built.origin.x, y: built.origin.y }
             } catch {}
             break
         }
