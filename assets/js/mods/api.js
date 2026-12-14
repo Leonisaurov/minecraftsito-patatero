@@ -88,6 +88,31 @@ const state = {
     containerAdapterOwners: Object.create(null),
     blockMobilities: Object.create(null),
     blockMobilityOwners: Object.create(null),
+    // Etapa V (civilización): registros de habitantes/profesiones/comercio.
+    professions: Object.create(null),
+    professionOwners: Object.create(null),
+    activities: Object.create(null),
+    activityOwners: Object.create(null),
+    inhabitantTypes: Object.create(null),
+    inhabitantTypeOwners: Object.create(null),
+    trades: Object.create(null),
+    tradeOwners: Object.create(null),
+    dialogues: Object.create(null),
+    dialogueOwners: Object.create(null),
+    structures: Object.create(null),
+    structureOwners: Object.create(null),
+    lootTables: Object.create(null),
+    lootTableOwners: Object.create(null),
+    quests: Object.create(null),
+    questOwners: Object.create(null),
+    workplaces: Object.create(null),
+    workplaceOwners: Object.create(null),
+    settlementRules: Object.create(null),
+    settlementRuleOwners: Object.create(null),
+    needs: Object.create(null),
+    needOwners: Object.create(null),
+    markerKinds: Object.create(null),
+    markerKindOwners: Object.create(null),
     commands: new Map(),
     commandOwners: new Map(),
     views: Object.create(null),
@@ -1174,6 +1199,341 @@ export function registerBlockMobility(id, movable) {
     return entry
 }
 
+/**
+ * Registros de Etapa V (civilización). Patrón común: validación que avisa
+ * (nunca throw que rompa la carga de otros mods), dueño = currentMod y
+ * rollback en clearMod vía ETAPA5_REGISTRIES. Las instancias/consumidores
+ * viven en los hosts (shell/npcs, shell/economy, shell/structures); api.js
+ * solo guarda las definiciones (con sus funciones, como behaviors).
+ */
+const ETAPA5_REGISTRIES = [
+    ['professions', 'professionOwners'],
+    ['activities', 'activityOwners'],
+    ['inhabitantTypes', 'inhabitantTypeOwners'],
+    ['trades', 'tradeOwners'],
+    ['dialogues', 'dialogueOwners'],
+    ['structures', 'structureOwners'],
+    ['lootTables', 'lootTableOwners'],
+    ['quests', 'questOwners'],
+    ['workplaces', 'workplaceOwners'],
+    ['settlementRules', 'settlementRuleOwners'],
+    ['needs', 'needOwners'],
+    ['markerKinds', 'markerKindOwners'],
+]
+
+function registerEtapa5(context, mapName, ownersName, entry) {
+    if (state[mapName][entry.id]) {
+        warn(`${context}: ${entry.id} ya existe`)
+        return null
+    }
+    entry.mod = currentMod
+    state[mapName][entry.id] = entry
+    state[ownersName][entry.id] = currentMod
+    emit()
+    return entry
+}
+
+// Pila de materiales {id, amount} | [{id, amount}…] → array saneado o null.
+function sanitizeStacks(value, context) {
+    if (value == null)
+        return []
+    const list = Array.isArray(value) ? value : [value]
+    const out = []
+    for (const stack of list) {
+        const id = stack?.id ?? stack?.item
+        const amount = stack?.amount ?? stack?.n ?? 1
+        if (typeof id !== 'string' || !ID_PATTERN.test(id) ||
+            !Number.isInteger(amount) || amount < 1 || amount > 9999) {
+            warn(`${context}: material no válido ${JSON.stringify(stack)}`)
+            return null
+        }
+        out.push({ id, amount })
+    }
+    return out
+}
+
+function sanitizeTrade(def, context) {
+    const give = sanitizeStacks(def.give ?? def.cost ?? def.requires, `${context} give`)
+    const take = sanitizeStacks(def.take ?? def.result ?? def.yields, `${context} take`)
+    if (give == null || take == null || !give.length || !take.length) {
+        if (give != null && take != null)
+            warn(`${context}: give y take deben ser no vacíos`)
+        return null
+    }
+    const num = (value, fallback, max) => {
+        if (value === undefined)
+            return fallback
+        const n = Number(value)
+        return Number.isInteger(n) && n >= 0 && n <= max ? n : null
+    }
+    const stock = num(def.stock, null, 100000)
+    const maxStock = num(def.maxStock, stock, 100000)
+    if (stock == null && def.stock !== undefined || maxStock == null)
+        return null
+    return {
+        id: def.id, give, take,
+        profession: typeof def.profession === 'string' ? def.profession : null,
+        stock, maxStock,
+        infinite: def.infinite === true || def.stock === 'infinite',
+        condition: typeof def.condition === 'function' ? def.condition : null,
+        mod: currentMod,
+    }
+}
+
+/**
+ * Profesión registrable: `{id, name?, workplaceKind?, activities?: [ids] |
+ * fn, tools?: [ids], materials?: [...], trades?: [tradeDef], accessory?,
+ * behavior?}`. Las vanilla se registran igual que las de mod (core).
+ */
+export function registerProfession(def = {}) {
+    const context = 'registerProfession'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    let trades = []
+    if (def.trades !== undefined) {
+        if (!Array.isArray(def.trades)) {
+            warn(`${context} ${def.id}: trades debe ser un array`)
+            return null
+        }
+        for (const trade of def.trades) {
+            const clean = sanitizeTrade({ ...trade, profession: trade.profession ?? def.id }, `${context} ${def.id} trade`)
+            if (!clean)
+                return null
+            trades.push(clean)
+        }
+    }
+    const idList = (value, key) => {
+        if (value === undefined)
+            return []
+        if (!Array.isArray(value) || value.some(v => typeof v !== 'string' || !ID_PATTERN.test(v))) {
+            warn(`${context} ${def.id} ${key}: debe ser un array de ids`)
+            return null
+        }
+        return [...value]
+    }
+    const activities = idList(def.activities?.filter?.(a => typeof a === 'string'), 'activities') ??
+        (typeof def.activities === 'function' ? null : undefined)
+    const tools = idList(def.tools, 'tools')
+    if (activities === null || tools === null)
+        return null
+    return registerEtapa5(context, 'professions', 'professionOwners', {
+        id: def.id,
+        name: typeof def.name === 'string' && def.name ? def.name : def.id,
+        workplaceKind: typeof def.workplaceKind === 'string' ? def.workplaceKind : null,
+        activities: activities ?? [],
+        activityFn: typeof def.activities === 'function' ? def.activities
+            : typeof def.behavior === 'function' ? def.behavior : null,
+        tools,
+        materials: sanitizeStacks(def.materials, `${context} ${def.id} materials`),
+        trades,
+        accessory: typeof def.accessory === 'string' ? def.accessory : null,
+        texture: typeof def.texture === 'string' ? def.texture : null,
+        conditions: def.conditions && typeof def.conditions === 'object' ? def.conditions : {},
+        data: def.data && typeof def.data === 'object' ? def.data : {},
+    })
+}
+
+/** Actividad reutilizable: registerActivity(id, fn(ctx,dt)) o ({id, run|fn}). */
+export function registerActivity(idOrDef, fn) {
+    const context = 'registerActivity'
+    const def = idOrDef && typeof idOrDef === 'object' ? idOrDef : { id: idOrDef }
+    const run = typeof fn === 'function' ? fn
+        : typeof idOrDef?.run === 'function' ? idOrDef.run
+        : typeof idOrDef?.fn === 'function' ? idOrDef.fn : null
+    if (!validId(def.id, context))
+        return null
+    if (!run) {
+        warn(`${context} ${def.id}: falta la función run/fn`)
+        return null
+    }
+    return registerEtapa5(context, 'activities', 'activityOwners', {
+        id: def.id, run, fn: run,
+        name: typeof def.name === 'string' ? def.name : def.id,
+    })
+}
+
+/**
+ * Especie de habitante (metadatos; la entidad se registra con
+ * registerEntity y se marca data.npc={species, profession…} al spawnear):
+ * `{id, name?, entityType, professions?: [ids], names?: [strings]}`.
+ */
+export function registerInhabitantType(def = {}) {
+    const context = 'registerInhabitantType'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    const entityType = def.entityType ?? def.id
+    if (typeof entityType !== 'string' || !ID_PATTERN.test(entityType)) {
+        warn(`${context} ${def.id}: entityType no válido`)
+        return null
+    }
+    return registerEtapa5(context, 'inhabitantTypes', 'inhabitantTypeOwners', {
+        id: def.id, entityType,
+        name: typeof def.name === 'string' && def.name ? def.name : def.id,
+        professions: Array.isArray(def.professions) ? def.professions.filter(p => typeof p === 'string') : [],
+        names: Array.isArray(def.names) ? def.names.filter(n => typeof n === 'string' && n) : [],
+    })
+}
+
+/** Oferta comercial: `{id, give:[{id,amount}], take:[{id,amount}], stock?,
+ *  maxStock?, infinite?, profession?, condition?}` (trueque atómico). */
+export function registerTrade(def = {}) {
+    const context = 'registerTrade'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    const clean = sanitizeTrade(def, `${context} ${def.id}`)
+    if (!clean)
+        return null
+    return registerEtapa5(context, 'trades', 'tradeOwners', clean)
+}
+
+/** Diálogo: `{id, profession?, species?, lines: fn(ctx)->string[] | string[]}`. */
+export function registerDialogue(def = {}) {
+    const context = 'registerDialogue'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    const lines = typeof def.lines === 'function' ? def.lines
+        : Array.isArray(def.lines) ? def.lines.filter(l => typeof l === 'string')
+        : typeof def.lines === 'string' ? [def.lines] : null
+    if (!lines) {
+        warn(`${context} ${def.id}: lines debe ser string[], string o función`)
+        return null
+    }
+    return registerEtapa5(context, 'dialogues', 'dialogueOwners', {
+        id: def.id, lines,
+        profession: typeof def.profession === 'string' ? def.profession : null,
+        species: typeof def.species === 'string' ? def.species : null,
+        topics: Array.isArray(def.topics) ? def.topics : [],
+    })
+}
+
+/**
+ * Estructura generable: `{id, biomes?: [ids], frequency?: 0..1, build(ctx)}`
+ * donde build coloca bloques vía ctx.set(x,y,id) y puede spawnear vía
+ * ctx.spawnNpc(...). Determinismo semilla/región lo garantiza el host.
+ */
+export function registerStructure(def = {}) {
+    const context = 'registerStructure'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    if (typeof def.build !== 'function' && !Array.isArray(def.template)) {
+        warn(`${context} ${def.id}: falta build(ctx) o template`)
+        return null
+    }
+    const frequency = boundedNumber(def.frequency, 0.1, 0, 1, `${context} ${def.id} frequency`)
+    if (frequency == null)
+        return null
+    return registerEtapa5(context, 'structures', 'structureOwners', {
+        id: def.id, frequency,
+        biomes: Array.isArray(def.biomes) ? def.biomes.filter(b => typeof b === 'string') : [],
+        build: typeof def.build === 'function' ? def.build : null,
+        template: Array.isArray(def.template) ? def.template : null,
+        minSize: Number.isFinite(Number(def.minSize)) ? Number(def.minSize) : 0,
+        subsurface: def.subsurface === true,
+    })
+}
+
+/** Tabla de botín: `{id, rolls:[{id, amount?, chance?, weight?}]}`. */
+export function registerLootTable(def = {}) {
+    const context = 'registerLootTable'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    if (!Array.isArray(def.rolls) || !def.rolls.length) {
+        warn(`${context} ${def.id}: rolls debe ser un array no vacío`)
+        return null
+    }
+    const rolls = []
+    for (const roll of def.rolls) {
+        const id = roll?.id ?? roll?.item
+        if (typeof id !== 'string' || !ID_PATTERN.test(id)) {
+            warn(`${context} ${def.id}: roll sin id válido`)
+            return null
+        }
+        rolls.push({
+            id,
+            amount: Math.max(1, Math.min(9999, Math.floor(Number(roll.amount) || 1))),
+            chance: roll.chance === undefined ? 1 : Math.max(0, Math.min(1, Number(roll.chance) || 0)),
+            weight: Math.max(0, Number(roll.weight) || 0),
+        })
+    }
+    return registerEtapa5(context, 'lootTables', 'lootTableOwners', { id: def.id, rolls })
+}
+
+/** Encargo: `{id, profession?, deliver:{id,amount}, reward:[...], text?}`. */
+export function registerQuest(def = {}) {
+    const context = 'registerQuest'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    const deliver = sanitizeStacks(def.deliver ?? def.requires, `${context} ${def.id} deliver`)
+    const reward = sanitizeStacks(def.reward ?? def.gives, `${context} ${def.id} reward`)
+    if (!deliver?.length || !reward?.length) {
+        warn(`${context} ${def.id}: deliver y reward deben ser no vacíos`)
+        return null
+    }
+    return registerEtapa5(context, 'quests', 'questOwners', {
+        id: def.id, deliver, reward,
+        profession: typeof def.profession === 'string' ? def.profession : null,
+        text: typeof def.text === 'string' ? def.text : null,
+    })
+}
+
+/** Tipo de lugar de trabajo al que asociar habitantes: `{id, name?, blocks}`. */
+export function registerWorkplace(def = {}) {
+    const context = 'registerWorkplace'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    const blocks = Array.isArray(def.blocks)
+        ? def.blocks.filter(b => typeof b === 'string' && ID_PATTERN.test(b)) : []
+    if (!blocks.length) {
+        warn(`${context} ${def.id}: blocks debe listar bloques`)
+        return null
+    }
+    return registerEtapa5(context, 'workplaces', 'workplaceOwners', {
+        id: def.id, blocks,
+        name: typeof def.name === 'string' && def.name ? def.name : def.id,
+    })
+}
+
+/** Regla de asentamiento: `{id, apply(applyCtx)}` aplicada al crear/crecer. */
+export function registerSettlementRule(def = {}) {
+    const context = 'registerSettlementRule'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    if (typeof def.apply !== 'function') {
+        warn(`${context} ${def.id}: falta apply(ctx)`)
+        return null
+    }
+    return registerEtapa5(context, 'settlementRules', 'settlementRuleOwners', {
+        id: def.id, apply: def.apply,
+    })
+}
+
+/** Necesidad de habitante: `{id, name?, decayPerSecond?, food?: [ids]}`. */
+export function registerNeed(def = {}) {
+    const context = 'registerNeed'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    const decay = boundedNumber(def.decayPerSecond, 0, 0, 10, `${context} ${def.id} decayPerSecond`)
+    if (decay == null)
+        return null
+    return registerEtapa5(context, 'needs', 'needOwners', {
+        id: def.id, decayPerSecond: decay,
+        name: typeof def.name === 'string' && def.name ? def.name : def.id,
+        foods: Array.isArray(def.foods) ? def.foods.filter(f => typeof f === 'string') : [],
+    })
+}
+
+/** Tipo de marcador de exploración (mapa/mochila): `{id, name?, color?}`. */
+export function registerMarkerKind(def = {}) {
+    const context = 'registerMarkerKind'
+    if (!def || typeof def !== 'object' || Array.isArray(def) || !validId(def.id, context))
+        return null
+    return registerEtapa5(context, 'markerKinds', 'markerKindOwners', {
+        id: def.id,
+        name: typeof def.name === 'string' && def.name ? def.name : def.id,
+        color: typeof def.color === 'string' ? def.color : '#ffd75e',
+    })
+}
+
 export function registerHud(def = {}) {
     if (!def || typeof def !== 'object') {
         warn('registerHud: definición no válida')
@@ -1687,6 +2047,22 @@ export function clearMod(modId) {
         blockMobilities.push(id)
     }
 
+    // Registros de Etapa V (profesiones/actividades/comercio/…): rollback
+    // por dueño, mismo patrón que el resto. Los hosts conservan sus datos
+    // huérfanos (inventarios, encargos) ignorados hasta reactivar.
+    const etapa5 = {}
+    for (const [mapName, ownersName] of ETAPA5_REGISTRIES) {
+        const removed = []
+        for (const id of Object.keys(state[mapName])) {
+            if (state[ownersName][id] !== modId && state[mapName][id]?.mod !== modId)
+                continue
+            delete state[mapName][id]
+            delete state[ownersName][id]
+            removed.push(id)
+        }
+        etapa5[mapName] = removed
+    }
+
     // Retirar los listeners que este mod registró: si no, al reactivar se
     // vuelve a importar el módulo y nhau muchos listeners para el mismo evento.
     for (const dispose of state.listenerOwners?.get(modId) ?? [])
@@ -1699,7 +2075,8 @@ export function clearMod(modId) {
         !gamemodes.length && !huds.length && !entities.length && !effects.length &&
         !behaviors.length && !particleKinds.length && !lightBlocks.length && !crops.length &&
         !foods.length && !signalComponents.length && !machines.length &&
-        !containerAdapters.length && !blockMobilities.length)
+        !containerAdapters.length && !blockMobilities.length &&
+        !Object.values(etapa5).some(list => list.length))
         return false
     emit({
         type: 'mod-disabled', mod: modId, blocks, items,
@@ -1707,6 +2084,7 @@ export function clearMod(modId) {
         biomes, recipes, views, smelts, fuels, gamemodes, huds, entities, effects,
         behaviors, particleKinds, lightBlocks, crops, foods,
         signalComponents, machines, containerAdapters, blockMobilities,
+        ...etapa5,
     })
     return true
 }
@@ -1740,6 +2118,18 @@ export const api = {
     registerMachine,
     registerContainerAdapter,
     registerBlockMobility,
+    registerProfession,
+    registerActivity,
+    registerInhabitantType,
+    registerTrade,
+    registerDialogue,
+    registerStructure,
+    registerLootTable,
+    registerQuest,
+    registerWorkplace,
+    registerSettlementRule,
+    registerNeed,
+    registerMarkerKind,
     registerTexture,
     getRegistries,
     clearMod,
