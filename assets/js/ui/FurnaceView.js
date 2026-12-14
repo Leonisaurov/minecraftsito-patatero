@@ -21,6 +21,8 @@ import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
 import { View, VISIBILITY } from "./View.js"
+import { keys } from "../inputs.js"
+import { StackCursor, CursorSlot, clickStack, fieldAdapter } from "./StackCursor.js"
 
 const clamp01 = value => value <= 0 ? 0 : value >= 1 ? 1 : value
 const nameOf = type => type?.name ?? type?.id ?? "item"
@@ -168,11 +170,21 @@ export class FurnaceView extends RelativeLayout {
 
         this.flame = new FlameView({ getState: () => this.furnace })
         this.progress = new ProgressView({ getState: () => this.furnace })
-        this.grid = new InventoryGrid({ inventory, rows: 3, hotbar: true })
+        // Cursor compartido con el cofre: división de pilas y arrastre en la
+        // bolsa; Shift/doble tap mete el stack directo en la ranura válida.
+        this.cursor = new StackCursor(() => this.refresh())
+        this.cursorView = new CursorSlot({ on_click: null })
+        this.cursor.setView(this.cursorView)
+        this._lastTap = { key: '', at: 0 }
+        this.grid = new InventoryGrid({
+            inventory, rows: 3, hotbar: true,
+            onSlotClick: (row, col) => this.bagClick(row, col),
+            onRightClick: (row, col) => this.bagClick(row, col, true),
+        })
 
         for (const view of [this.dim, this.background, this.progress, this.flame,
             this.title, this.statusBand, this.status, this.closeButton,
-            this.inputSlot, this.fuelSlot, this.outputSlot, this.grid])
+            this.inputSlot, this.fuelSlot, this.outputSlot, this.grid, this.cursorView])
             this.addView(view)
     }
 
@@ -190,9 +202,41 @@ export class FurnaceView extends RelativeLayout {
     }
 
     hide() {
+        try { this.cursor?.returnOrigin() } catch {}
+        this.cursor?.clear()
         this.visibility = VISIBILITY.GONE
         this.invalidatePaint()
         return this
+    }
+
+    _bagDoubleTap(key) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        const quick = this._lastTap.key === key && now - this._lastTap.at < 420
+        this._lastTap = quick ? { key: '', at: 0 } : { key, at: now }
+        return quick
+    }
+
+    /** Bolsa: clic derecho parte la pila; Shift/doble tap la mete al horno. */
+    bagClick(row, col, right = false) {
+        const entry = this.inventory?.entryAt?.(row, col)
+        if (!entry)
+            return 0
+        const adapter = fieldAdapter(entry)
+        const quick = () => {
+            const type = entry.type
+            if (canSmelt(type) || isRipe(type))
+                return this.insertInput()
+            if (isFuel(type))
+                return this.insertFuel()
+            return 0
+        }
+        if (right)
+            return clickStack(this.cursor, adapter, { right: true })
+        if (!!keys.Shift || this._bagDoubleTap(`${row}:${col}`))
+            return clickStack(this.cursor, adapter, { shift: true, quick })
+        // Cursor vacío: tomar el stack (arrastre Minecraft); clic derecho
+        // sobre otra ranura deposita una unidad y clic izquierdo, el resto.
+        return clickStack(this.cursor, adapter, {})
     }
 
     /** @param {import("../game/furnace.js").Furnace} furnace */
@@ -426,6 +470,7 @@ export class FurnaceView extends RelativeLayout {
         this.fuelSlot.layout(X + 56 * k, Y + 53 * k, 18 * k, 11)
         this.outputSlot.layout(X + 116 * k, Y + 35 * k, 18 * k, 11)
         this.grid.layoutGrid(X + 8 * k, Y + 84 * k, 18 * k, 18 * k, 18 * k, 4 * k, 11)
+        this.cursorView.layout(0, 0, Math.max(38, 18 * k), Math.max(12, 11 * k))
         return this
     }
 }

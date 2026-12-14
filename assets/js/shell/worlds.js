@@ -9,6 +9,9 @@ import {
 import {
     readVersioned, writeVersioned, registerSchema, watchStorage, readRaw,
 } from './storage.js'
+import {
+    ZOOM_MODES, CUSTOM_SCALE_MIN, CUSTOM_SCALE_MAX, CUSTOM_SCALE_DEFAULT,
+} from '../game/zoom.js'
 
 const SETTINGS_KEY = 'mcp.settings.v1'
 export const NAME_MAX = 24
@@ -26,6 +29,15 @@ export const STICK_DEADZONE_MAX = 0.4
 // consumidos por Frente C: `sfxVolume`, `musicVolume`, `muteSfx`.
 export const SFX_VOLUME_DEFAULT = 0.7
 export const MUSIC_VOLUME_DEFAULT = 0.45
+
+// V.6 (Frente D): zoom independiente para móvil y escritorio en el MISMO
+// objeto v1. Definiciones canónicas en `game/zoom.js` (importadas arriba para
+// no duplicar ids); este módulo sólo valida y persiste los campos.
+const cleanZoomMode = value => ZOOM_MODES.includes(value) ? value : 'normal'
+const cleanZoomScale = value =>
+    typeof value === 'number' && Number.isFinite(value)
+        ? Math.min(CUSTOM_SCALE_MAX, Math.max(CUSTOM_SCALE_MIN, value))
+        : CUSTOM_SCALE_DEFAULT
 
 const clamp01 = (value, fallback) =>
     typeof value === 'number' && Number.isFinite(value)
@@ -56,6 +68,10 @@ const emptySettings = () => ({
     sfxVolume: SFX_VOLUME_DEFAULT,
     musicVolume: MUSIC_VOLUME_DEFAULT,
     muteSfx: false,
+    zoomModeMobile: 'normal',
+    zoomScaleMobile: CUSTOM_SCALE_DEFAULT,
+    zoomModeDesktop: 'normal',
+    zoomScaleDesktop: CUSTOM_SCALE_DEFAULT,
 })
 
 function read(key) {
@@ -309,6 +325,10 @@ export const settings = {
             sfxVolume: clamp01(src.sfxVolume, SFX_VOLUME_DEFAULT),
             musicVolume: clamp01(src.musicVolume, MUSIC_VOLUME_DEFAULT),
             muteSfx: src.muteSfx === true,
+            zoomModeMobile: cleanZoomMode(src.zoomModeMobile),
+            zoomScaleMobile: cleanZoomScale(src.zoomScaleMobile),
+            zoomModeDesktop: cleanZoomMode(src.zoomModeDesktop),
+            zoomScaleDesktop: cleanZoomScale(src.zoomScaleDesktop),
         }
     },
 
@@ -327,6 +347,14 @@ export const settings = {
                 current.musicVolume = clamp01(patch.musicVolume, current.musicVolume)
             if (typeof patch.muteSfx === 'boolean')
                 current.muteSfx = patch.muteSfx
+            if (ZOOM_MODES.includes(patch.zoomModeMobile))
+                current.zoomModeMobile = patch.zoomModeMobile
+            if (ZOOM_MODES.includes(patch.zoomModeDesktop))
+                current.zoomModeDesktop = patch.zoomModeDesktop
+            if (typeof patch.zoomScaleMobile === 'number' && Number.isFinite(patch.zoomScaleMobile))
+                current.zoomScaleMobile = cleanZoomScale(patch.zoomScaleMobile)
+            if (typeof patch.zoomScaleDesktop === 'number' && Number.isFinite(patch.zoomScaleDesktop))
+                current.zoomScaleDesktop = cleanZoomScale(patch.zoomScaleDesktop)
         }
         return write(SETTINGS_KEY, current)
     },

@@ -5,6 +5,7 @@ import { Cord } from "../ui/measures/cord.js"
 import { Entity } from "./entity.js"
 import { idOf } from "./blocks.js"
 import { mouse } from "../inputs.js"
+import { readZoomState, tileSizeFor, zoomTarget } from "./zoom.js"
 
 import { LinearLayout } from '../ui/LinearLayout.js'
 import { TextView } from '../ui/TextView.js'
@@ -179,11 +180,10 @@ export function tryInteract(player, tile) {
 }
 
 /**
- * Vista mínima garantizada, en teselas. El viewport llena SIEMPRE la pantalla:
- * `tile_size` se elige para que quepan al menos MIN_COLS columnas y MIN_ROWS
- * filas, y el espacio sobrante se reparte en más teselas visibles. Antes el
- * mundo se dibujaba en un cuadrado `min(ancho, alto)` y el resto era relleno
- * plano (42 % del ancho muerto en 16:9 y 54 % del alto en vertical).
+ * Encuadre de emergencia usado SÓLO si el ajuste de zoom diera una escala
+ * inválida. El encuadre normal ya no usa estos mínimos: lo manda el modo de
+ * zoom elegido (teselas visibles en el eje corto, ver `game/zoom.js`). El
+ * mundo llena SIEMPRE la pantalla: no hay cuadrado con letterbox.
  */
 const MIN_COLS = 7
 const MIN_ROWS = 5
@@ -246,6 +246,16 @@ export class Camera extends Entity {
         this.selected_tile = new Cord(0, 26)
         this.tile_offset = Math.floor(tiles / 2)
         this.tile_offset_x = Math.floor(tiles / 2)
+
+        // Zoom configurable (V.6): estado resuelto de `mcp.settings.v1`.
+        // `tile_size` sigue siendo LA única fuente de la transformación, así
+        // que `tileAt`/`tileAtExact` y `__tileScreen` siguen siendo exactos.
+        this.zoom = readZoomState()
+        this.zoomMode = this.zoom.mode
+        this.zoomScale = this.zoom.scale
+        this.zoomPlatform = this.zoom.platform
+        this.zoomFactor = this.zoom.factor
+        this.zoomTarget = 0
 
         // Seguimiento crítico sin velocidad: α = 1 - e^(-dt/τ). Sin muelle, sin rebote.
         this.follow_tau = 0.14
@@ -907,12 +917,30 @@ export class Camera extends Entity {
     resize(canvas) {
         const w = Math.max(1, canvas.width)
         const h = Math.max(1, canvas.height)
-        // Vista que llena la pantalla: la escala se elige para garantizar
-        // MIN_COLS × MIN_ROWS y el sobrante se convierte en teselas visibles.
-        const tile = Math.min(h / MIN_ROWS, w / MIN_COLS)
-        this.tile_size = tile
-        this.cols = Math.max(MIN_COLS, Math.ceil(w / tile - 1e-6))
-        this.rows = Math.max(MIN_ROWS, Math.ceil(h / tile - 1e-6))
+        // Zoom V.6: la escala se elige en TESLAS VISIBLES del eje corto, no
+        // con un divisor fijo de alto/ancho. Lee el ajuste en cada resize, así
+        // un cambio de orientación o de móvil→escritorio se reencuadra solo.
+        this.zoom = readZoomState()
+        this.zoomMode = this.zoom.mode
+        this.zoomScale = this.zoom.scale
+        this.zoomPlatform = this.zoom.platform
+        this.zoomFactor = this.zoom.factor
+        this.zoomTarget = zoomTarget(this.zoom, h >= w ? 'portrait' : 'landscape')
+        const tile = tileSizeFor(w, h, this.zoom)
+        // Asserts baratos: una escala no finita o un viewport sin llenar
+        // rompería la inversión exacta de `__tileScreen`. Fallar en voz alta
+        // en desarrollo, degradar al encuadre histórico en producción.
+        if (!Number.isFinite(tile) || tile <= 0) {
+            console.assert(false, '[camera] tile_size inválido; usando encuadre seguro')
+            this.tile_size = Math.min(h / MIN_ROWS, w / MIN_COLS)
+        } else
+            this.tile_size = tile
+        const safe = this.tile_size
+        // Sin tope inferior de 7×5: el modo «cercano» muestra MENOS teselas
+        // a propósito. Forzar 7 aquí rompía `offset` (negativo) y con él la
+        // inversión exacta de `__tileScreen`.
+        this.cols = Math.max(1, Math.ceil(w / safe - 1e-6))
+        this.rows = Math.max(1, Math.ceil(h / safe - 1e-6))
         this.view.x = w
         this.view.y = h
         // `size` se conserva por compatibilidad (métricas de diálogos y luz):
@@ -920,9 +948,27 @@ export class Camera extends Entity {
         this.size = Math.min(w, h)
         this.tile_offset = Math.floor(this.rows / 2)
         this.tile_offset_x = Math.floor(this.cols / 2)
-        this.offset = new Cord((w - this.cols * tile) / 2, (h - this.rows * tile) / 2)
+        this.offset = new Cord((w - this.cols * safe) / 2, (h - this.rows * safe) / 2)
         for (const layout of this.ui) {
             layout.resize(canvas)
+        }
+    }
+
+    /** Recalcular con el zoom vigente (lo llama `game/zoom.js:applyZoom`). */
+    applyZoom() {
+        const el = globalThis.document?.querySelector?.('canvas')
+        if (el)
+            this.resize(el)
+    }
+
+    /** Sonda de verificación: modo/escala/teselas con la geometría actual. */
+    getZoom() {
+        return {
+            mode: this.zoomMode, scale: this.zoomScale,
+            platform: this.zoomPlatform, factor: this.zoomFactor,
+            target: this.zoomTarget, tile: this.tile_size,
+            cols: this.cols, rows: this.rows,
+            view: { x: this.view?.x, y: this.view?.y },
         }
     }
 

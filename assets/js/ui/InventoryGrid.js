@@ -22,14 +22,17 @@ export class InventoryGrid extends RelativeLayout {
      *   rows?: number,
      *   hotbar?: boolean,
      *   onSlotClick?: ((row:number, col:number) => void) | null,
+     *   onRightClick?: ((row:number, col:number) => void) | null,
      * }} options
      */
-    constructor({ inventory, rows = 3, hotbar = true, onSlotClick = null } = {}) {
+    constructor({ inventory, rows = 3, hotbar = true, onSlotClick = null,
+        onRightClick = null } = {}) {
         super({ size: Cord.empty(), position: Cord.empty() })
         this.inventory = inventory
         this.rows = Math.max(0, Math.min(4, rows | 0))
         this.hasHotbar = hotbar !== false
         this.onSlotClick = onSlotClick
+        this.onRightClick = onRightClick
         /** @type {Array<ItemSlot>} filas normales, en orden fila-mayor */
         this.slots = []
         /** @type {Array<ItemSlot>} fila de hotbar repetida (opcional) */
@@ -43,6 +46,8 @@ export class InventoryGrid extends RelativeLayout {
 
         const make = (row, col, target) => {
             const slot = new ItemSlot({ on_click: () => this.activate(row, col) })
+            if (typeof onRightClick === 'function')
+                slot.on_right_click = () => onRightClick(row, col)
             slot.slotRow = row
             slot.slotCol = col
             slot.bindEntry(() => entryAt(row, col), revision)

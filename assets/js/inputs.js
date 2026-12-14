@@ -1,5 +1,7 @@
 "use strict"
 
+import { dispatchRightClick } from './ui/slotClicks.js'
+
 /**
  * Estado de entrada (teclado y ratón) sin lógica de juego.
  *
@@ -39,6 +41,36 @@ export const mouse = {
 
 const keyDownFns = new Map()
 const keyUpFns = new Map()
+
+/**
+ * Rueda del ratón (zoom de escritorio) y pinza de dos dedos (zoom móvil).
+ * Suscripción pequeña: inputs.js sigue siendo el ÚNICO dueño de los eventos,
+ * pero no decide qué significa «más zoom» — eso lo resuelve game/zoom.js.
+ */
+const wheelFns = new Set()
+/** @param {(dir:number, ev:WheelEvent)=>void} cb dir=+1 acercar, −1 alejar */
+export const onWheel = cb => {
+    if (typeof cb !== 'function')
+        return () => {}
+    wheelFns.add(cb)
+    return () => wheelFns.delete(cb)
+}
+const pinchFns = new Set()
+/** @param {(phase:'start'|'move'|'end', ratio:number)=>void} cb */
+export const onPinch = cb => {
+    if (typeof cb !== 'function')
+        return () => {}
+    pinchFns.add(cb)
+    return () => pinchFns.delete(cb)
+}
+const touchPointers = new Map()       // pointerId -> {x,y}, sólo dedos en canvas
+let pinch = null                      // {dist} mientras hay dos dedos
+export const isPinching = () => pinch !== null
+const emitPinch = (phase, ratio = 1) => {
+    for (const cb of [...pinchFns]) {
+        try { cb(phase, ratio) } catch {}
+    }
+}
 
 export const keyDown = (key, callback) => {
     const list = keyDownFns.get(key) ?? []
@@ -128,6 +160,11 @@ export function clearKeys() {
     clearButtons()
     aimPointerId = null
     aimAnchor = null
+    if (pinch) {
+        pinch = null
+        emitPinch('end', 1)
+    }
+    touchPointers.clear()
 }
 
 /**
@@ -216,6 +253,11 @@ on(document, 'mousedown', ev => {
     mouse.x = x
     mouse.y = y
     mouse.inside = inside
+    // El `click` del canvas no entrega el botón derecho: las GUIs dibujan sus
+    // ranuras en el canvas, así que se reenvía el mousedown derecho al
+    // hit-test de ranuras (división de pilas / una unidad).
+    if (ev.button === 2 && inside)
+        dispatchRightClick(x, y)
 })
 
 on(document, 'mouseup', ev => {
@@ -243,10 +285,36 @@ on(document, 'mousemove', ev => {
 // la mira hasta que el primero se levanta. Apuntar nunca mina: estos eventos
 // solo fijan `mouse.x/y`. Los botones de acción siguen en controls.js.
 if (canvas) {
+    let pinchCooldown = false
     const aimFromPointer = ev => {
         if (ev.pointerType === 'mouse' || blocked(ev))
             return
         const p = toCanvas(ev)
+        if (ev.type === 'pointerdown' || touchPointers.has(ev.pointerId))
+            touchPointers.set(ev.pointerId, { x: p.x, y: p.y })
+
+        // Pinza de DOS dedos sobre el canvas (el joystick y los botones son
+        // DOM y no llegan aquí: el gesto nunca pisa las zonas de control).
+        // Con la pinza activa la mira queda CONGELADA: no se mueve, no mina,
+        // no coloca y el dedo que apuntaba deja de ser dueño. Nada de tres
+        // dedos ni de gestos que roben el apuntado de un solo dedo.
+        if (touchPointers.size >= 2) {
+            const pts = [...touchPointers.values()]
+            const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+            if (!pinch) {
+                pinch = { dist: d }
+                aimPointerId = null
+                aimAnchor = null
+                pinchCooldown = true
+                emitPinch('start', 1)
+            } else if (pinch.dist > 0) {
+                emitPinch('move', d / pinch.dist)
+            }
+            return
+        }
+        if (pinch || pinchCooldown)
+            return // el dedo que quedó tras la pinza NO re-engancha la mira
+
         if (aimPointerId === null) {
             aimPointerId = ev.pointerId
             // Sin captura, un pointerup fuera del canvas dejaba el dueño
@@ -281,6 +349,15 @@ if (canvas) {
     const releaseAim = ev => {
         if (ev.pointerType === 'mouse')
             return
+        touchPointers.delete(ev.pointerId)
+        if (pinch && touchPointers.size < 2) {
+            pinch = null
+            emitPinch('end', 1)
+            aimPointerId = null
+            aimAnchor = null
+        }
+        if (touchPointers.size === 0)
+            pinchCooldown = false
         if (aimPointerId !== null && ev.pointerId === aimPointerId) {
             aimPointerId = null // la mira se queda en la última posición
             aimAnchor = null
@@ -291,6 +368,18 @@ if (canvas) {
     on(canvas, 'pointerup', releaseAim)
     on(canvas, 'pointercancel', releaseAim)
     on(canvas, 'lostpointercapture', releaseAim)
+    // Rueda = zoom de escritorio. No se consume si hay consola/campo de texto.
+    on(canvas, 'wheel', ev => {
+        if (blocked(ev) || isTyping() || globalThis.__commands?.isOpen === true)
+            return
+        const dir = ev.deltaY < 0 ? 1 : ev.deltaY > 0 ? -1 : 0
+        if (!dir)
+            return
+        ev.preventDefault()
+        for (const cb of [...wheelFns]) {
+            try { cb(dir, ev) } catch {}
+        }
+    }, { passive: false })
 }
 
 on(document, 'mouseover', ev => {
@@ -315,5 +404,7 @@ export function destroy() {
     listeners.length = 0
     keyDownFns.clear()
     keyUpFns.clear()
+    wheelFns.clear()
+    pinchFns.clear()
     clearKeys()
 }

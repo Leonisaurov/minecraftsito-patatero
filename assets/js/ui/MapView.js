@@ -213,8 +213,12 @@ export class MapView extends RelativeLayout {
         setRect(this, 0, 0, canvas.width, canvas.height)
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         const side = Math.min(canvas.width - 24, canvas.height - 24, 640)
-        const W = Math.max(220, side), H = Math.max(240, side + 56)
-        const X = (canvas.width - W) / 2, Y = (canvas.height - H) / 2
+        // El alto NO puede crecer con el ancho en pantallas apaisadas: en
+        // 844×390 el panel medía 422 px y se salía por arriba y por abajo.
+        const W = Math.max(220, side)
+        const H = Math.max(200, Math.min(side + 56, canvas.height - 24))
+        const X = Math.max(0, (canvas.width - W) / 2)
+        const Y = Math.max(0, (canvas.height - H) / 2)
         setRect(this.panel, X, Y, W, H)
         setRect(this.mapCanvas, X + 10, Y + 34, W - 20, H - 78)
         setRect(this.title, X + 10, Y + 8, W - 70, 20)

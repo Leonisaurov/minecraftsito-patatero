@@ -1,6 +1,11 @@
 "use strict"
 
-import { keys, keyDown, clearKeys, setVirtualButton, clearVirtualButtons } from '../inputs.js'
+import {
+    keys, keyDown, clearKeys, setVirtualButton, clearVirtualButtons, onWheel, onPinch,
+} from '../inputs.js'
+import {
+    zoomBy, setZoomFactor, cycleZoomMode, onZoomChange, readZoomState, zoomLabel,
+} from '../game/zoom.js'
 
 /**
  * Vocabulario canónico de acciones. Los valores son las teclas que ya usaba
@@ -156,6 +161,17 @@ const isTypingTarget = el =>
 const inputBlocked = () =>
     globalThis.__commands?.isOpen === true ||
     isTypingTarget(globalThis.document?.activeElement)
+
+// Zoom de escritorio: rueda y −/= continuos, Z cambia de preset. Las teclas
+// se suscriben aquí (en vez de tocar game.js, que es del Frente B) y se
+// ignoran mientras haya un menú/consola abierta. En móvil mandan los botones
+// y la pinza de `inputs.js`.
+const zoomGuard = () => !inputBlocked() && !uiBlocked()
+onWheel(dir => { if (zoomGuard()) zoomBy(dir > 0 ? 1.12 : 1 / 1.12) })
+for (const [key, factor] of [['-', 1 / 1.12], ['=', 1.12], ['+', 1.12],
+    ['NumpadSubtract', 1 / 1.12], ['NumpadAdd', 1.12]])
+    keyDown(key, () => { if (zoomGuard()) zoomBy(factor) })
+keyDown('z', () => { if (zoomGuard()) cycleZoomMode(1) })
 
 function emitKey(type, key) {
     if (typeof document === 'undefined')
@@ -485,7 +501,81 @@ export function installTouchControls(options = {}) {
         actions.appendChild(button)
     }
 
-    root.append(stick, actions)
+    // Zoom móvil: dos botones dedicados −/+ (cómodos con el pulgar, sin
+    // obligar a pinza) + una pinza opcional de DOS dedos sobre el canvas.
+    // Viven arriba, lejos del joystick, de los botones de acción y de la
+    // hotbar; `mcp-touch-blocked` los oculta con el resto del cluster.
+    const zoomUi = document.createElement('div')
+    zoomUi.className = 'mcp-zoom'
+    const makeZoomButton = (action, text, label, factor) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        // Clase PROPIA (no `.mcp-btn`): el contrato V.5 exige exactamente
+        // cuatro botones de acción con esa clase (verify-d-touch). Los de zoom
+        // son controles distintos y comparten estilo, no identidad.
+        b.className = 'mcp-zoom-btn'
+        b.dataset.action = action
+        b.textContent = text
+        b.setAttribute('aria-label', label)
+        b.tabIndex = -1
+        const down = ev => {
+            if (!guard())
+                return
+            ev.preventDefault()
+            if (active.has(action))
+                return
+            active.set(action, ev.pointerId)
+            try { b.setPointerCapture(ev.pointerId) } catch {}
+            if (typeof factor === 'number')
+                zoomBy(factor, 'mobile')
+            else
+                cycleZoomMode(1, 'mobile')
+        }
+        const up = ev => {
+            ev.preventDefault()
+            releaseZone(action, ev.pointerId)
+            try {
+                if (b.hasPointerCapture?.(ev.pointerId))
+                    b.releasePointerCapture(ev.pointerId)
+            } catch {}
+        }
+        const events = [
+            ['pointerdown', down], ['pointerup', up], ['pointercancel', up],
+            ['pointerleave', up], ['lostpointercapture', up],
+        ]
+        for (const [type, fn] of events)
+            b.addEventListener(type, fn)
+        buttonCleanup.push(() => {
+            for (const [type, fn] of events)
+                b.removeEventListener(type, fn)
+        })
+        zoomUi.appendChild(b)
+        return b
+    }
+    makeZoomButton('zoom-out', '−', 'Alejar', 1 / 1.12)
+    const zoomChip = document.createElement('span')
+    zoomChip.className = 'mcp-zoom-label'
+    zoomUi.appendChild(zoomChip)
+    makeZoomButton('zoom-in', '+', 'Acercar', 1.12)
+    const paintZoomLabel = state => {
+        zoomChip.textContent = zoomLabel(state ?? readZoomState())
+    }
+    paintZoomLabel(readZoomState())
+    const stopZoomLabel = onZoomChange(paintZoomLabel)
+
+    // Pinza: el factor de partida se fija al empezar (ratio = distancia
+    // actual / distancia inicial) para que acercar/alejar sea simétrico.
+    let pinchStartFactor = readZoomState().factor
+    const stopPinch = onPinch((phase, ratio) => {
+        if (!guard())
+            return
+        if (phase === 'start')
+            pinchStartFactor = readZoomState().factor
+        else if (phase === 'move')
+            setZoomFactor(pinchStartFactor * ratio, 'mobile')
+    })
+
+    root.append(stick, actions, zoomUi)
     document.body.appendChild(root)
     syncBlocked()
 
@@ -534,6 +624,8 @@ export function installTouchControls(options = {}) {
     return () => {
         if (blockTimer !== null)
             globalThis.clearInterval?.(blockTimer)
+        stopZoomLabel()
+        stopPinch()
         for (const [type, fn] of stickEvents)
             base.removeEventListener(type, fn)
         for (const stop of buttonCleanup)

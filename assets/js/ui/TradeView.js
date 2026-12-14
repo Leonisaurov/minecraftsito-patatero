@@ -361,7 +361,10 @@ export class TradeView extends RelativeLayout {
         this.npcSlots.forEach((slot, i) => {
             slot.layout(X + (8 + i * 18) * k, Y + 27 * k, 17 * k, Math.max(8, 10 * k))
         })
-        setRect(this.status, X + 4 * k, Y + H + 6, W - 8 * k, 16)
+        // El aviso va BAJO el panel, pero en ventanas bajas (844×390) el panel
+        // casi llena la altura: recortar aquí dejaba el texto fuera de pantalla.
+        setRect(this.status, X + 4 * k,
+            Math.min(Y + H + 6, canvas.height - 20), W - 8 * k, 16)
         this._layoutRows()
         this.grid.layoutGrid(
             X + 8 * k, Y + 184 * k, 18 * k, 18 * k, 18 * k, 4 * k, 11)

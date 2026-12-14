@@ -186,7 +186,7 @@ canvas {
     pointer-events: none;
 }
 
-.mcp-btn {
+.mcp-btn, .mcp-zoom-btn {
     position: relative;
     display: grid;
     place-items: center;
@@ -215,12 +215,54 @@ canvas {
     transition: transform 60ms ease, filter 60ms ease;
 }
 
-.mcp-btn::after {
+.mcp-btn::after, .mcp-zoom-btn::after {
     position: absolute;
     inset: 0;
     display: grid;
     place-items: center;
     pointer-events: none;
+}
+
+/* Zoom táctil (V.6): −/+ y etiqueta de modo, arriba a la derecha, FUERA del
+   joystick, de los cuatro botones y de la hotbar. La pinza de dos dedos sobre
+   el canvas es opcional; estos botones son la vía cómoda con una sola mano. */
+.mcp-zoom {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.mcp-zoom .mcp-zoom-btn {
+    width: 48px !important;
+    height: 48px !important;
+    font-size: 24px;
+}
+
+.mcp-zoom-label {
+    /* Ancho FIJO: si la etiqueta creciera («Personalizado 220 %»), los
+       botones −/+ se desplazaban y un dedo apuntando a su posición anterior
+       caía en el canvas. El texto se recorta con ellipsis, los botones no. */
+    width: 112px;
+    padding: 6px 8px;
+    border: 1px solid rgba(120, 220, 205, .55);
+    border-radius: 4px;
+    background: rgba(12, 18, 20, .78);
+    color: #eef7f4;
+    font: 600 12px/1.2 Caskaydia, monospace;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+
+@media (max-width: 430px), (max-height: 600px) {
+    .mcp-zoom .mcp-zoom-btn { width: 44px !important; height: 44px !important; }
+    .mcp-zoom-label { width: 88px; font-size: 11px; }
 }
 
 .mcp-btn[data-action="interact"] {
@@ -260,7 +302,7 @@ canvas {
     content: '';
 }
 
-.mcp-btn:active {
+.mcp-btn:active, .mcp-zoom-btn:active {
     transform: translateY(2px);
     filter: brightness(.82) saturate(.90);
     border-color: #17322e #b9cfc7 #b9cfc7 #17322e;
@@ -268,7 +310,7 @@ canvas {
                 inset 2px 2px 0 rgba(0, 0, 0, .25);
 }
 
-.mcp-btn:focus-visible {
+.mcp-btn:focus-visible, .mcp-zoom-btn:focus-visible {
     outline: 2px solid #fff;
     outline-offset: 2px;
 }
@@ -301,7 +343,7 @@ canvas {
         border-width: 2px;
     }
 
-    .mcp-btn {
+    .mcp-btn, .mcp-zoom-btn {
         border-width: 2px;
         box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .28),
                     0 0 0 2px rgba(0, 0, 0, .16),

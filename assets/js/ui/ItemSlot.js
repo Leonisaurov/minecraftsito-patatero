@@ -8,6 +8,7 @@ import setRect from "./setRect.js"
 import { RelativeLayout } from "./RelativeLayout.js"
 import { Color } from "./Color.js"
 import { VISIBILITY } from "./View.js"
+import { registerRightClick } from "./slotClicks.js"
 
 export class ItemSlot extends RelativeLayout {
     constructor({ on_click = null, label = '' } = {}) {
@@ -23,6 +24,10 @@ export class ItemSlot extends RelativeLayout {
         this.addView(this.icon)
         this.addView(this.amount)
         this.on_click = on_click ?? (() => {})
+        // Clic derecho: las ranuras viven en el canvas, así que inputs.js
+        // reenvía el mousedown derecho a este hit-test (ver slotClicks.js).
+        this.on_right_click = null
+        this._unregisterRight = registerRightClick(this, () => this.on_right_click?.(this))
         this._graphic = BLOCKS.air
         this._amount = 0
         this.selected = false

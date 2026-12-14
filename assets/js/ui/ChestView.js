@@ -24,6 +24,7 @@ import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
 import { View, VISIBILITY } from "./View.js"
+import { StackCursor, CursorSlot, clickStack, fieldAdapter } from "./StackCursor.js"
 
 const nameOf = type => type?.name ?? type?.id ?? "item"
 
@@ -59,15 +60,24 @@ export class ChestView extends RelativeLayout {
             onclick: () => this.hide(),
         })
 
+        // Cursor de stack: arrastre, división con clic derecho y transferencia
+        // rápida con Shift / doble tap (equivalente táctil).
+        this.cursor = new StackCursor(() => this.refresh())
+        this.cursorView = new CursorSlot({ on_click: null })
+        this.cursor.setView(this.cursorView)
+        this._lastTap = { key: '', at: 0 }
+
         this.slots = []
         for (let i = 0; i < CHEST_SLOTS; i++) {
-            const slot = new ItemSlot({ on_click: () => this.transferFromChest(i) })
+            const slot = new ItemSlot({ on_click: () => this.clickChestSlot(i) })
+            slot.on_right_click = () => this.clickChestSlot(i, true)
             slot.slotName = `chest-${i}`
             this.slots.push(slot)
         }
         this.grid = new InventoryGrid({
             inventory, rows: 3, hotbar: true,
-            onSlotClick: (row, col) => this.transferFromBag(row, col),
+            onSlotClick: (row, col) => this.clickBagSlot(row, col),
+            onRightClick: (row, col) => this.clickBagSlot(row, col, true),
         })
 
         // Fondos de ranura: solo borde (sin relleno) sobre la ranura
@@ -82,7 +92,7 @@ export class ChestView extends RelativeLayout {
             backing()
 
         for (const view of [this.dim, this.background, ...this.backings, this.title,
-            this.status, this.closeButton, ...this.slots, this.grid])
+            this.status, this.closeButton, ...this.slots, this.grid, this.cursorView])
             this.addView(view)
     }
 
@@ -96,6 +106,9 @@ export class ChestView extends RelativeLayout {
     }
 
     hide() {
+        // Soltar lo que llevara el cursor: nunca se pierde un stack al cerrar.
+        try { this.cursor?.returnOrigin() } catch {}
+        this.cursor?.clear()
         this.visibility = VISIBILITY.GONE
         this.invalidatePaint()
         return this
@@ -126,6 +139,64 @@ export class ChestView extends RelativeLayout {
         if (!fresh)
             this.status.set_text(chest ? "Clic: mueve el stack · clic derecho: 1 unidad" : "")
         this.invalidatePaint()
+    }
+
+    /** Adaptadores vivos para el cursor (cofre y bolsa comparten contrato). */
+    chestAdapter(i) {
+        const chest = this.chest
+        return {
+            get: () => {
+                const c = chest?.slots?.[i]
+                return c && c.amount > 0
+                    ? { type: c.type, amount: c.amount, durability: c.durability }
+                    : { type: BLOCKS.air, amount: 0 }
+            },
+            set: value => {
+                if (!chest)
+                    return
+                if (!value.type || idOf(value.type) === 'air' || !(value.amount > 0))
+                    chest.slots[i] = null
+                else
+                    chest.slots[i] = {
+                        type: value.type, amount: value.amount, durability: value.durability,
+                    }
+                chest.bump?.()
+                this.changed()
+            },
+        }
+    }
+
+    bagAdapter(row, col) {
+        const entry = this.inventory?.entryAt?.(row, col)
+        const adapter = fieldAdapter(entry)
+        return {
+            get: adapter.get,
+            set: value => { adapter.set(value); this.inventory?.bump?.(); this.changed() },
+        }
+    }
+
+    /** Doble tap = equivalente táctil del Shift-clic (misma transferencia). */
+    _doubleTap(key) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        const quick = this._lastTap.key === key && now - this._lastTap.at < 420
+        this._lastTap = quick ? { key: '', at: 0 } : { key, at: now }
+        return quick
+    }
+
+    clickChestSlot(i, right = false) {
+        return clickStack(this.cursor, this.chestAdapter(i), {
+            right: !!right,
+            shift: !right && (!!keys.Shift || this._doubleTap(`c${i}`)),
+            quick: () => this.transferFromChest(i),
+        })
+    }
+
+    clickBagSlot(row, col, right = false) {
+        return clickStack(this.cursor, this.bagAdapter(row, col), {
+            right: !!right,
+            shift: !right && (!!keys.Shift || this._doubleTap(`b${row}:${col}`)),
+            quick: () => this.transferFromBag(row, col),
+        })
     }
 
     /** Bolsa → cofre: el stack completo de la entrada pulsada. */
@@ -261,6 +332,7 @@ export class ChestView extends RelativeLayout {
                 backingAt(8 + c * 18, 84 + r * 18)
         for (let c = 0; c < 9; c++)
             backingAt(8 + c * 18, 142)
+        this.cursorView.layout(0, 0, Math.max(38, 18 * k), Math.max(12, 11 * k))
         return this
     }
 }
