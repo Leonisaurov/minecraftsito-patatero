@@ -765,16 +765,26 @@ export function installEconomy(deps = {}) {
                 bundlesMoved = Math.min(bundlesMoved, Math.floor(got / Math.max(1, stack.amount)))
             }
             if (bundlesMoved < bundles) {
-                // Rollback fiel (crítico B r2): devolver al cofre lo movido
-                // sin acreditar; lo que el cofre rechace NO queda en la
-                // bolsa en silencio ni se da por movido — va al buffer de
-                // tránsito observable y `moved` refleja solo el neto real.
+                // Rollback fiel (crítico B r2 + re-verif.): devolver al cofre
+                // SOLO lo que acepte (canInsert acota el intento; transferOnce
+                // restaura a la bolsa lo no insertado, sin duplicar). El resto
+                // sale EXPLÍCITAMENTE de la bolsa al tránsito con OTRO
+                // transferOnce (nunca copiar: eso duplicaba, sonda B2).
+                // `moved` refleja solo el neto acreditado.
                 for (const { stack, got } of movedStacks) {
-                    const back = transferOnce(npcAd, chestAd, exactFilter(stack), got)
-                    const rest = got - Math.max(0, back)
+                    let back = 0
+                    try {
+                        const capRaw = chestAd.canInsert?.({ id: stack.id, amount: got })
+                        const cap = capRaw == null ? got : Math.max(0, Math.min(got, Number(capRaw) || 0))
+                        if (cap > 0)
+                            back = Math.max(0, transferOnce(npcAd, chestAd, exactFilter(stack), cap))
+                    } catch {}
+                    const rest = got - back
                     if (rest > 0) {
-                        try { transferTransit.insert({ id: stack.id, amount: rest }) } catch {}
-                        transitMoved += rest
+                        try {
+                            transitMoved += Math.max(0,
+                                transferOnce(npcAd, transferTransit, exactFilter(stack), rest))
+                        } catch {}
                     }
                 }
                 bundlesMoved = 0

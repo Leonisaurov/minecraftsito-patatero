@@ -631,17 +631,35 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
                     typeId = regType.entityType
             } catch {}
             const spawner = entitiesFacade?.spawn ?? ((t, x, y, o) => host.spawn(t, x, y, o))
+            const explicitUid = Number.isInteger(Number(opts.uid)) ? Number(opts.uid) : undefined
+            // Crítico A r2 (A3b): sin data del caller NO se pasa `data:{}` —
+            // así un uid que reutiliza una inactiva hereda su data (raíz y
+            // npc) en el host en vez de perderla.
             const inst = spawner(typeId, Number(opts.x) || 0, Number(opts.y) || 0, {
-                uid: Number.isInteger(Number(opts.uid)) ? Number(opts.uid) : undefined,
+                uid: explicitUid,
                 health: opts.health,
-                data: {},
+                ...(opts.data ? { data: opts.data } : {}),
             })
             if (!inst)
                 return null
-            inst.data.npc = makeNpcData({
+            const inheritedNpc = inst.data?.npc && typeof inst.data.npc === 'object'
+                ? inst.data.npc : null
+            const fresh = makeNpcData({
                 ...opts, species, uid: inst.uid,
                 seed: opts.seed ?? `${species}:${inst.uid}:${opts.x},${opts.y}`,
             })
+            if (inheritedNpc && explicitUid != null && opts.data == null) {
+                // Restauración por uid: se conserva el npc heredado
+                // (inventario/relaciones) salvo campos que el caller sí fijó.
+                const picked = {}
+                for (const k of ['home', 'workplace', 'settlementId', 'profession', 'name', 'variant']) {
+                    if (opts[k] !== undefined)
+                        picked[k] = opts[k]
+                }
+                inst.data.npc = { ...inheritedNpc, ...picked }
+            } else {
+                inst.data.npc = fresh
+            }
             return inst
         },
         get(uid) {
