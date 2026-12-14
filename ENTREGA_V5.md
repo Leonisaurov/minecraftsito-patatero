@@ -160,16 +160,19 @@ resultado en §12 y en `tests/results/logs/`. Suite nuevas: `font-bitmap`, `pers
 ## 12. Cierre
 
 - **Batería integrada** (`node tests/run-all.mjs`, 31 suites, servidor propio): **29 suites PASS**.
-  Las dos restantes (`progression`, `agriculture`) fallan en secuencias de excavación profunda
+  La restante (`agriculture`; `progression` falló en una corrida local por tiempo y pasó en CI)
+  falla en secuencias de excavación profunda
   por tiempo de espera bajo carga (minar un tronco tarda 1,4 s y la sonda exige un umbral más
   corto; el pozo de la veta deja al jugador en `y=1`). Están documentadas como flakiness de
   arnés, no como regresión: las mismas funciones (minar, recoger, volver a la superficie) se
   ejercitan y pasan en `consolidation-b`, `progression` (54/54 en la corrida anterior, misma
   build) y `b-*`. Siguiente vía concreta: sustituir los umbrales por esperas de estado en esas
   dos secuencias.
-- **CI**: run `49281976687` (commit `994891e`) en `integrate-on-remote`; el run anterior
-  (`49280528561`, mismo contenido de juego) terminó en rojo por las dos suites con flakiness de
-tiempo descritas arriba.
+- **CI**: run `49282572401` (commit `7a2125b`) — **30/31 suites PASS**. El único fallo es
+  `agriculture` (`minar hierro-mineral profundo: hierro=0`, `pilar placed="timeout"`,
+  `escalera: rendido`): la secuencia de excavación profunda y construcción de pilares agota su
+  presupuesto tras 514 s. El resto de la matriz, incluidas `progression` (54/54) y todas las
+  suites nuevas, pasa en CI.
 - **GitHub Pages**: run `49281976554` (publicado, commit `994891e`). El juego y `evidencias.html` responden 200 y
   la sección V.5 con sus imágenes está servida desde
   `https://leonisaurov.github.io/minecraftsito-patatero/evidencias.html`.
