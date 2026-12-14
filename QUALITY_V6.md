@@ -96,13 +96,92 @@ _(se completa al cierre)_
 
 | V.5 | Descripción | Estado en V.6 |
 |---|---|---|
-| Q-V5-019 | No hay libro de recetas: fabricar es a ciegas | Q-V6-010 (frente E) |
-| Q-V5-021 | `TextView` no re-parte el texto al redimensionar | Q-V6-011 (frente D) |
-| Q-V5-022 | Flakiness residual del arnés | Q-V6-001/002 (frente A) |
-| Q-V5-023 | Corazones y hambre diminutos en vertical | Q-V6-012 (frente D) |
-| — | Zoom vertical: el mundo se veía muy alejado (documentado como «decisión de diseño» en V.5) | Q-V6-013 (frente D) |
-| — | Composición de aldeas pendiente (`QUALITY_V5.md`, Q-V5-017) | Q-V6-014 (frente C) |
-| — | `PERFORMANCE.md`/`ENTREGA_V5.md`: 596 ms era el FCP del splash, no el primer frame jugable | Q-V6-015 (orquestador) |
-| — | Benchmarks de V.5 medidos con 5 frentes en paralelo: no concluyentes | Q-V6-016 (orquestador) |
+| Q-V5-019 | No hay libro de recetas: fabricar es a ciegas | **Corregido** (frente E) → Q-V6-010 |
+| Q-V5-021 | `TextView` no re-parte el texto al redimensionar | Corregido (frente D) |
+| Q-V5-022 | Flakiness residual del arnés | **Corregido** (frentes A + orquestador) → Q-V6-001/002 |
+| Q-V5-023 | Corazones y hambre diminutos en vertical | Corregido (frente D) |
+| — | Zoom vertical: el mundo se veía muy alejado (V.5 lo documentó como «decisión de diseño») | **Corregido** (frente D) → Q-V6-013 |
+| — | Composición de aldeas pendiente (Q-V5-017) | Q-V6-014 (frente C) |
+| — | `PERFORMANCE.md`/`ENTREGA_V5.md`: 596 ms era el FCP del splash, no el primer frame jugable | **Corregido** (orquestador) → Q-V6-015 |
+| — | Benchmarks de V.5 medidos con 5 frentes en paralelo: no concluyentes | **Corregido** (orquestador) → Q-V6-016 |
 
-_(IDs de los frentes A–E se añaden al integrar sus informes.)_
+---
+
+## Hallazgos por frente
+
+Los informes completos de cada frente están en `evidencias/informes-v6/`.
+Aquí queda lo que se corrigió, con su prueba, y lo que sigue abierto.
+
+### Frente A — rendimiento, arranque, estabilidad y pruebas (`INFORME-A.md`)
+
+| ID | Sev | Hallazgo | Estado |
+|---|---|---|---|
+| A-1 | P1 | Escalera de excavación de 1 tesela: el techo bloquea al jugador (`DIAG escalera: rendido`) | Corregido: 2 teselas de alto, esperas de estado, sin rendirse |
+| A-2 | P1 | `mouseTile` con `{tx,ty}` dejaba `player.position.x = NaN` | Corregido (= Q-V6-001) |
+| A-3 | P2 | Pilares: timeouts por techo sobre la cabeza | Corregido: despeje proactivo de dos filas |
+| A-4 | P2 | Faltaban asserts de posición finita / suelo sólido / recurso recogido | Añadidos en ambas suites |
+| A-5 | P1 | El «primer frame» publicado era el FCP del splash | Corregido: `tests/boot-phases.mjs` con 5 fases separadas |
+| A-6 | **P0** | Disco al 98 %: 29 perfiles de Chromium huérfanos (2,5 GB) mataron una sesión hermana con `ENOSPC` | Corregido: `tempProfile()` con `.pid`, barrido de `~/Develop/.tmp/*profile*`, 8 suites migradas, `profile-leak-verify` 5/5 |
+
+### Frente B — jugabilidad, progresión y construcción (`INFORME-B.md`)
+
+| ID | Sev | Hallazgo | Estado |
+|---|---|---|---|
+| B-1 | P1 | Un jugador nuevo no descubre tablones→mesa→herramientas→horno: nada lo explica | Corregido: `game/hints.js` (12 pistas con enfriamiento), `shell/hints.js` (persistencia `mcp.world.hints.<id>`), `ui/HintBanner.js` (banda en `camera.ui`, no bloquea) |
+| B-2 | P2 | Ids opacos en pantalla (`trigo-4`, `cable-h`, `trabajo`) | Corregido: `DISPLAY`/`labelFor`/`descriptionFor` con nombre y descripción |
+| B-3 | P1 | El clic derecho sobre cofre/horno/mesa podía colocar un bloque encima | Corregido: `INTERACTABLE_IDS` consume el clic y `rightConsumedByGui` evita que un clic nacido en GUI coloque al moverse |
+| B-4 | P2 | Un solo contorno para cinco situaciones distintas | Corregido: `drawSelection` con 5 estados (select/valid/invalid/interact/reject) y `camera.__selectionMode` observable |
+| B-5 | P3 | El estado `out-of-reach` del indicador **no es alcanzable** con ratón: `tileAt` recorta a la caja de puntería (x±2, y+3) y el alcance es 2.5 | **Pendiente de decisión**: se conserva como defensa; la sonda comprueba el recorte documentado |
+
+### Frente C — arte, animaciones, criaturas y aldeas (`INFORME-C.md`)
+
+_(se completa al cerrar el frente)_
+
+### Frente D — cámara y zoom, interfaces, Android (`INFORME-D.md`)
+
+| ID | Sev | Hallazgo | Estado |
+|---|---|---|---|
+| D-1 | P1 | En vertical (390×844) el personaje medía 56 px y se veían 7×16 teselas | Corregido: `game/zoom.js` con 5 presets + escala continua, móvil/escritorio independientes; **81 px normal / 106 px cercano** medidos |
+| D-2 | P1 | El zoom guardado no se aplicaba al entrar en partida (`Camera.resize` corre antes de publicar `__settings`) | Corregido: `applyZoom()` tras `installShell` (medido: `tile_size` 187 px con modo «cercano») |
+| D-3 | P2 | Las GUIs secundarias se desbordaban al redimensionar (mapa, comercio) | Corregido en `MapView`/`TradeView`; 0 vistas fuera de pantalla en 3 resoluciones |
+| D-4 | P2 | Inventario sin transferencia rápida, división ni arrastre | Corregido: `StackCursor` + `slotClicks` (Shift-clic, mitad, arrastre, doble tap) en cofre y horno |
+| D-5 | P3 | Sin control de zoom táctil | Corregido: pinza de 2 dedos + botones −/+ con chip de modo (clase propia, no rompe el contrato de 4 botones) |
+| D-6 | P3 | Sin selector de zoom en Opciones | Corregido por el orquestador: fila de 5 presets + escala en `#options` |
+
+### Frente E — libro de recetas (`INFORME-E.md`)
+
+| ID | Sev | Hallazgo | Estado |
+|---|---|---|---|
+| Q-V6-010 | **P1** | Fabricar era a ciegas: ninguna UI mostraba las recetas | Corregido: libro en 2×2 y 3×3 sobre el matcher real (`recipesForGridSize`/`listRecipes`/`matchRecipe`), con búsqueda, categorías, filtro «fabricable», faltantes, patrón y autorrelleno transaccional |
+| E-1 | P1 | `InventoryView.resize` reventaba al construirse (orden de creación) | Corregido con guardas |
+| E-2 | P1 | Autorrelleno 3×3 descontaba la bolsa y dejaba la rejilla vacía | Corregido: materializar la celda antes de escribir + rollback |
+| E-3 | P2 | El panel tapaba la rejilla 3×3 a 1280×800 | Corregido: tope de 260 px |
+| E-4 | P2 | Filas sin iconos y patrón dibujado fuera de pantalla (doble traslación) | Corregido |
+| E-5 | P2 | Nombres crudos en la lista («wood», «trabajo») | Corregido por el orquestador con `labelFor` |
+
+---
+
+## Correcciones del orquestador (integración)
+
+### Q-V6-006 — El libro de recetas mostraba ids crudos y un botón desproporcionado (P2, §6/§15)
+- **Reproducido**: `v6-inventario-libro.png` — lista con «wood», «trabajo», «stick» y
+  un botón «Libro» de 194×57 px solapando el panel de la mesa.
+- **Causa**: el frente E y el frente B trabajaron en paralelo; el catálogo usaba
+  `graphicForId(id).name` (el id) en vez de los nombres humanos de `game/hints.js`,
+  y la geometría del botón se calculó en unidades de GUI sin comprobar el
+  resultado a tamaño real.
+- **Corrección**: `nameForId` usa `labelFor`; el botón pasa a «Recetas», con
+  borde, texto centrado y tamaño proporcional bajo el resultado.
+- **Prueba**: captura `book-inv.png` (antes/después) y `v6-recipebook` 37/37.
+- **Estado**: Corregido.
+
+### Q-V6-007 — El zoom elegido no se aplicaba al entrar en partida (P1, §8)
+- **Reproducido**: elegir «Cercano» en Opciones y abrir la partida: `tile_size`
+  seguía en 144 px (normal) en vez de 187 px.
+- **Causa**: `Camera.resize()` corre antes de `installShell()` publica
+  `__settings`, así que `readZoomState()` caía al valor por defecto y nadie
+  volvía a aplicar el zoom.
+- **Corrección**: `applyZoom()` en `game.js` justo después de `installShell`.
+- **Prueba**: sonda `probe-zoom-boot.mjs` → `tile:187.2, cols 7, rows 4`.
+- **Estado**: Corregido.
+

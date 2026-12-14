@@ -104,3 +104,45 @@ Rama de trabajo: `integrate-on-remote`. Base = rewrite del usuario (`game/`, `gr
 - Arnés FUERA del repo: `/data/home/Develop/.tmp/menu-verify/` y `/data/home/Develop/.tmp/cam-col-verify/` (física/puntero). Servidor estático en la raíz, Chromium headless sobre `127.0.0.1`.
 - Gates sobre servidor: `integration-verify.mjs` (:8765, PASS=47), `ui-port-verify.mjs` (:8768, PASS=38), `ui-layer-verify.mjs` (:8770, PASS=13), `input-design-verify.mjs` (:8771, 17/17), `furnace-sync-verify.mjs` (10/10: hotbar oculta/restaura, grid enlazado sin clics, cambio de inventario <16 ms y aislamiento del horno core al desactivar un mod), `furnace-cook-verify.mjs` (15/15: horno core, duración por material, tope 64, apertura con clic derecho, rechazo de fase < 4, llama/flecha animadas, cocción y recogida). `persist-design-verify.mjs` apunta a una ruta `file://` configurada dentro del arnés. Salidas: `resultados-*.txt`.
 - Deploy: surge.sh sigue sirviendo la versión legacy; en el repo no hay herramienta de deploy.
+
+---
+
+## Etapa V.6 — consolidación del pulido (§1-§26)
+
+Sin sistemas nuevos de mundo: se corrige, mide y pule. Lo que cambia de arquitectura:
+
+- **Pistas contextuales** (`game/hints.js` reglas puras + `shell/hints.js` host + `ui/HintBanner.js`):
+  banda de una línea en `camera.ui` (nunca en el overlay, nunca bloquea), 12 pistas con enfriamiento
+  de 16 s y sin repetición, persistidas en `mcp.world.hints.<id>`, desactivables con
+  `mcp.settings.v1.hints === false` o `__game.shell.hints.setEnabled(false)`.
+  `DISPLAY`/`labelFor`/`descriptionFor` son la fuente única de nombres legibles.
+- **Zoom** (`game/zoom.js` + `Camera.resize` + `inputs.js` + `shell/controls.js`):
+  `tile_size = min(ancho, alto) / objetivo(eje corto)`; cinco presets (cercano, normal,
+  exploración, construcción, personalizado) y escala continua [0.6, 2.2], con ajustes
+  INDEPENDIENTES móvil/escritorio (`zoomModeMobile/zoomScaleMobile`, `zoomModeDesktop/zoomScaleDesktop`).
+  `applyZoom()` en `game.js` tras `installShell` (sin él, `Camera.resize` corría antes de que
+  existiera `__settings` y el modo guardado no se aplicaba). Gesto: pinza de 2 dedos sobre el canvas
+  (congela la mira y, al levantar un dedo, el restante **recupera** el apuntado) o botones −/+.
+  `tileAt*` no cambia: precisión de apuntado y alcance son invariantes al zoom.
+- **Libro de recetas** (`shell/recipebook.js` + `ui/RecipeBookView.js`): lee el registro real
+  (`recipesForGridSize`/`listRecipes`) y valida con `matchRecipe`. Autorrelleno transaccional
+  (plan puro sobre copias + snapshot/rollback), devuelve lo que hubiera en la rejilla, conserva
+  durabilidad y rechaza sin tocar nada si faltan materiales o la bolsa está llena. En inventario
+  2×2 y mesa 3×3; `__game.shell.recipebook` expone el de la mesa.
+- **Indicador de objetivo único** (`game/mining.js:drawSelection`): cinco estados excluyentes
+  (`reject`, `invalid`, `interact`, `out-of-reach`, `valid`, `select`) con
+  `camera.__selectionMode` observable para arneses. `INTERACTABLE_IDS` en `game.js` consume el clic
+  derecho sobre cofre/horno/mesa/puerta/tienda/máquinas (no coloca encima) y `rightConsumedByGui`
+  evita que un clic nacido en una GUI coloque al mover el puntero.
+- **Arranque medido por fases**: `__bootMarks` en `index.html`/`game.html` (paint, `clearRect`,
+  mundo listo, interactivo) y `tests/boot-phases.mjs`. El FCP del splash NO es el primer frame
+  jugable: no se usa como métrica de arranque.
+- **Persistencia de mundos**: exportar descarga `<nombre>.mcpworld.json` (con portapapeles de
+  respaldo) e importar abre un selector de archivo; importar en un perfil limpio funciona;
+  eliminar un mundo purga TODOS sus `mcp.world.*.<id>` (`purgeWorldData`).
+- **Pruebas**: la batería pasa a 36 suites (`tests/run-all.mjs`) con `persistence-v6`,
+  `build-v6`, `recipebook-v6`, `touch-zoom-v6` y `profile-leak`. Todo perfil de Chromium se crea
+  con `tempProfile()` (`tests/lib/cdp.mjs`), que escribe un `.pid` y se barre si el proceso muere:
+  sin esto, 29 perfiles huérfanos (2,5 GB) llenaron el disco y mataron sesiones por `ENOSPC`.
+  `tests/firefox-smoke.mjs` (WebDriver puro, job aparte en CI) declara `SKIP` honesto si no hay
+  `geckodriver`.
