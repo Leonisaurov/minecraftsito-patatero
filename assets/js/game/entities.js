@@ -150,7 +150,20 @@ function makeInstance(host, def, opts) {
 
     let warned = false
     const frameTexture = () => {
-        const frames = def.frames
+        // Etapa V §1: frames por instancia (profesión/variante). framesFor
+        // puede devolver {idle,walk,hurt}, lista de texturas o una textura.
+        let frames = def.frames
+        if (typeof def.framesFor === 'function') {
+            try {
+                const custom = def.framesFor(inst)
+                if (typeof custom === 'string' && custom)
+                    frames = { idle: [custom], walk: [custom] }
+                else if (Array.isArray(custom) && custom.length)
+                    frames = { idle: [custom[0]], walk: custom }
+                else if (custom && typeof custom === 'object')
+                    frames = custom
+            } catch {}
+        }
         if (inst.hurtTimer > 0 && frames?.hurt?.length)
             return frames.hurt[0]
         if (!frames)
@@ -223,6 +236,9 @@ export class EntityHost {
         // solo para los padres que criaron (condición 2b del crítico).
         this._speciesBredAt = {}
         this._metaDirty = false
+        // Etapa V §1: inactivas serializables sin cuerpo en world.entities.
+        this._suspended = new Map()
+        this._orphans = new Map()
     }
 
     typeOf(typeId) {
@@ -382,14 +398,20 @@ export class EntityHost {
             return null
         if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y)))
             return null
-        let uid = Number.isInteger(opts.uid) && opts.uid > 0 && !this.byUid.has(opts.uid)
+        const explicitUid = Number.isInteger(opts.uid) && opts.uid > 0
+        let uid = explicitUid && !this.byUid.has(opts.uid)
             ? opts.uid : ++this.counter
         if (uid > this.counter)
             this.counter = uid
-        if (this.byUid.has(uid))
+        // Un uid explícito que viva en inactivas se toma (sin duplicados);
+        // uno autogenerado nunca pisa una inactiva viva.
+        const takesInactive = explicitUid && uid === opts.uid
+        while (this.byUid.has(uid) || (!takesInactive && (this._suspended.has(uid) || this._orphans.has(uid))))
             uid = ++this.counter
         const inst = makeInstance(this, def, { ...opts, uid, x: Number(x), y: Number(y) })
         this.byUid.set(uid, inst)
+        if (this._suspended.delete(uid) || this._orphans.delete(uid))
+            this._metaDirty = true
         if (this.world && Array.isArray(this.world.entities) && !this.world.entities.includes(inst))
             this.world.entities.push(inst)
         this.callHandler(def, 'onSpawn', inst)
@@ -405,10 +427,182 @@ export class EntityHost {
         return [...this.byUid.values()]
     }
 
-    despawn(uid, reason = 'despawn') {
+    // --- Etapa V §1: suspendidas / huérfanas (serializables, recuperables) ---
+
+    recordOf(instOrUid) {
+        const inst = instOrUid && typeof instOrUid === 'object' ? instOrUid : this.get(instOrUid)
+        if (inst && this.byUid.get(inst.uid) === inst) {
+            return {
+                uid: inst.uid, typeId: inst.typeId,
+                x: inst.position.x, y: inst.position.y,
+                vx: inst.velocity.x, vy: inst.velocity.y,
+                w: inst.size.x, h: inst.size.y,
+                health: inst.health,
+                data: jsonClone(inst.data, {}),
+            }
+        }
+        const n = Number(instOrUid?.uid ?? instOrUid)
+        const rec = (Number.isInteger(n) && (this._suspended.get(n) ?? this._orphans.get(n))) || null
+        return rec ? jsonClone(rec, null) : null
+    }
+
+    _detach(inst) {
+        this.byUid.delete(inst.uid)
+        if (this.world && Array.isArray(this.world.entities)) {
+            const at = this.world.entities.indexOf(inst)
+            if (at >= 0)
+                this.world.entities.splice(at, 1)
+        }
+        try { this.effects?.clear?.(String(inst.uid)) } catch {}
+    }
+
+    suspend(uid) {
         const inst = uid && typeof uid === 'object' ? uid : this.get(uid)
         if (!inst || this.byUid.get(inst.uid) !== inst)
+            return null
+        const def = this.typeOf(inst.typeId)
+        if (def?.persistent === false)
+            return null
+        const rec = this.recordOf(inst)
+        this._orphans.delete(rec.uid)
+        this._suspended.set(rec.uid, rec)
+        this._detach(inst)
+        this._metaDirty = true
+        return jsonClone(rec, null)
+    }
+
+    orphanize(uid) {
+        const inst = uid && typeof uid === 'object' ? uid : this.get(uid)
+        if (!inst || this.byUid.get(inst.uid) !== inst) {
+            const n = Number(uid?.uid ?? uid)
+            if (Number.isInteger(n) && this._suspended.has(n)) {
+                const rec = this._suspended.get(n)
+                this._suspended.delete(n)
+                this._orphans.set(n, rec)
+                this._metaDirty = true
+                return jsonClone(rec, null)
+            }
+            return null
+        }
+        const def = this.typeOf(inst.typeId)
+        const rec = this.recordOf(inst)
+        this._detach(inst)
+        this._metaDirty = true
+        if (def?.persistent === false)
+            return null
+        this._suspended.delete(rec.uid)
+        this._orphans.set(rec.uid, rec)
+        return jsonClone(rec, null)
+    }
+
+    activate(uid) {
+        const n = Number(uid?.uid ?? uid)
+        if (!Number.isInteger(n))
+            return null
+        const active = this.byUid.get(n)
+        if (active) {
+            this._suspended.delete(n)
+            this._orphans.delete(n)
+            return active
+        }
+        const rec = this._suspended.get(n) ?? this._orphans.get(n)
+        if (!rec)
+            return null
+        if (!this.typeOf(rec.typeId))
+            return null
+        if (this.byUid.size >= this.maxEntities)
+            return null
+        const inst = this.spawn(rec.typeId, rec.x, rec.y, {
+            uid: rec.uid, vx: rec.vx, vy: rec.vy, w: rec.w, h: rec.h,
+            health: rec.health, data: jsonClone(rec.data, {}),
+        })
+        return inst
+    }
+
+    rehydrateOrphans() {
+        let restored = 0
+        for (const rec of [...this._suspended.values()]) {
+            if (!this.typeOf(rec.typeId)) {
+                this._suspended.delete(rec.uid)
+                this._orphans.set(rec.uid, rec)
+            }
+        }
+        for (const rec of [...this._orphans.values()]) {
+            if (this.byUid.has(rec.uid)) {
+                this._orphans.delete(rec.uid)
+                continue
+            }
+            if (!this.typeOf(rec.typeId))
+                continue
+            if (this.activate(rec.uid))
+                restored++
+        }
+        if (restored)
+            this._metaDirty = true
+        return restored
+    }
+
+    inactiveLists() {
+        return {
+            suspended: [...this._suspended.values()].map(r => jsonClone(r, null)),
+            orphans: [...this._orphans.values()].map(r => jsonClone(r, null)),
+        }
+    }
+
+    restoreInactive(lists = {}) {
+        const clean = rec => {
+            if (!rec || typeof rec !== 'object' || !Number.isInteger(rec.uid) || rec.uid <= 0 ||
+                typeof rec.typeId !== 'string' || !rec.typeId ||
+                !Number.isFinite(Number(rec.x)) || !Number.isFinite(Number(rec.y)))
+                return null
+            return {
+                uid: rec.uid, typeId: rec.typeId,
+                x: Number(rec.x), y: Number(rec.y),
+                vx: finiteOr(rec.vx, 0), vy: finiteOr(rec.vy, 0),
+                w: clampSize(rec.w, 1), h: clampSize(rec.h, 1),
+                health: finiteOr(rec.health, 10),
+                data: jsonClone(rec.data && typeof rec.data === 'object' ? rec.data : {}, {}),
+            }
+        }
+        let suspended = 0, orphans = 0, restored = 0, skipped = 0
+        for (const raw of Array.isArray(lists?.suspended) ? lists.suspended : []) {
+            const rec = clean(raw)
+            if (!rec || this.byUid.has(rec.uid)) { skipped++; continue }
+            this._orphans.delete(rec.uid)
+            this._suspended.set(rec.uid, rec)
+            suspended++
+        }
+        for (const raw of Array.isArray(lists?.orphans) ? lists.orphans : []) {
+            const rec = clean(raw)
+            if (!rec || this.byUid.has(rec.uid)) { skipped++; continue }
+            if (this.typeOf(rec.typeId) && this.byUid.size < this.maxEntities) {
+                this._suspended.delete(rec.uid)
+                this._orphans.set(rec.uid, rec)
+                if (this.activate(rec.uid))
+                    restored++
+                else
+                    orphans++
+            } else {
+                this._suspended.delete(rec.uid)
+                this._orphans.set(rec.uid, rec)
+                orphans++
+            }
+        }
+        if (suspended || orphans || restored)
+            this._metaDirty = true
+        return { suspended, orphans, restored, skipped }
+    }
+
+    despawn(uid, reason = 'despawn') {
+        const inst = uid && typeof uid === 'object' ? uid : this.get(uid)
+        if (!inst || this.byUid.get(inst.uid) !== inst) {
+            const n = Number(uid?.uid ?? uid)
+            if (Number.isInteger(n) && (this._suspended.delete(n) || this._orphans.delete(n))) {
+                this._metaDirty = true
+                return true
+            }
             return false
+        }
         const def = this.typeOf(inst.typeId)
         if (def)
             this.callHandler(def, 'onDeath', inst, { reason: String(reason ?? 'despawn') })
@@ -618,15 +812,9 @@ export class EntityHost {
                 continue
             const def = this.typeOf(inst.typeId)
             if (!def) {
-                // El tipo desapareció (mod desactivado): la instancia sale
-                // sin onDeath, porque ya no hay código del mod que la atienda.
-                this.byUid.delete(inst.uid)
-                if (this.world && Array.isArray(this.world.entities)) {
-                    const at = this.world.entities.indexOf(inst)
-                    if (at >= 0)
-                        this.world.entities.splice(at, 1)
-                }
-                try { this.effects?.clear?.(String(inst.uid)) } catch {}
+                // El tipo desapareció (mod desactivado): la instancia se
+                // vuelve huérfana recuperable, SIN onDeath (Etapa V §1).
+                this.orphanize(inst.uid)
                 continue
             }
             inst.age += h
