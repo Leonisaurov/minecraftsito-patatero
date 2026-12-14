@@ -65,11 +65,13 @@ Rama de trabajo: `integrate-on-remote`. Base = rewrite del usuario (`game/`, `gr
 - **Viewport**: `Camera.resize()` elige `tile_size = min(alto/5, ancho/7)` y expone `cols`, `rows`,
   `view {x,y}`, `offset {x,y}`, `tile_offset` (vertical) y `tile_offset_x` (horizontal). La vista
   LLENA la pantalla: ya no hay cuadrado central con letterbox (en 16:9 se perdía el 42 % del ancho).
-  Todo dibujo en espacio de tesela usa `tile_offset_x` para x. `tileAt` mapea al centro exacto:
-  `sx = (x-offset.x)/tile - tile_offset_x + position.x`,
-  `sy = -(y-offset.y)/tile + tile_offset + 1 + position.y` (el `+1` compensa la traslación
-  fraccionaria de `draw`). Las sondas usan `window.__tileScreen(bx,by)` (inyectado por
-  `tests/lib/cdp.mjs`); no repitas la fórmula a mano.
+  Todo dibujo en espacio de tesela usa `tile_offset_x` para x. `tileAtExact(x,y)` devuelve la
+  tesela dibujada bajo el punto: `sx = (x-offset.x)/tile - tile_offset_x + position.x`,
+  `sy = ceil(-(y-offset.y)/tile + tile_offset + position.y)` (el `ceil`, no `floor(+1)`, para que
+  el píxel del borde superior de una tesela cuente como suyo). `tileAt` es lo mismo **con recorte
+  a la caja de alcance** del jugador (`pcx±2`, `py -2.5/+3`): es una asistencia de puntería, no
+  un error. Las sondas usan `window.__tileScreen(bx,by)` (inyectado por `tests/lib/cdp.mjs`);
+  no repitas la fórmula a mano.
 - **Traslaciones**: `camera.draw` deja el contexto en el espacio de teselas para terreno y
   entidades; `shell.particles` y `shell.lighting` aplican su PROPIO `normalize(offset, tile)`, así
   que se invocan con la transformación ya deshecha (antes se aplicaba dos veces y las partículas

@@ -64,6 +64,20 @@ const setup = await page(`(async () => {
   window.__B.tileNear = (dx, dy) => ({ x: Math.floor(window.__B.player.position.x) + dx, y: Math.floor(window.__B.player.position.y) + dy })
   window.__B.setTile = (t, type) => window.__B.map.set_map(new window.__B.Cord(t.x, t.y), type)
   window.__B.getId = t => window.__B.map.getXY(t.x, t.y)?.name ?? window.__B.map.getXY(t.x, t.y)?.id
+  // Busca un id en un radio corto alrededor del spawn: los fixtures del mundo
+  // debug cambian de sitio y la sonda no debe clavar coordenadas.
+  window.__B.findIdNear = (id, radius = 8) => {
+    const px = Math.floor(window.__B.player.position.x)
+    const py = Math.floor(window.__B.player.position.y)
+    for (let d = 0; d <= radius; d++)
+      for (let dx = -d; dx <= d; dx++)
+        for (let dy = -d; dy <= d; dy++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue
+          const got = window.__B.getId({ x: px + dx, y: py + dy })
+          if (got === id) return got
+        }
+    return null
+  }
   window.__B.mineSim = (tile, heldId, seconds = 4) => {
     const st = window.__B.M.createMiningState()
     let t = 0, done = false, half = null
@@ -75,11 +89,14 @@ const setup = await page(`(async () => {
     return { done, t, half, state: { ...st } }
   }
   return { debugCounts: { trigo4: count('trigo-4'), tronco: count('tronco'), emp: count('empanadillas') },
-    hornoAt108: window.__B.getId({x:10,y:8}), modeDef: window.__B.survival.modeDef() }
+    // El horno del mundo debug se busca junto al punto de aparición (su
+    // coordenada exacta es un detalle del fixture; clavarla rompía la sonda
+    // cada vez que se movía el mueble).
+    hornoAt108: window.__B.findIdNear('horno'), modeDef: window.__B.survival.modeDef() }
 })()`)
 check('debug reparte materiales', setup.debugCounts.trigo4 >= 16 && setup.debugCounts.tronco >= 16 && setup.debugCounts.emp >= 8,
   JSON.stringify(setup.debugCounts))
-check('debug horno en (10,8)', setup.hornoAt108 === 'horno', String(setup.hornoAt108))
+check('debug horno junto al spawn', setup.hornoAt108 === 'horno', String(setup.hornoAt108))
 check('modeDef survival', setup.modeDef.instantBreak === false && setup.modeDef.damage === true && setup.modeDef.hunger === true,
   JSON.stringify(setup.modeDef))
 
@@ -421,13 +438,27 @@ await page(`(async () => {
   const count = id => { let n = 0; for (const r of inv.data) for (const e of r) if ((e.type?.name ?? e.type?.id) === id) n += e.amount || 0; return n }
   // materiales: 4 troncos, 4 trigo-4
   inv.add_item(G.BLOCKS.tronco, 4); inv.add_item(G.BLOCKS['trigo-4'], 4); inv.add_item(G.BLOCKS.wood, 4)
-  const f = shell.furnace.at(10, 8)
+  // Horno del fixture: se localiza junto al spawn (no se clava la coordenada).
+  const findHorno = (radius = 8) => {
+    const px = Math.floor(shell.player.position.x), py = Math.floor(shell.player.position.y)
+    const id = (x, y) => { const b = shell.map.getXY(x, y); return b?.name ?? b?.id ?? null }
+    for (let d = 0; d <= radius; d++)
+      for (let dx = -d; dx <= d; dx++)
+        for (let dy = -d; dy <= d; dy++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue
+          if (id(px + dx, py + dy) === 'horno') return { x: px + dx, y: py + dy }
+        }
+    return null
+  }
+  const hp = findHorno()
+  const f = hp ? shell.furnace.at(hp.x, hp.y) : null
   // usar la vista: seleccionar tronco en la mano y meterlo
   const findEntry = id => { for (const e of inv.hotbar_data) if ((e.type?.name ?? e.type?.id) === id && e.amount > 0) return e;
     for (const r of inv.data) for (const e of r) if ((e.type?.name ?? e.type?.id) === id && e.amount > 0) return e; return null }
   const troncoEntry = findEntry('tronco')
   shell.player.hand = troncoEntry
-  shell.furnace.open(10, 8)
+  const hp2 = findHorno()
+  if (hp2) shell.furnace.open(hp2.x, hp2.y)
   const view = shell.furnace.view
   view.insertInput()
   shell.player.hand = findEntry('wood')

@@ -366,7 +366,12 @@ export class Camera extends Entity {
                 let start = topRow
                 if (surfRow >= 0 && (start < 0 || surfRow < start))
                     start = surfRow
-                if (!(start >= -1 && start < rows + 2))
+                // Si la columna no tiene sólidos visibles y la superficie
+                // queda por encima del viewport (cueva profunda), se pinta la
+                // columna entera: si no, reaparecía el cielo bajo tierra.
+                if (start < -1)
+                    start = -1
+                if (start >= rows + 2)
                     continue
                 const h = rows + 2 - start
                 if (wall) {
@@ -833,6 +838,20 @@ export class Camera extends Entity {
      * crosshair y click() para atacar: así un tap no ataca con el tile del
      * frame anterior (M-04).
      */
+    /**
+     * Tesela EXACTA bajo un punto de pantalla, sin recorte de alcance.
+     * `tileAt` añade el recorte a la caja de alcance del jugador (asistencia
+     * de puntería: apuntar a la esquina de la pantalla selecciona lo más
+     * lejano que se puede alcanzar). Para contratos de «qué hay bajo el
+     * puntero» usa ésta.
+     */
+    tileAtExact(x, y) {
+        const offX = this.tile_offset_x ?? this.tile_offset
+        const sx = (x - this.offset.x) / this.tile_size - offX + this.position.x
+        const sy = Math.ceil(-(y - this.offset.y) / this.tile_size + this.tile_offset + this.position.y)
+        return new Cord(Math.floor(sx), Math.floor(sy))
+    }
+
     tileAt(x, y) {
         const p = this.player
         const pcx = p.position.x + p.size.x / 2
@@ -850,7 +869,9 @@ export class Camera extends Entity {
             sx = pcx - 2
         else if (sx > pcx + 2.5)
             sx = pcx + 2.5
-        let sy = -(y - this.offset.y) / this.tile_size + this.tile_offset + 1 + this.position.y
+        // `ceil` en vez de `floor(+1)`: el píxel del borde superior de una
+        // tesela también le pertenece (el rango dibujado es [top, top+1)).
+        let sy = Math.ceil(-(y - this.offset.y) / this.tile_size + this.tile_offset + this.position.y)
         if (sy < p.position.y - 2.5)
             sy = p.position.y - 2.5
         else if (sy > p.position.y + 3)
