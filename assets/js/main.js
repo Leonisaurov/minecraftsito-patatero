@@ -48,13 +48,35 @@ function panel(title, width) {
     return new MenuPanel(title, width)
 }
 
-function label(text, width, height, font_size = 20, color = MENU_THEME.text, align = []) {
+function label(text, width, height, font_size = 20, color = MENU_THEME.text, align = [], opts = {}) {
     return new TextView({
         size: new Cord(width, height),
         text,
         align,
         textProperties: labelProps(font_size, color),
+        ...opts,
     })
+}
+
+/** Fila de ajuste numérico con −/+ y rótulo que se actualiza al instante. */
+function numberRow(caption, key, value, step, format, width = 490) {
+    const text = () => `${caption}: ${format(value())}`
+    const valueLabel = label(text(), 320, 44, 18, MENU_THEME.text, [ALIGN.CENTER_VERTICAL])
+    const change = delta => () => {
+        const next = Math.min(1, Math.max(0, Math.round((value() + delta) * 100) / 100))
+        if (settings.set({ [key]: next }))
+            render()
+    }
+    const row = new LinearLayout({
+        size: new Cord(width, 44),
+        orientation: ORIENTATION.HORIZONTAL,
+        gap: 10,
+        align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
+    })
+    row.addView(valueLabel)
+    row.addView(button('−', 70, 44, change(-step)))
+    row.addView(button('+', 70, 44, change(step)))
+    return row
 }
 
 function button(text, width, height, onclick, bgcolor = BTN_BG, focused = false) {
@@ -117,28 +139,54 @@ function confirmButton(text, width, height, onclick) {
 }
 
 function worldRow(world) {
+    // Dos filas: nombre + metadatos arriba, acciones abajo. Antes todo cabía
+    // en 64 px y la fecha bajaba de línea mientras los botones pisaban el
+    // borde (Q-V5-011bis).
     const row = new LinearLayout({
-        size: new Cord(690, 64),
+        size: new Cord(690, 96),
         bgcolor: MENU_THEME.row,
         border: { width: 1, color: MENU_THEME.rowEdge },
-        padding: new Cord4(6, 4, 6, 4),
-        gap: 8,
-        orientation: ORIENTATION.HORIZONTAL,
+        padding: new Cord4(10, 8, 10, 8),
+        gap: 6,
+        orientation: ORIENTATION.VERTICAL,
     })
-    row.addView(label(world.name, 180, 56, 20, MENU_THEME.title, [ALIGN.CENTER_VERTICAL]))
-    row.addView(label(new Date(world.lastPlayed).toLocaleDateString('es-ES'), 100, 56, 16, MENU_THEME.textSoft, [ALIGN.CENTER_VERTICAL]))
-    row.addView(button('Jugar', 90, 44, () => startWorld(world.id)))
-    row.addView(button('Renombrar', 130, 44, () => {
+    const meta = new LinearLayout({
+        size: new Cord(666, 38),
+        orientation: ORIENTATION.HORIZONTAL,
+        gap: 10,
+    })
+    meta.addView(label(world.name, 420, 38, 20, MENU_THEME.title,
+        [ALIGN.CENTER_VERTICAL], { wrap: true, maxLines: 1 }))
+    const date = new Date(world.lastPlayed).toLocaleDateString('es-ES',
+        { day: '2-digit', month: 'short', year: 'numeric' })
+    meta.addView(label(`Jugado: ${date}`, 220, 38, 15, MENU_THEME.textSoft,
+        [ALIGN.CENTER_VERTICAL], { wrap: true, maxLines: 1 }))
+    row.addView(meta)
+
+    const actions = new LinearLayout({
+        size: new Cord(666, 44),
+        orientation: ORIENTATION.HORIZONTAL,
+        gap: 8,
+        align: [ALIGN.CENTER_HORIZONTAL],
+    })
+    actions.addView(button('Jugar', 110, 44, () => startWorld(world.id), BTN_BG, true))
+    actions.addView(button('Renombrar', 130, 44, () => {
         renameTarget = world.id
         navigate('rename')
     }, MENU_THEME.buttonAlt))
-    // "Eliminar" mide ~103px a 22px Caskaydia: con 90px y padding 4 se
-    // recortaba. 130px deja el rótulo entero sin empujar a sus hermanos.
     // Dos clics para borrar: '¿Seguro?' 4 s, después se desarma solo.
-    row.addView(confirmButton('Eliminar', 130, 44, () => {
+    actions.addView(confirmButton('Eliminar', 120, 44, () => {
         worlds.remove(world.id)
         render()
     }))
+    // El Frente A publica estas acciones en `__game.shell`. Mientras no estén,
+    // los botones no existen: nunca un botón que no hace nada.
+    const shell = globalThis.__game?.shell
+    if (typeof shell?.exportWorld === 'function')
+        actions.addView(button('Exportar', 120, 44, () => shell.exportWorld(world.id)))
+    if (typeof shell?.importWorld === 'function')
+        actions.addView(button('Importar', 120, 44, () => shell.importWorld('')))
+    row.addView(actions)
     return row
 }
 
@@ -146,7 +194,7 @@ function playScreen() {
     const view = panel('Mundos', 760)
     const list = worlds.list().slice().sort((a, b) => b.lastPlayed - a.lastPlayed)
     const scroll = new ScrollView({
-        size: new Cord(700, 330),
+        size: new Cord(700, 400),
         bgcolor: MENU_THEME.scroll,
         border: { width: 2, color: MENU_THEME.panelEdge },
         padding: new Cord4(5, 5, 5, 5),
@@ -279,6 +327,16 @@ function optionsScreen() {
     dzRow.addView(button('−', 70, 44, dzStep(-0.05)))
     dzRow.addView(button('+', 70, 44, dzStep(0.05)))
     view.addView(dzRow)
+
+    // Audio (Q-V5-007): los mismos nombres que consumen game/audio.js y el
+    // Frente C. Escala 0..1 en pasos de 0.1; la última pulsación se guarda.
+    view.addView(label('Sonido', 490, 28, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(numberRow('Efectos', 'sfxVolume', () => settings.get().sfxVolume,
+        0.1, v => `${Math.round(v * 100)} %`))
+    view.addView(numberRow('Música', 'musicVolume', () => settings.get().musicVolume,
+        0.1, v => `${Math.round(v * 100)} %`))
+    view.addView(label('Silenciar efectos', 490, 28, 18, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
+    view.addView(optionRow('muteSfx', [[false, 'No'], [true, 'Sí']], 150))
     view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }
@@ -291,10 +349,13 @@ function controlsScreen() {
         'Espacio — Saltar · F — Atacar',
         'H — Comer · G — Cambiar modo',
         'Ctrl+E — Menú creativo',
-        'Clic izq. — romper bloque · mover ratón — seleccionar',
-        'Clic der. — colocar / interactuar / comer',
+        'Clic izq. — romper bloque',
+        'Mover el ratón — elegir objetivo',
+        'Clic der. — colocar / interactuar',
+        'Móvil: stick para andar · botones a la derecha',
     ])
-        view.addView(label(text, 580, 42, 20, MENU_THEME.text, [ALIGN.CENTER_HORIZONTAL]))
+        view.addView(label(text, 580, 38, 19, MENU_THEME.text, [ALIGN.CENTER_HORIZONTAL],
+            { wrap: true, maxLines: 2 }))
     view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }
@@ -319,7 +380,8 @@ function modsScreen() {
             gap: 8,
             orientation: ORIENTATION.HORIZONTAL,
         })
-        row.addView(label(`${mod.name ?? mod.id}  v${mod.version ?? '?'}`, 400, 56, 20, MENU_THEME.title, [ALIGN.CENTER_VERTICAL]))
+        row.addView(label(`${mod.name ?? mod.id}  v${mod.version ?? '?'}`, 400, 56, 18,
+            MENU_THEME.title, [ALIGN.CENTER_VERTICAL], { wrap: true, maxLines: 2 }))
         row.addView(button(mod.enabled ? 'Desactivar' : 'Activar', 170, 46, async () => {
             const changed = await (mod.enabled
                 ? api.disable?.(mod.id)
@@ -332,9 +394,13 @@ function modsScreen() {
         view.addView(row)
     }
     if (errors.length)
-        view.addView(label(`Errores: ${errors.map(error => error.message).join(' | ')}`, 650, 60, 14, MENU_THEME.textDanger, [ALIGN.CENTER_HORIZONTAL]))
+        view.addView(label(`Errores: ${errors.map(error => error.message).join(' | ')}`,
+            650, 72, 14, MENU_THEME.textDanger, [ALIGN.CENTER_HORIZONTAL],
+            { wrap: true, maxLines: 3 }))
     if (warnings.length)
-        view.addView(label(`Avisos: ${warnings.map(w => w.message ?? String(w)).join(' | ')}`, 650, 60, 13, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
+        view.addView(label(`Avisos: ${warnings.map(w => w.message ?? String(w)).join(' | ')}`,
+            650, 60, 13, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL],
+            { wrap: true, maxLines: 3 }))
     view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }
@@ -342,6 +408,10 @@ function modsScreen() {
 function mainScreen() {
     const view = panel('Minecraftsito Patatero', 560)
     view.addView(label('◆ Edición Patatero', 490, 30, 18, MENU_THEME.accentDeep, [ALIGN.CENTER_HORIZONTAL]))
+    // Guía discreta de primera sesión: una sola línea, sin tutorial modal.
+    view.addView(label('Jugar → elige un mundo · W/A/S/D para moverte · E para el inventario',
+        490, 36, 14, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL],
+        { wrap: true, maxLines: 2 }))
     view.addView(button('Jugar', 380, 52, () => navigate('play'), BTN_BG, true))
     view.addView(button('Opciones', 380, 52, () => navigate('options')))
     view.addView(button('Controles', 380, 52, () => navigate('controls')))

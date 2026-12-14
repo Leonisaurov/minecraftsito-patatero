@@ -21,6 +21,14 @@ export const STICK_DEADZONE_DEFAULT = 0.18
 export const STICK_DEADZONE_MIN = 0.05
 export const STICK_DEADZONE_MAX = 0.4
 
+// Q-V5-007: volúmenes en [0,1] y silencio de efectos. Nombres canónicos
+// consumidos por Frente C: `sfxVolume`, `musicVolume`, `muteSfx`.
+export const SFX_VOLUME_DEFAULT = 0.7
+export const MUSIC_VOLUME_DEFAULT = 0.45
+
+const clamp01 = (value, fallback) =>
+    typeof value === 'number' && Number.isFinite(value)
+        ? Math.min(1, Math.max(0, value)) : fallback
 const cleanDeadzone = value =>
     typeof value === 'number' && Number.isFinite(value)
         ? Math.min(STICK_DEADZONE_MAX, Math.max(STICK_DEADZONE_MIN, value))
@@ -44,6 +52,9 @@ const emptySettings = () => ({
     touch: 'auto',
     touchAimMode: 'absolute',
     stickDeadzone: STICK_DEADZONE_DEFAULT,
+    sfxVolume: SFX_VOLUME_DEFAULT,
+    musicVolume: MUSIC_VOLUME_DEFAULT,
+    muteSfx: false,
 })
 
 function read(key) {
@@ -290,6 +301,9 @@ export const settings = {
             touch: TOUCH_MODES.includes(src.touch) ? src.touch : 'auto',
             touchAimMode: cleanAimMode(src.touchAimMode),
             stickDeadzone: cleanDeadzone(src.stickDeadzone),
+            sfxVolume: clamp01(src.sfxVolume, SFX_VOLUME_DEFAULT),
+            musicVolume: clamp01(src.musicVolume, MUSIC_VOLUME_DEFAULT),
+            muteSfx: src.muteSfx === true,
         }
     },
 
@@ -302,6 +316,12 @@ export const settings = {
                 current.touchAimMode = patch.touchAimMode
             if (typeof patch.stickDeadzone === 'number' && Number.isFinite(patch.stickDeadzone))
                 current.stickDeadzone = cleanDeadzone(patch.stickDeadzone)
+            if (typeof patch.sfxVolume === 'number' && Number.isFinite(patch.sfxVolume))
+                current.sfxVolume = clamp01(patch.sfxVolume, current.sfxVolume)
+            if (typeof patch.musicVolume === 'number' && Number.isFinite(patch.musicVolume))
+                current.musicVolume = clamp01(patch.musicVolume, current.musicVolume)
+            if (typeof patch.muteSfx === 'boolean')
+                current.muteSfx = patch.muteSfx
         }
         return write(SETTINGS_KEY, current)
     },

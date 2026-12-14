@@ -11,7 +11,8 @@ import { BLOCKS, ITEMS } from "../graphics/game_assets.js"
 import { readVersioned, writeVersioned, registerSchema } from "../shell/storage.js"
 import ImageView from "../ui/ImageView.js"
 import LinearLayout from "../ui/LinearLayout.js"
-import { C_PERCENTAGE, C_pXRATIO, C_SUB, C_SUM, CONTAINER_REFERENCE } from "../ui/measures/AspectRation.js"
+import { CONTAINER_REFERENCE } from "../ui/measures/AspectRation.js"
+import { hudMetrics, slotMeasure } from "../ui/measures/hud.js"
 import { Cord } from "../ui/measures/cord.js"
 import { Cord4 } from "../ui/measures/cord4.js"
 import { RelativeLayout } from "../ui/RelativeLayout.js"
@@ -119,10 +120,9 @@ export class InventoryEntry {
 
         this.repr = new RelativeLayout({
             bgcolor: '#000000bb',
-            size: new Cord(
-                C_SUB(C_pXRATIO(1/8), 8),
-                C_SUB(C_pXRATIO(1/8), 8),
-            ),
+            // La ranura mide media tesela del mundo, con topes en píxeles:
+            // legible en móvil y desproporcionada en 4K (Q-V5-003).
+            size: new Cord(slotMeasure, slotMeasure),
             align: [ALIGN.RIGHT, ALIGN.BOTTOM],
             padding: 4,
             border: {
@@ -136,13 +136,13 @@ export class InventoryEntry {
                 CONTAINER_REFERENCE.MATCH_PARENT,
                 CONTAINER_REFERENCE.MATCH_PARENT,
             ),
-            padding: 4,
+            padding: 2,
         })
         this.repr.addView(this.repr_type)
         this.repr_amount = new TextView({
             text: type == BLOCKS.air?'':amount,
             textProperties: new TextView.TextViewProperties({
-                font_size: 20,
+                font_size: 16,
                 color: 'white',
             }),
             size: new Cord(
@@ -151,6 +151,16 @@ export class InventoryEntry {
             ),
             padding: 2,
         })
+        // El número de la pila escala con la ranura: 20 px fijos se comían
+        // una ranura de 30 px en el móvil.
+        this.repr_amount.resize = father => {
+            const font = Math.max(11, Math.min(20, Math.round(hudMetrics().slot * 0.17)))
+            if (this.repr_amount.textProperties.font_size !== font) {
+                this.repr_amount.textProperties.font_size = font
+                this.repr_amount.textProperties.refresh(String(this.repr_amount.text ?? ''))
+            }
+            TextView.prototype.resize.call(this.repr_amount, father)
+        }
         this.repr.addView(this.repr_amount)
     }
 
@@ -211,20 +221,31 @@ export class Inventory {
         /** @type {{x:number|null,y:number|null}} */
         this.selected = { x: null, y: null }
 
-        this.hotbar = new LinearLayout({
+        const hotbar = new LinearLayout({
             bgcolor: '#999d',
-            size: new Cord(
-                C_PERCENTAGE(80),
-                CONTAINER_REFERENCE.WRAP_CONTENT,
-            ),
-            position: new Cord(
-                C_PERCENTAGE(10),
-                C_SUB(CONTAINER_REFERENCE.MATCH_PARENT, CONTAINER_REFERENCE.WRAP_CONTENT, 10),
-            ),
+            size: new Cord(0, 0),
+            position: new Cord(0, 0),
             orientation: ORIENTATION.HORIZONTAL,
-            padding: new Cord4(8, 8, 0, 8),
+            padding: new Cord4(8, 8, 8, 8),
             gap: 8,
         })
+        // Antes: ancho 80 % de pantalla y ranura = 1/8 de ese ancho. Ahora la
+        // geometría la manda la tesela: el panel abraza las 9 ranuras y se
+        // centra abajo. Hit-test y dibujo siguen usando las mismas Cord.
+        hotbar.resize = father => {
+            const m = hudMetrics()
+            const n = this.hotbar_data.length
+            const width = n * m.slot + (n - 1) * m.gap + 2 * m.pad
+            hotbar.gap = m.gap
+            hotbar.padding = new Cord4(m.pad, m.pad, m.pad, m.pad)
+            hotbar.defined_size = new Cord(width, m.slot + 2 * m.pad)
+            LinearLayout.prototype.resize.call(hotbar, father)
+            const w = father?.width ?? m.w
+            const h = father?.height ?? m.h
+            hotbar.position.x = Math.max(0, Math.round((w - width) / 2))
+            hotbar.position.y = Math.max(0, h - hotbar.size.y - m.margin)
+        }
+        this.hotbar = hotbar
         for (let i = 0; i < this.hotbar_data.length; i++)
             this.hotbar.addView(this.hotbar_data[i].repr)
 

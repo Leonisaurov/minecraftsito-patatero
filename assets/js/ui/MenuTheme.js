@@ -83,7 +83,12 @@ const box = view => ({
     h: view.size.y,
 })
 
-/** Doble bisel + esquinas teal. Se dibuja tras los hijos: solo toca el marco. */
+/**
+ * Marco coherente: doble bisel y una sola marca de acento, la línea teal bajo
+ * la cabecera (paintTitleSeparator). Antes había dos rayas teal en las esquinas
+ * que parecían botones pero no cerraban nada: se retiran.
+ * Se dibuja tras los hijos: solo toca el marco.
+ */
 export function paintPanelFrame(ctx, view) {
     const { x, y, w, h } = box(view)
     const m = MENU_THEME.metrics
@@ -94,9 +99,6 @@ export function paintPanelFrame(ctx, view) {
     ctx.strokeRect(x + m.bevel, y + m.bevel, w - m.bevel * 2, h - m.bevel * 2)
     ctx.strokeStyle = MENU_THEME.separator
     ctx.strokeRect(x + m.bevel + 2, y + m.bevel + 2, w - (m.bevel + 2) * 2, h - (m.bevel + 2) * 2)
-    ctx.fillStyle = MENU_THEME.accent
-    ctx.fillRect(x + m.bevel + 2, y + m.bevel + 2, 44, m.accentLine)
-    ctx.fillRect(x + w - m.bevel - 2 - 44, y + m.bevel + 2, 44, m.accentLine)
     ctx.restore()
 }
 
