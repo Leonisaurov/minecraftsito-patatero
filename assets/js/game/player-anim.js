@@ -6,7 +6,8 @@
  * `drawPlayer(player)` dibuja un frame de `assets/images/player-sheet.png`
  * (generado por `tools/generate_player.py`) según el estado del jugador:
  * reposo, caminar, correr, salto, caída, aterrizaje, minar, atacar, comer,
- * daño e interacción. La hoja tiene 30 frames de 80x80 en rejilla de 8 columnas
+ * daño, interacción, arranque, frenado, giro, escalada, uso y construcción.
+ * La hoja tiene 46 frames de 80x80 en rejilla de 8 columnas
  * y el mismo AABB que el steve histórico (zona opaca x=1..14 de 16), así que
  * la física no cambia.
  *
@@ -32,8 +33,13 @@ export const COLS = 8
 export const FRAME_COUNTS = Object.freeze({
     idle: 3, walk: 6, run: 4, jump: 2, fall: 2,
     land: 2, mine: 3, attack: 3, eat: 2, hurt: 2, interact: 1,
+    // Etapa V.6 (C): estados propios, antes improvisados con walk/interact.
+    start: 3, brake: 2, turn: 2, climb: 4, use: 3, build: 2,
 })
-const ORDER = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'mine', 'attack', 'eat', 'hurt', 'interact']
+const ORDER = [
+    'idle', 'walk', 'run', 'jump', 'fall', 'land', 'mine', 'attack',
+    'eat', 'hurt', 'interact', 'start', 'brake', 'turn', 'climb', 'use', 'build',
+]
 const BASE = {}
 {
     let at = 0
@@ -59,10 +65,16 @@ const RIGHT_HAND = Object.freeze({
     fall: [[13, 9], [13, 8]],
     land: [[13, 12], [13, 11]],
     mine: [[13, 8], [13, 10], [13, 12]],
-    attack: [[13, 8], [14, 10], [13, 12]],
+    attack: [[13, 8], [13, 10], [13, 12]],
     eat: [[12, 9], [12, 9]],
-    hurt: [[14, 9], [13, 10]],
+    hurt: [[13, 9], [13, 10]],
     interact: [[13, 11]],
+    start: [[13, 10], [13, 12], [13, 11]],
+    brake: [[13, 9], [13, 11]],
+    turn: [[13, 9], [13, 12]],
+    climb: [[13, 8], [13, 9], [13, 8], [13, 9]],
+    use: [[13, 9], [13, 11], [13, 13]],
+    build: [[13, 9], [13, 11]],
 })
 
 // Ángulo base del objeto sostenido por estado/frame. El barrido de
@@ -79,6 +91,12 @@ const HELD_ANGLE = Object.freeze({
     eat: [-78, -74],
     hurt: [26, 12],
     interact: [-16],
+    start: [-8, 6, 0],
+    brake: [14, 0],
+    turn: [-12, 10],
+    climb: [-24, -18, -24, -18],
+    use: [-30, -10, 8],
+    build: [-20, 0],
 })
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
@@ -142,9 +160,11 @@ function createAnimator(player) {
         blendUntil: 0,
         hurtUntil: 0, eatUntil: 0, mineUntil: 0, interactUntil: 0,
         landUntil: 0,
+        startUntil: 0, brakeUntil: 0, turnUntil: 0,
         debugState: null, debugFrame: null,
         wasGround: null,
         prevVy: 0,
+        prevSpeed: 0, prevVxSign: 0,
     }
     animators.add(a)
     return a
@@ -168,10 +188,22 @@ function motionOf(player) {
     return { speed, ground: ground === true, vy }
 }
 
+/** id del objeto en mano, desenvolviendo entradas de bolsa {type, amount}. */
+function heldId(player) {
+    const raw = player?.hand
+    const t = raw && typeof raw === 'object' && raw.type && typeof raw.type === 'object'
+        ? raw.type : raw
+    return t?.id ?? t?.name ?? null
+}
+
+const USE_IDS = new Set(['azada', 'hoe', 'llave', 'wrench', 'cubo', 'bucket'])
+
 function resolveState(a, player, now) {
     const dt = clamp((now - a.lastNow) / 1000, 0, 0.05)
     a.lastNow = now
     const { speed, ground, vy } = motionOf(player)
+    const vx = Number(player?.velocity?.x) || 0
+    const id = heldId(player)
 
     // Fase de marcha: distancia real → sin patinaje ni dependencia del FPS.
     a.idlePhase = (a.idlePhase + dt / (FRAME_COUNTS.idle * 0.45)) % 1
@@ -184,16 +216,36 @@ function resolveState(a, player, now) {
     a.wasGround = ground
     a.prevVy = vy
 
+    // V6-C: transiciones de locomoción con estados propios. Se disparan por
+    // flancos reales de velocidad, nunca por reloj: el paso se congela al
+    // parar y el freno sólo aparece si venía de una marcha apreciable.
+    if (a.prevSpeed <= 0.28 && speed > 0.28 && speed < 1.6)
+        a.startUntil = now + 260
+    if (a.prevSpeed > 0.8 && speed <= 0.28)
+        a.brakeUntil = now + 220
+    const sign = Math.sign(vx)
+    if (a.prevVxSign !== 0 && sign !== 0 && sign !== a.prevVxSign && Math.abs(vx) > 0.3)
+        a.turnUntil = now + 200
+    if (sign !== 0) a.prevVxSign = sign
+    a.prevSpeed = speed
+
+    const climbing = player?.stepTargetY !== null && player?.stepTargetY !== undefined
+    const kind = player?.hand ? heldViewFor(player.hand).kind : null
+
     let state = 'idle'
     if (now < a.hurtUntil) state = 'hurt'
     else if (now < a.eatUntil) state = 'eat'
-    else if (now < a.mineUntil) state = 'mine'
+    else if (now < a.mineUntil) state = (id && USE_IDS.has(id)) ? 'use' : 'mine'
     else if (Number.isFinite(player.lastSwingAt) && now - player.lastSwingAt < SWING_MS)
         state = 'attack'
-    else if (now < a.interactUntil) state = 'interact'
+    else if (now < a.interactUntil) state = kind === 'block' ? 'build' : 'interact'
     else if (now < a.landUntil) state = 'land'
+    else if (climbing) state = 'climb'
     else if (!ground && vy > 1.5) state = 'jump'
     else if (!ground && vy < -2.5) state = 'fall'
+    else if (now < a.startUntil) state = 'start'
+    else if (now < a.brakeUntil) state = 'brake'
+    else if (now < a.turnUntil) state = 'turn'
     else if (speed > 3.2) state = 'run'
     else if (speed > 0.28) state = 'walk'
 

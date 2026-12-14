@@ -152,7 +152,10 @@ FONT = {
     "E": ("111", "100", "110", "100", "111"), "F": ("111", "100", "110", "100", "100"),
     "G": ("011", "100", "101", "101", "011"), "H": ("101", "101", "111", "101", "101"),
     "I": ("111", "010", "010", "010", "111"), "L": ("100", "100", "100", "100", "111"),
-    "M": ("101", "111", "111", "101", "101"), "N": ("101", "111", "111", "111", "101"),
+    # V6-C: la M de 3 columnas (101/111/111/101/101) se leía como H con el
+    # relleno central a tamaño real. M de 5 columnas, claramente distinta.
+    "M": ("10001", "11011", "10101", "10001", "10001"),
+    "N": ("101", "111", "111", "111", "101"),
     "O": ("010", "101", "101", "101", "010"), "P": ("110", "101", "110", "100", "100"),
     "R": ("110", "101", "110", "101", "101"),
     "S": ("011", "100", "010", "001", "110"), "T": ("111", "010", "010", "010", "010"),
@@ -168,7 +171,7 @@ def text(g, x, y, word, color, scale=1, spacing=1):
             for rx, bit in enumerate(row):
                 if bit == "1":
                     g.rect(x + rx * scale, y + ry * scale, scale, scale, color)
-        x += (3 + spacing) * scale
+        x += (len(rows[0]) + spacing) * scale
     return x
 
 
@@ -684,7 +687,7 @@ def inventory_gui():
     g.rect(60, 0, 193, 14, C("#4b3320"))
     g.rect(62, 2, 189, 10, C("#865b2f"))
     g.frame(62, 2, 189, 10, C("#d6a660"))
-    text(g, 143, 4, "MOCHILA", C("#f2d484"))
+    text(g, 142, 4, "MOCHILA", C("#f2d484"))
     # marco del retrato (inventory.js dibuja al personaje en 67,85 de 50x50)
     g.rect(62, 80, 62, 62, C("#8a6b45"))
     g.rect(64, 82, 58, 58, C("#d9c69b"))

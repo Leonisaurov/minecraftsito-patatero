@@ -34,6 +34,25 @@ const clamp01 = v => {
     const n = Number(v)
     return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : DEFAULT_VOLUME
 }
+
+/**
+ * Curva del limitador de techo: identidad hasta 0.7, saturación suave con
+ * tanh después y techo 0.95. `bypass` instala la identidad (sólo sondas).
+ */
+function makeSoftClipCurve(node, bypass) {
+    const n = 2048
+    const curve = new Float32Array(n)
+    const knee = 0.7
+    for (let i = 0; i < n; i++) {
+        const x = (2 * i) / (n - 1) - 1
+        const ax = Math.abs(x)
+        const y = bypass || ax <= knee
+            ? x
+            : Math.sign(x) * (knee + (0.95 - knee) * Math.tanh((ax - knee) / (0.95 - knee)))
+        curve[i] = y
+    }
+    node.curve = curve
+}
 // Variación sutil de tono (evita el "bip" idéntico repetido) y materiales.
 const jitter = () => 1 + (Math.random() - 0.5) * 0.16
 const MATERIAL = {
@@ -73,6 +92,10 @@ export function installAudio(options = {}) {
     let actx = null
     let master = null
     let musicBus = null
+    // V6-C: limitador suave compartido. Sin él, tres voces solapadas podían
+    // sumar >1.0 antes del destino y recortar justo en minería/combate.
+    let limiter = null
+    let softClip = null
     let ambientNodes = []
     let noiseBuffer = null
     let disposed = false
@@ -130,17 +153,39 @@ export function installAudio(options = {}) {
             if (typeof AC !== 'function')
                 return null
             actx = new AC()
+            // Umbral -6 dB (cerca del techo): un sonido suelto con volumen
+            // 0.7 pica ~0.43 (-7.2 dB) y NO entra en compresión. Ratio alto,
+            // ataque corto: la suma de varias voces se frena antes de 0 dBFS.
+            limiter = actx.createDynamicsCompressor()
+            limiter.threshold.value = -6
+            // knee amplio: Chromium aplica ganancia de compensación inversa
+            // al knee; con knee=0 un sonido suelto subía +3,4 dB. Con 30 el
+            // efecto medido en un sonido es +0,18 dB (transparent).
+            limiter.knee.value = 30
+            limiter.ratio.value = 20
+            limiter.attack.value = 0.003
+            limiter.release.value = 0.12
+            // Red de seguridad: el compresor de Web Audio NO garantiza un
+            // techo duro (su compensación puede dejar la suma en 1.3). Un
+            // waveshaper lineal hasta 0.7 y suave después acota a 0.95 sin
+            // tocar un sonido suelto, así que la suma nunca recorta.
+            softClip = actx.createWaveShaper()
+            makeSoftClipCurve(softClip, false)
+            limiter.connect(softClip)
+            softClip.connect(actx.destination)
             master = actx.createGain()
             master.gain.value = readSettingsVolume()
-            master.connect(actx.destination)
+            master.connect(limiter)
             // Bus separado: musicVolume no debe alterar los efectos ni viceversa.
             musicBus = actx.createGain()
             musicBus.gain.value = readMusicVolume()
-            musicBus.connect(actx.destination)
+            musicBus.connect(limiter)
         } catch {
             actx = null
             master = null
             musicBus = null
+            limiter = null
+            softClip = null
         }
         return actx
     }
@@ -325,6 +370,9 @@ export function installAudio(options = {}) {
         voices: () => activeVoices,
         maxVoices: MAX_VOICES,
         ctx: () => actx,
+        /** Nodo limitador (para sondas de medición); null si el ctx no nació. */
+        limiter: () => limiter,
+        softClip: () => softClip,
         dispose() {
             if (disposed)
                 return
@@ -338,10 +386,14 @@ export function installAudio(options = {}) {
                 globalThis.removeEventListener?.('touchstart', onGesture)
             } catch {}
             facade.stopAmbient()
+            try { limiter?.disconnect?.() } catch {}
+            try { softClip?.disconnect?.() } catch {}
             try { actx?.close?.() } catch {}
             actx = null
             master = null
             musicBus = null
+            limiter = null
+            softClip = null
             if (globalThis.__game?.shell?.audio === facade)
                 delete globalThis.__game.shell.audio
         },

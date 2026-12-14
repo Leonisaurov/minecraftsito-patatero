@@ -39,6 +39,9 @@ STATE_FRAMES = [
     ("idle", 3), ("walk", 6), ("run", 4), ("jump", 2), ("fall", 2),
     ("land", 2), ("mine", 3), ("attack", 3), ("eat", 2), ("hurt", 2),
     ("interact", 1),
+    # Etapa V.6 (C): estados que antes se improvisaban con walk/interact.
+    ("start", 3), ("brake", 2), ("turn", 2), ("climb", 4),
+    ("use", 3), ("build", 2),
 ]
 
 
@@ -274,7 +277,8 @@ POSES = {
     'attack': [
         pose(mood='angry', arm_r_x=13, arm_r_y=8,
              leg_split=True, leg_l_dx=-1, leg_r_dx=1),
-        pose(mood='angry', arm_r_x=14, arm_r_y=10,
+        # V6-C: x=13 para que el antebrazo toque el hombro (en x=14 flotaba).
+        pose(mood='angry', arm_r_x=13, arm_r_y=10,
              leg_split=True, leg_l_dx=-1, leg_r_dx=1),
         pose(mood='angry', arm_r_x=13, arm_r_y=12,
              leg_split=True, leg_l_dx=-1, leg_r_dx=1),
@@ -284,12 +288,53 @@ POSES = {
         pose(mood='chew', arm_r_x=12, arm_r_y=9, head_dy=-1),
     ],
     'hurt': [
-        pose(head_dy=-1, mood='hurt', arm_l_x=0, arm_l_y=9,
-             arm_r_x=14, arm_r_y=9),
+        # V6-C: brazos en x=1/13 (no 0/14): en x=0/14 flotaban separados del
+        # torso (x=3..12) y se veían como dos manos sueltas.
+        pose(head_dy=-1, mood='hurt', arm_l_x=1, arm_l_y=9,
+             arm_r_x=13, arm_r_y=9),
         pose(mood='hurt', arm_l_x=1, arm_l_y=10,
              arm_r_x=13, arm_r_y=10),
     ],
     'interact': [
+        pose(mood='smile', arm_r_x=13, arm_r_y=11),
+    ],
+    'start': [
+        pose(head_dy=-1, mood='determined', leg_split=True, leg_l_dx=-1,
+             leg_l_dy=0, leg_r_dx=1, leg_r_dy=-1, arm_l_y=12, arm_r_y=10),
+        pose(mood='determined', leg_split=True, leg_l_dx=-1, leg_l_dy=-1,
+             leg_r_dx=1, leg_r_dy=0, arm_l_y=10, arm_r_y=12),
+        pose(mood='neutral', leg_split=True, leg_l_dx=0, leg_l_dy=0,
+             leg_r_dx=0, leg_r_dy=0),
+    ],
+    'brake': [
+        pose(head_dy=1, mood='focus', leg_split=True, leg_l_dx=-1, leg_l_dy=0,
+             leg_r_dx=1, leg_r_dy=0, arm_l_y=12, arm_r_y=9),
+        pose(head_dy=0, mood='neutral', leg_split=True, leg_l_dx=-1,
+             leg_l_dy=0, leg_r_dx=1, leg_r_dy=0, arm_l_y=11, arm_r_y=11),
+    ],
+    'turn': [
+        pose(head_dy=-1, mood='focus', arm_l_y=9, arm_r_y=12,
+             leg_split=True, leg_l_dx=-1, leg_l_dy=0, leg_r_dx=1, leg_r_dy=-1),
+        pose(head_dy=0, mood='neutral', arm_l_y=12, arm_r_y=9,
+             leg_split=True, leg_l_dx=-1, leg_l_dy=-1, leg_r_dx=1, leg_r_dy=0),
+    ],
+    'climb': [
+        pose(head_dy=-1, mood='focus', arm_l_y=8, arm_r_y=8, leg_split=True,
+             leg_l_dx=-1, leg_l_dy=-1, leg_r_dx=1, leg_r_dy=-2),
+        pose(mood='focus', arm_l_y=9, arm_r_y=9, leg_split=True,
+             leg_l_dx=-1, leg_l_dy=-2, leg_r_dx=1, leg_r_dy=-1),
+        pose(head_dy=-1, mood='focus', arm_l_y=8, arm_r_y=8, leg_split=True,
+             leg_l_dx=-1, leg_l_dy=-1, leg_r_dx=1, leg_r_dy=-2),
+        pose(mood='focus', arm_l_y=9, arm_r_y=9, leg_split=True,
+             leg_l_dx=-1, leg_l_dy=-2, leg_r_dx=1, leg_r_dy=-1),
+    ],
+    'use': [
+        pose(mood='focus', arm_r_x=13, arm_r_y=9),
+        pose(mood='focus', arm_r_x=13, arm_r_y=11),
+        pose(mood='focus', arm_r_x=13, arm_r_y=13),
+    ],
+    'build': [
+        pose(mood='smile', arm_r_x=13, arm_r_y=9),
         pose(mood='smile', arm_r_x=13, arm_r_y=11),
     ],
 }
