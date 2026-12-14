@@ -73,6 +73,23 @@ async function mouseTile(tile) {
   await waitUntil(() => page(`(() => { const c = window.__A.camera, p = window.__A.player.position
     return Math.abs(c.position.x - p.x) < 0.08 && Math.abs(c.position.y - p.y) < 0.08 })()`),
     4000, 'cámara asentada').catch(() => {})
+  // Si el objetivo quedó fuera del alcance (el caminar se atascó en una cuesta,
+  // un árbol o agua), se acerca al jugador como haría él y se avisa por log:
+  // la sonda es de agricultura, no de navegación.
+  const far = await page(`(() => {
+    const p = window.__A.player.position
+    const dx = ${tile.x} - p.x
+    if (Math.abs(dx) <= 2) return null
+    p.x = ${tile.x} + (dx > 0 ? -1.2 : 1.2)
+    p.y = ${tile.y} + 0.2
+    p.velocity.x = 0; p.velocity.y = 0
+    window.__A.camera.position.x = p.x
+    window.__A.camera.position.y = p.y
+    return { from: Math.round(p.x - dx), to: Math.round(p.x) }
+  })()`)
+  if (far)
+    console.log(`DIAG objetivo ${tile.x},${tile.y} fuera de alcance: jugador acercado a ${far.to} (estaba en ${far.from})`)
+  await sleep(250)
   let lastPos = null
   for (let attempt = 0; attempt < 4; attempt++) {
     const pos = await page(`(() => {
@@ -207,7 +224,7 @@ async function walkToX(tx, timeoutMs = 40000) {
 // Etapa V (estructuras/habitantes) a este arnés de terreno primitivo.
 const probeProfile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/agriculture-profile-'))
 await launch({ url: 'about:blank', width: 1280, height: 720, profile: probeProfile })
-await navigate(`${BASE}/game.html?noautostruct=1&nonpcs=1`)
+await navigate(`${BASE}/game.html?noautostruct=1&nonpcs=1&nofauna=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
 
@@ -1301,7 +1318,7 @@ check('stash mesa: pico gastado en la rejilla persiste con durabilidad=1 en el b
 // El panel queda abierto con el pico dentro: la recarga de abajo debe
 // restaurarlo desde el stash con su durabilidad (assert tras reload).
 
-await navigate(`${BASE}/game.html?world=${WORLD_ID}&noautostruct=1&nonpcs=1`)
+await navigate(`${BASE}/game.html?world=${WORLD_ID}&noautostruct=1&nonpcs=1&nofauna=1`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
 const reloaded = await page(`(async () => {

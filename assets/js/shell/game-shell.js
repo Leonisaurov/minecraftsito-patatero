@@ -310,6 +310,13 @@ export async function installShell(options = {}) {
     registerInhabitants()
     const entities = installEntities({ map, world, camera, worldId, effects })
     const spawner = installSpawner({ map, world, camera, worldId, entities, effects })
+    // Arnés: `?nofauna=1` desactiva la fauna natural (spawner y
+    // comportamientos de animales) para que las pruebas de persistencia y de
+    // progresión no vean llegar huevos de gallina entre dos medidas.
+    const faunaPaused = new URLSearchParams(globalThis.location?.search ?? '').has('nofauna')
+    if (faunaPaused) {
+        try { spawner.tick = () => null } catch {}
+    }
     // Etapa V-A: habitantes autónomos sobre el EntityHost (cerebro único
     // vía setNpcBrain; suspensión regional al host de entidades).
     const npcs = installNpcs({ map, world, camera, worldId, entities, player })
