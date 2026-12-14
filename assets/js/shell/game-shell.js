@@ -562,6 +562,15 @@ export async function installShell(options = {}) {
         globalsToPublish.__commands = commands
     publishGlobals(globalsToPublish, facade)
 
+    // Exportar/importar un mundo desde la partida y desde el menú: el núcleo
+    // vive en world-store.js y aquí sólo se publica en la facade.
+    try {
+        const { installWorldTransfer } = await import('./world-store.js')
+        installWorldTransfer(facade)
+    } catch (error) {
+        console.warn('[shell] export/import de mundos no disponible:', error?.message ?? error)
+    }
+
     world[SHELL] = facade
     return facade
 }

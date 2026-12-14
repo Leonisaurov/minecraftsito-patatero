@@ -1,0 +1,111 @@
+  <h2>Vista y HUD: el mundo ocupa la pantalla</h2>
+  <p class="lead">La cámara dibujaba el mundo en un cuadrado centrado (<code>min(ancho, alto)</code>) y el resto era relleno plano: el 42 % del ancho se perdía en 16:9 y el 54 % del alto en vertical. Ahora la vista llena la pantalla con un mínimo de 7×5 teselas, el HUD se mide en unidades de tesela y la etiqueta de coordenadas de depuración ya no aparece en partida. Mismo mundo (<code>?world=debug</code>), mismo encuadre y misma resolución.</p>
+  <div class="grid">
+    <figure class="wide">
+      <div class="ba">
+        <div><img src="evidencias/v5/vista-1920x1080-antes.png" alt="Antes: Mundo en cuadrado central con hotbar gigante frente a mundo a pantalla completa"><span>Antes</span></div>
+        <div><img src="evidencias/v5/vista-1920x1080-despues.png" alt="Después: Mundo en cuadrado central con hotbar gigante frente a mundo a pantalla completa"><span>Después</span></div>
+      </div>
+      <figcaption><strong>1920×1080.</strong> Antes: mundo de 1080 px de ancho centrado, hotbar de 1550 px que tapaba el personaje y el terreno. Después: vista completa, hotbar compacta centrada y selección sólo sobre objetivos válidos.<br><a class="demo-link" href="game.html?world=debug">Abrir el mundo de pruebas</a></figcaption>
+    </figure>
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v5/vista-390x844-antes.png" alt="Antes: Vertical: mundo pequeño arriba con medio lienzo vacío frente a mundo a pantalla completa"><span>Antes</span></div>
+        <div><img src="evidencias/v5/vista-390x844-despues.png" alt="Después: Vertical: mundo pequeño arriba con medio lienzo vacío frente a mundo a pantalla completa"><span>Después</span></div>
+      </div>
+      <figcaption><strong>390×844 (vertical, móvil).</strong> Antes: el mundo ocupaba 390×390 px arriba y quedaban 454 px de relleno; las ranuras del hotbar medían 17 px. Después: 7 columnas × 16 filas visibles y HUD con suelo de tamaño en píxeles.</figcaption>
+    </figure>
+  </div>
+  <h2>Personaje animado</h2>
+  <p class="lead">El protagonista era un único sprite estático: sólo se espejaba y se le rotaba el objeto en mano. Ahora hay una hoja de 30 poses generada con <code>tools/generate_player.py</code> y una máquina de estados (<code>game/player-anim.js</code>) con cadencia ligada a la distancia recorrida, así que los pies no patinan.</p>
+  <div class="grid">
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v5/personaje-caminar-antes.png" alt="Antes: Personaje caminando: sprite fijo antes, zancada con brazos antes/después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/personaje-caminar-despues.png" alt="Después: Personaje caminando: sprite fijo antes, zancada con brazos antes/después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Caminar (4×).</strong> </figcaption>
+    </figure>
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v5/personaje-salto-antes.png" alt="Antes: Salto: pose única antes, pose de impulso después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/personaje-salto-despues.png" alt="Después: Salto: pose única antes, pose de impulso después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Salto (4×).</strong> </figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v5/personaje-idle.png" alt="Personaje en reposo con respiración sutil">
+      <figcaption><strong>Reposo (4×).</strong> </figcaption>
+    </figure>
+  </div>
+  <h2>Objetos sostenidos</h2>
+  <p class="lead">Cada categoría (bloque, herramienta larga, pieza pequeña) tiene ahora su propio pivote de agarre, ángulo y profundidad, en las dos orientaciones y durante el barrido.</p>
+  <div class="grid">
+    <figure>
+      <img src="evidencias/v5/sostenido-pico.png" alt="Pico sostenido, comparación antes/después">
+      <figcaption><strong>Pico.</strong> </figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v5/sostenido-espada.png" alt="Espada sostenida, comparación antes/después">
+      <figcaption><strong>Espada.</strong> </figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v5/sostenido-comida.png" alt="Comida en la mano, comparación antes/después">
+      <figcaption><strong>Comida.</strong> </figcaption>
+    </figure>
+  </div>
+  <h2>Texturas y materiales</h2>
+  <p class="lead">Auditoría de todos los recursos activos: los tablones leían como ladrillo, la piedra como hormigón, el tronco como barril, el icono de empanadillas era un cartel con texto y la flor medía más que el personaje. Todo se regenera con los scripts de <code>tools/</code> (Python puro, semilla fija).</p>
+  <div class="grid">
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v5/texturas-hotbar-antes.png" alt="Antes: Hotbar antes y después del redibujado de texturas"><span>Antes</span></div>
+        <div><img src="evidencias/v5/texturas-hotbar-despues.png" alt="Después: Hotbar antes y después del redibujado de texturas"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Barra rápida (2×).</strong> </figcaption>
+    </figure>
+    <figure class="wide">
+      <div class="ba">
+        <div><img src="evidencias/v5/texturas-completo-antes.png" alt="Antes: Rejilla de texturas antes y después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/texturas-completo-despues.png" alt="Después: Rejilla de texturas antes y después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Conjunto completo.</strong> </figcaption>
+    </figure>
+  </div>
+  <h2>Selección, minería y construcción</h2>
+  <p class="lead">El contorno de selección era rojo oscuro, se dibujaba también sobre aire y fuera de alcance, y el apuntado vertical iba una tesela desplazado en los bordes. Ahora hay doble trazo claro/oscuro sólo sobre objetivos válidos, pulso al cambiar de objetivo y destello rojo al rechazar una colocación, con el píxel de borde asignado a su tesela.</p>
+  <div class="grid">
+    <figure class="wide">
+      <div class="ba">
+        <div><img src="evidencias/v5/seleccion-1920x1080-antes.png" alt="Antes: Contorno de selección antes y después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/seleccion-1920x1080-despues.png" alt="Después: Contorno de selección antes y después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Contorno de objetivo.</strong> </figcaption>
+    </figure>
+  </div>
+  <h2>Mundo: subsuelo, noche y estructuras</h2>
+  <p class="lead">Cualquier túnel, cueva o pozo era un agujero al cielo: se veía el paisaje del fondo. Ahora hay pared de subsuelo, cielo nocturno con estrellas y luna, y las estructuras se leen como construcciones (cimiento, postes, techo, pozo de mina con escalera).</p>
+  <div class="grid">
+    <figure class="wide">
+      <div class="ba">
+        <div><img src="evidencias/v5/subsuelo-antes.png" alt="Antes: Hueco excavado: paisaje del fondo antes, pared de subsuelo después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/subsuelo-despues.png" alt="Después: Hueco excavado: paisaje del fondo antes, pared de subsuelo después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Hueco excavado.</strong> </figcaption>
+    </figure>
+    <figure class="wide">
+      <div class="ba">
+        <div><img src="evidencias/v5/noche-antes.png" alt="Antes: Noche: cielo plano antes, estrellas y luna después"><span>Antes</span></div>
+        <div><img src="evidencias/v5/noche-despues.png" alt="Después: Noche: cielo plano antes, estrellas y luna después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>Noche.</strong> </figcaption>
+    </figure>
+  </div>
+  <h2>Controles táctiles</h2>
+  <p class="lead">Validado por emulación CDP (no hay dispositivo Android real en esta máquina): joystick de una curva, botones de 52 px, multitáctil y sin acciones retenidas. En vertical la hotbar ya no queda debajo del cluster.</p>
+  <div class="grid">
+    <figure>
+      <img src="evidencias/v5/tactil-390x844.png" alt="Controles táctiles en pantalla vertical">
+      <figcaption><strong>Cluster táctil en 390×844.</strong> </figcaption>
+    </figure>
+  </div>

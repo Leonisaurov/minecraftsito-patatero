@@ -38,6 +38,14 @@ const SUITES = [
   ['etapa5-economy', ['tests/browser/consolidation/etapa5-economy-probe.mjs', BASE + '/']],
   ['etapa5-npcs', ['tests/browser/consolidation/etapa5-npcs-probe.mjs', BASE + '/']],
   ['etapa5-world', ['tests/browser/consolidation/etapa5-world-probe.mjs', BASE + '/']],
+  // --- Etapa V.5: suites nuevas de los frentes ---------------------------------
+  ['font-bitmap', ['tests/font-bitmap-verify.mjs', BASE + '/']],
+  ['persistence', ['tests/persistence-v5.mjs', BASE + '/']],
+  ['touch', ['tests/browser/consolidation/verify-d-touch.mjs', BASE + '/']],
+  ['feel', ['tests/browser/consolidation/b-feel-probe.mjs', BASE + '/']],
+  ['stairs', ['tests/browser/consolidation/b-stairs-probe.mjs', BASE + '/']],
+  ['combat', ['tests/browser/consolidation/b-combat-probe.mjs', BASE + '/']],
+  ['survival-feel', ['tests/browser/consolidation/b-survival-probe.mjs', BASE + '/']],
 ]
 
 function run(cmd, args, logName) {

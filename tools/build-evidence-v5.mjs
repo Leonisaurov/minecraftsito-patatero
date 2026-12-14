@@ -48,7 +48,7 @@ for (const section of manifest.sections ?? []) {
                 copy(item.compare[0], item.name.replace(/\.png$/, '-antes.png')),
                 copy(item.compare[1], item.name.replace(/\.png$/, '-despues.png')),
             ])
-            out.push(`    <figure>
+            out.push(`    <figure${item.wide ? ' class="wide"' : ''}>
       <div class="ba">
         <div><img src="evidencias/${before}" alt="Antes: ${esc(item.alt)}"><span>Antes</span></div>
         <div><img src="evidencias/${after}" alt="Después: ${esc(item.alt)}"><span>Después</span></div>
@@ -57,7 +57,7 @@ for (const section of manifest.sections ?? []) {
     </figure>`)
         } else {
             const name = await copy(item.src, item.name)
-            out.push(`    <figure>
+            out.push(`    <figure${item.wide ? ' class="wide"' : ''}>
       <img src="evidencias/${name}" alt="${esc(item.alt)}">
       <figcaption><strong>${esc(item.title)}.</strong> ${item.caption ?? ''}${item.link ? `<br><a class="demo-link" href="${esc(item.link)}">${esc(item.linkText ?? 'Abrir demo')}</a>` : ''}</figcaption>
     </figure>`)
