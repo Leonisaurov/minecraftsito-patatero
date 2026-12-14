@@ -78,7 +78,10 @@ async function main() {
     await cmds('/time set 6000')
     const tval = await exec(`__game.shell.time.value`)
     const tquery = await cmds('/time query')
-    check('/time set + shell.time + query', tval === 6000 && /6000/.test(tquery), `${tval} ${tquery}`)
+    // El reloj avanza en tiempo real (1 tick/100 ms): entre el set y la
+    // lectura puede correr alguna décima en runners lentos. Se exige
+    // ventana [6000, 6030] y que query reporte exactamente el valor leído.
+    check('/time set + shell.time + query', tval >= 6000 && tval <= 6030 && tquery.includes(String(tval)), `${tval} ${tquery}`)
 
     const gr = await cmds('/gamerule keepInventory true')
     check('/gamerule aplica la regla (fachada de supervivencia integrada)', /keepInventory = true/.test(gr), gr)
