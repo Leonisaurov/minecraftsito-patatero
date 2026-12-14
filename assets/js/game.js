@@ -16,6 +16,7 @@ import { createMiningState, resetMining, updateMining, drawCrack, drawSelection 
 import { Cord } from './ui/measures/cord.js'
 import { VISIBILITY } from './ui/View.js'
 import { installShell, resolveWorld } from './shell/game-shell.js'
+import { installHints } from './shell/hints.js'
 import { publishGlobals } from './shell/globals.js'
 import { loadFont } from './graphics/fonts.js'
 
@@ -118,10 +119,15 @@ const draw = () => {
     // camera.draw ya no pinta el contorno histórico: el único contorno es
     // drawSelection (mining.js), con filtro de alcance y objetivo válido.
     camera.draw(map)
+    // Un solo indicador a la vez: minar / colocar / interactuar / fuera de
+    // alcance se deciden en mining.js con estos campos (sin dos contornos
+    // contradiciéndose). El tile apuntado es el MISMO que usan las acciones.
     drawSelection(camera, {
         tile: camera.selected_tile,
         map,
         reachOk: selectionInReach(),
+        placeState: placementState(),
+        interactable: !!interactTargetId(),
         hidden: isUiBlocking() || !mouse.inside,
         changedAt: selectionChangedAt,
         rejectedAt: selectionRejectedAt,
@@ -146,13 +152,80 @@ const a = Cord.empty()
 // suficiente para perdonar un frame de reloj sin permitir doble salto.
 const JUMP_GRACE_MS = 90
 const SELECT_REACH = 2.5
+// Bloques cuya interacción (clic derecho) abre GUI o cambia el mundo: el
+// indicador los marca y el botón derecho NO debe colocar un bloque encima.
+// Espejo de INTERACT_LABELS de camera.js, ampliado con las GUIs de Etapa IV/V.
+const INTERACTABLE_IDS = new Set([
+    'cofre', 'trabajo', 'horno', 'bloque-comandos', 'command',
+    'puerta', 'puerta-abierta', 'palanca', 'boton', 'placa-presion',
+    'cama', 'tienda', 'colmenar', 'prensa-patata', 'fabrica',
+    'tolva', 'clasificador', 'segadora', 'conducto',
+])
 let coyoteUntil = -Infinity
 let jumpBufferUntil = -Infinity
 let coyoteConsumed = false
 let selectionChangedAt = -Infinity
 let selectionRejectedAt = -Infinity
 let lastSelectionKey = ''
+let rightWasDown = false
+let rightConsumedByGui = false
+let interactProbeAt = -Infinity
+let cachedInteractId = null
 const nowMs = () => performance.now()
+
+/** Id del bloque interactuable bajo la mira (o null). Sondeo a 200 ms. */
+const interactTargetId = () => {
+    const tile = camera.selected_tile
+    if (!tile || !selectionInReach())
+        return null
+    const now = nowMs()
+    if (now - interactProbeAt < 200)
+        return cachedInteractId
+    interactProbeAt = now
+    const id = blockIdAt(tile.x, tile.y)
+    cachedInteractId = id && INTERACTABLE_IDS.has(id) ? id : null
+    if (!cachedInteractId && entityInReach())
+        cachedInteractId = 'entidad'
+    return cachedInteractId
+}
+
+/**
+ * Estado de la celda apuntada para el indicador de COLOCACIÓN:
+ * 'valid' (aire al alcance sin solapar el cuerpo), 'invalid' (ocupada,
+ * fuera de alcance o sobre el jugador) o null (mano vacía/no aplica).
+ */
+const placementState = () => {
+    const tile = camera.selected_tile
+    if (!tile)
+        return null
+    const held = idOf(player.hand?.type)
+    if (!held || held === 'air')
+        return null
+    if (!selectionInReach())
+        return 'invalid'
+    const id = blockIdAt(tile.x, tile.y)
+    if (id && id !== 'air')
+        return null // bloque seleccionable: manda el contorno de minería
+    if (INTERACTABLE_IDS.has(id) || interactTargetId())
+        return null
+    const overlap = tile.x < player.position.x + player.size.x &&
+        tile.x + 1 > player.position.x &&
+        tile.y < player.position.y + player.size.y &&
+        tile.y + 1 > player.position.y
+    return overlap ? 'invalid' : 'valid'
+}
+
+/** El puntero está sobre una vista del overlay (aunque no bloquee el mundo). */
+const pointerOverOverlay = () => {
+    const views = globalThis.__game?.shell?.overlay?.views ?? []
+    for (const view of views) {
+        if (!view || view.visibility !== VISIBILITY.VISIBLE)
+            continue
+        if (typeof view.contains === 'function' && view.contains(mouse.x, mouse.y))
+            return true
+    }
+    return false
+}
 
 // Minería temporizada de supervivencia (game/mining.js): en creativo la
 // rotura sigue siendo instantánea vía tryAttack.
@@ -395,9 +468,9 @@ const update = dt => {
             player.look_left = true
         else if (right)
             player.look_left = false
-        // La hotbar consume el clic: el ataque por botón no debe filtrarse al
-        // mundo mientras se selecciona un slot con el ratón.
-        const overUi = !!camera.uiAt?.(new Cord(mouse.x, mouse.y))
+        // La hotbar y cualquier vista del overlay consumen el clic: ni ataque
+        // ni colocación deben filtrarse al mundo mientras se apunta una GUI.
+        const overUi = !!camera.uiAt?.(new Cord(mouse.x, mouse.y)) || pointerOverOverlay()
         const attackHeld = !suppressHeld &&
             ((!overUi && keys.mouseLeft) || is_pressed(ATTACK_KEY))
         const modeDef = survival.modeDef?.() ?? null
@@ -421,22 +494,41 @@ const update = dt => {
             if (completed)
                 player.do(Player.Action.ATTACK, camera.selected_tile, { mined: true })
         }
-        if (!suppressHeld && !overUi && keys.mouseRight &&
+        // Registro de flanco del botón derecho: la shell abre cofre/mesa/horno
+        // en su hook de 'frame'; el bucle NO debe colocar encima ese mismo frame
+        // ni repetir la interacción al soltar. La colocación continuada sigue
+        // funcionando con la pulsación mantenida sobre celdas vacías.
+        const rightDown = !!keys.mouseRight
+        if (!rightDown) {
+            rightWasDown = false
+            rightConsumedByGui = false
+        }
+        if (rightDown && !rightWasDown)
+            rightConsumedByGui = false
+        if (!suppressHeld && !overUi && !rightConsumedByGui && rightDown &&
             !tryInteractEntity() && !survival.tryEat(player)) {
             const tile = camera.selected_tile
             const beforeId = blockIdAt(tile.x, tile.y)
-            const overlap = tile.x < player.position.x + player.size.x &&
-                tile.x + 1 > player.position.x &&
-                tile.y < player.position.y + player.size.y &&
-                tile.y + 1 > player.position.y
-            if (tryInteract(player, tile)) {
-                const afterId = blockIdAt(tile.x, tile.y)
-                if (afterId !== beforeId)
-                    audioPlay('place')
-                else if (beforeId !== 'air' || overlap)
-                    // Celda ocupada o el cuerpo solapa: destello rojo breve en
-                    // el contorno para que el rechazo sea visible, no silencioso.
-                    selectionRejectedAt = nowMs()
+            // Interactuar consume el clic: ni el bucle ni el shell colocan nada,
+            // ni aunque el puntero se mueva fuera antes de soltar el botón.
+            if (beforeId && INTERACTABLE_IDS.has(beforeId)) {
+                rightWasDown = true
+                rightConsumedByGui = true
+            } else {
+                const overlap = tile.x < player.position.x + player.size.x &&
+                    tile.x + 1 > player.position.x &&
+                    tile.y < player.position.y + player.size.y &&
+                    tile.y + 1 > player.position.y
+                if (tryInteract(player, tile)) {
+                    const afterId = blockIdAt(tile.x, tile.y)
+                    if (afterId !== beforeId)
+                        audioPlay('place')
+                    else if (beforeId !== 'air' || overlap)
+                        // Celda ocupada o el cuerpo solapa: destello rojo breve
+                        // en el contorno; sin bloques no se marca rechazo.
+                        selectionRejectedAt = nowMs()
+                }
+                rightWasDown = true
             }
         }
     }
@@ -596,6 +688,11 @@ await installShell({
     worldId: session.worldId,
     seed: session.seed,
 })
+
+// V.6 frente B: pistas contextuales. Instalado DESPUÉS del shell para que la
+// fachada (__game.shell.hints) ya exista y el host pueda consultar workbench/
+// furnace/entities. La banda va en camera.ui: nunca bloquea ni roba clics.
+hook.hints = installHints({ camera, player, map, worldId: session.worldId })
 
 // Medición de la fase UI sin tocar shell/: wrapper sobre overlay.tick()
 // (attachOverlayDraw lo invoca como método, así que la propiedad manda).

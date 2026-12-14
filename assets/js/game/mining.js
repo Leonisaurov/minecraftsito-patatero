@@ -147,55 +147,99 @@ function tileScreenXY(camera, bx, by) {
 }
 
 /**
- * Contorno de selección tipo Minecraft: doble trazo negro/blanco en unidades
- * de tesela, SOLO sobre un bloque interactuable y dentro de alcance. `opts`:
- * `tile`, `map`, `reachOk`, `hidden` (puntero fuera/menú), `changedAt` (pulso
- * al cambiar de objetivo) y `rejectedAt` (destello rojo al rechazar colocar).
+ * Único indicador de objetivo (V.6 frente B). Cinco estados VISUALMENTE
+ * distintos y mutuamente excluyentes, en este orden de prioridad:
+ *   reject  → rojo intermitente (colocación rechazada / sin sitio);
+ *   invalid → rojo discontinuo (celda ocupada, solape o fuera de alcance);
+ *   interact → ámbar (cofre/horno/mesa/habitante: clic derecho abre);
+ *   valid   → cian con relleno tenue (celda vacía donde se puede colocar);
+ *   select  → negro/blanco tipo Minecraft (bloque minable/sólido al alcance).
+ * El tile es SIEMPRE el mismo que usa la acción (camera.selected_tile), así
+ * que el indicador nunca promete una celda distinta de la que se rompe/cola.
  */
 export function drawSelection(camera, opts = {}) {
     if (!camera || !camera.tile_size || !camera.offset)
         return
     const tile = opts.tile
-    if (!tile || opts.hidden || opts.reachOk === false)
+    if (!tile || opts.hidden)
         return
     const bx = Math.floor(Number(tile.x))
     const by = Math.floor(Number(tile.y))
     if (!Number.isFinite(bx) || !Number.isFinite(by))
         return
-    let block = null
-    try {
-        block = typeof opts.map?.getXY === 'function'
-            ? opts.map.getXY(bx, by) : opts.map?.get?.({ x: bx, y: by })
-    } catch {}
-    if (!block)
-        return
-    const id = idOf(block)
-    if (id === 'air' || id === 'agua')
-        return
-    // Interactuable = rompible con herramienta o sólido colacionable.
-    if (!isMineableId(id) && !isSolidBlock(block))
-        return
 
-    const { x: gx, y: gy } = tileScreenXY(camera, bx, by)
     const now = performance.now()
     const pulse = Math.exp(-Math.max(0, now - (opts.changedAt ?? -Infinity)) / 140)
     const reject = Math.exp(-Math.max(0, now - (opts.rejectedAt ?? -Infinity)) / 180)
+    const reachOk = opts.reachOk !== false
+    const place = opts.placeState
+    const interact = !!opts.interactable && reachOk
+    let inner = null
+    let fill = null
+    let dash = null
+    let mode = 'select'
+
+    if (reject > 0.05) {
+        mode = 'reject'
+        inner = `rgba(255,92,72,${(0.65 + 0.35 * reject).toFixed(3)})`
+        fill = 'rgba(255,60,40,0.13)'
+    } else if (place === 'invalid') {
+        mode = 'invalid'
+        inner = 'rgba(255,92,72,0.85)'
+        fill = 'rgba(255,60,40,0.10)'
+        dash = [0.14, 0.09]
+    } else if (interact) {
+        mode = 'interact'
+        inner = 'rgba(255,209,102,0.95)'
+        fill = 'rgba(255,190,70,0.12)'
+    } else if (!reachOk) {
+        mode = 'out-of-reach'
+        inner = 'rgba(255,120,96,0.55)'
+        fill = null
+        dash = [0.10, 0.10]
+    } else if (place === 'valid') {
+        mode = 'valid'
+        inner = 'rgba(125,227,208,0.95)'
+        fill = 'rgba(70,200,180,0.16)'
+    } else {
+        // Bloque seleccionable: igual que en V.5, sólo minable/sólido y aire
+        // nunca dibuja contorno (para eso está el estado 'valid' de colocación).
+        let block = null
+        try {
+            block = typeof opts.map?.getXY === 'function'
+                ? opts.map.getXY(bx, by) : opts.map?.get?.({ x: bx, y: by })
+        } catch {}
+        if (!block)
+            return
+        const id = idOf(block)
+        if (id === 'air' || id === 'agua')
+            return
+        if (!isMineableId(id) && !isSolidBlock(block))
+            return
+        inner = `rgba(255,255,255,${(0.72 + 0.28 * pulse).toFixed(3)})`
+    }
+
+    const { x: gx, y: gy } = tileScreenXY(camera, bx, by)
     const inset = 0.03
     ctx.save()
     ctx.translate(camera.offset.x, camera.offset.y)
     ctx.scale(camera.tile_size, camera.tile_size)
     ctx.lineJoin = 'miter'
-    // Trazo exterior negro y trazo interior claro: legible sobre tierra,
-    // piedra, nieve o hierba sin depender del color del bloque.
+    if (fill) {
+        ctx.fillStyle = fill
+        ctx.fillRect(gx + inset, gy + inset, 1 - inset * 2, 1 - inset * 2)
+    }
     ctx.lineWidth = 0.055 + 0.02 * pulse
     ctx.strokeStyle = '#14100c'
     ctx.strokeRect(gx + inset, gy + inset, 1 - inset * 2, 1 - inset * 2)
-    ctx.lineWidth = 0.03 + 0.012 * pulse
-    ctx.strokeStyle = reject > 0.05
-        ? `rgba(255,92,72,${(0.65 + 0.35 * reject).toFixed(3)})`
-        : `rgba(255,255,255,${(0.72 + 0.28 * pulse).toFixed(3)})`
+    if (dash)
+        ctx.setLineDash(dash)
+    ctx.lineWidth = mode === 'select' ? 0.03 + 0.012 * pulse : 0.045
+    ctx.strokeStyle = inner
     ctx.strokeRect(gx + inset, gy + inset, 1 - inset * 2, 1 - inset * 2)
     ctx.restore()
+    // Exponer el estado para arneses de indicadores (sin tocar camera.js).
+    try { camera.__selectionMode = mode } catch {}
 }
 
 /**
