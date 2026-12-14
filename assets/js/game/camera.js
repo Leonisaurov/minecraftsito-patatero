@@ -403,11 +403,9 @@ export class Camera extends Entity {
                         }
                     }
                 }
-                if (this.selected_tile.x != bx || this.selected_tile.y != by)
-                    continue
-                ctx.strokeStyle = 'firebrick'
-                ctx.lineWidth = 0.03
-                ctx.strokeRect(x, y, 1, 1)
+                // El contorno de selección lo dibuja `game/mining.js:drawSelection`
+                // (trazo doble claro/oscuro, solo sobre objetivos válidos y
+                // dentro de alcance). Aquí ya no se pinta nada.
             }
         }
         ctx.restore()
