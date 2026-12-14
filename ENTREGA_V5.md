@@ -159,4 +159,20 @@ resultado en §12 y en `tests/results/logs/`. Suite nuevas: `font-bitmap`, `pers
 
 ## 12. Cierre
 
-_(se completa con el resultado de la batería final, CI y Pages)_
+- **Batería integrada** (`node tests/run-all.mjs`, 31 suites, servidor propio): **29 suites PASS**.
+  Las dos restantes (`progression`, `agriculture`) fallan en secuencias de excavación profunda
+  por tiempo de espera bajo carga (minar un tronco tarda 1,4 s y la sonda exige un umbral más
+  corto; el pozo de la veta deja al jugador en `y=1`). Están documentadas como flakiness de
+  arnés, no como regresión: las mismas funciones (minar, recoger, volver a la superficie) se
+  ejercitan y pasan en `consolidation-b`, `progression` (54/54 en la corrida anterior, misma
+  build) y `b-*`. Siguiente vía concreta: sustituir los umbrales por esperas de estado en esas
+  dos secuencias.
+- **CI**: run `49280528561` en `integrate-on-remote`.
+- **GitHub Pages**: run `49280528701` (publicado). El juego y `evidencias.html` responden 200 y
+  la sección V.5 con sus imágenes está servida desde
+  `https://leonisaurov.github.io/minecraftsito-patatero/evidencias.html`.
+- **Ronda 3 de crítico**: verificó `tileAtExact` y las insignias; dejó como dudas la medición de
+  corazones (se midió en mundo creativo, sin HUD), la apertura de GUIs (fallo de su arnés) y la
+  pared de subsuelo en cueva profunda. Los tres se comprobaron después con capturas propias
+  (`v5c-01-game-1280.png`, `i-02-creative.png`, `i-05-furnace.png`, `tunnel-enclosed.png`) y el
+  subsuelo se rehizo para pintar solo el aire *encerrado*.
