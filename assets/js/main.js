@@ -13,6 +13,10 @@ import { MENU_THEME, MenuPanel, labelProps, buttonProps } from './ui/MenuTheme.j
 import MenuButton from './ui/MenuButton.js'
 import { worlds, settings, NAME_MAX } from './shell/worlds.js'
 import { exportWorld, importWorld } from './shell/world-store.js'
+import {
+    ZOOM_MODES, ZOOM_LABELS, ZOOM_SETTINGS, detectPlatform,
+    CUSTOM_SCALE_MIN, CUSTOM_SCALE_MAX,
+} from './game/zoom.js'
 import { publishGlobals } from './shell/globals.js'
 import * as modsModule from './shell/mods.js'
 import { loadFont } from './graphics/fonts.js'
@@ -471,6 +475,50 @@ function optionsScreen() {
         0.1, v => `${Math.round(v * 100)} %`))
     view.addView(label('Silenciar efectos', 490, 28, 18, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
     view.addView(optionRow('muteSfx', [[false, 'No'], [true, 'Sí']], 150))
+
+    // Zoom (V.6, frente D): cinco presets + escala continua. Se edita la
+    // plataforma actual (móvil o escritorio); cada una guarda la suya, así que
+    // cambiar el zoom en el móvil no toca el del ordenador.
+    const platform = detectPlatform(settings.get())
+    const zoomKeys = ZOOM_SETTINGS[platform]
+    const zoomMode = () => settings.get()[zoomKeys.mode] ?? 'normal'
+    const zoomScale = () => settings.get()[zoomKeys.scale] ?? 1
+    view.addView(label(`Zoom (${platform === 'mobile' ? 'móvil' : 'escritorio'})`,
+        490, 28, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
+    const zoomRow = new LinearLayout({
+        size: new Cord(490, 40),
+        orientation: ORIENTATION.HORIZONTAL,
+        gap: 6,
+        align: [ALIGN.CENTER_HORIZONTAL],
+    })
+    for (const mode of ZOOM_MODES) {
+        const b = button(ZOOM_LABELS[mode], 92, 40, () => {
+            settings.set({ [zoomKeys.mode]: mode })
+            render()
+        })
+        b.bind('bgcolor', () => Color.from(zoomMode() === mode ? MENU_THEME.buttonOn : BTN_BG))
+        zoomRow.addView(b)
+    }
+    view.addView(zoomRow)
+    const scaleRow = new LinearLayout({
+        size: new Cord(490, 40),
+        orientation: ORIENTATION.HORIZONTAL,
+        gap: 10,
+        align: [ALIGN.CENTER_HORIZONTAL, ALIGN.CENTER_VERTICAL],
+    })
+    const scaleLabel = label(`Escala personalizada: ${Math.round(zoomScale() * 100)} %`,
+        320, 40, 18, MENU_THEME.text, [ALIGN.CENTER_VERTICAL])
+    const scaleStep = delta => () => {
+        const next = Math.min(CUSTOM_SCALE_MAX, Math.max(CUSTOM_SCALE_MIN,
+            Math.round((zoomScale() + delta) * 100) / 100))
+        settings.set({ [zoomKeys.scale]: next, [zoomKeys.mode]: 'custom' })
+        render()
+    }
+    scaleRow.addView(scaleLabel)
+    scaleRow.addView(button('−', 60, 40, scaleStep(-0.1)))
+    scaleRow.addView(button('+', 60, 40, scaleStep(0.1)))
+    view.addView(scaleRow)
+
     view.addView(button('Volver', 220, 48, () => navigate('main'), BTN_BG, true))
     return view
 }

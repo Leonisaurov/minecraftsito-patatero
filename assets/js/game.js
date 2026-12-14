@@ -17,6 +17,7 @@ import { Cord } from './ui/measures/cord.js'
 import { VISIBILITY } from './ui/View.js'
 import { installShell, resolveWorld } from './shell/game-shell.js'
 import { installHints } from './shell/hints.js'
+import { applyZoom } from './game/zoom.js'
 import { publishGlobals } from './shell/globals.js'
 import { loadFont } from './graphics/fonts.js'
 
@@ -693,6 +694,11 @@ await installShell({
 // fachada (__game.shell.hints) ya exista y el host pueda consultar workbench/
 // furnace/entities. La banda va en camera.ui: nunca bloquea ni roba clics.
 hook.hints = installHints({ camera, player, map, worldId: session.worldId })
+
+// V.6 frente D: el zoom guardado se aplica al ENTRAR en partida. `Camera.resize`
+// corre antes de que exista `__settings` (installShell), así que sin esta
+// llamada el modo guardado no se veía hasta cambiar el zoom a mano.
+applyZoom()
 
 // Medición de la fase UI sin tocar shell/: wrapper sobre overlay.tick()
 // (attachOverlayDraw lo invoca como método, así que la propiedad manda).
