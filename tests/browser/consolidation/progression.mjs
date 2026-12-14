@@ -67,6 +67,11 @@ const snap = async f => {
  *  reintenta si el tile seleccionado no coincide: tileAt usa la posición de
  *  la cámara de ESE frame, así que un cálculo con cámara en movimiento falla. */
 async function mouseTile(tile) {
+  // Etapa V: cerrar vistas que un habitante pudiera haber abierto (el
+  // diálogo bloquea el mundo y congela la mira).
+  await page(`(() => { for (const v of window.__P.shell.overlay?.views ?? [])
+    if (v?.isOpen && typeof v.hide === 'function') v.hide()
+    return true })()`).catch(() => {})
   await waitUntil(() => page(`(() => { const c = window.__P.camera, p = window.__P.player.position
     return Math.abs(c.position.x - p.x) < 0.08 && Math.abs(c.position.y - p.y) < 0.08 })()`),
     15000, 'cámara asentada').catch(() => {})
@@ -238,7 +243,14 @@ async function returnToSurface(surfX, surfY, timeoutMs = 60000) {
 }
 
 // ---------- arranque: mundo real nuevo (perfil limpio, sin debug) ----------
-await launch({ url: 'about:blank', width: 1280, height: 720 })
+// Etapa V: aislamiento del arnés frente a las sistemas nuevas (escaneo de
+// estructuras y cerebros de habitantes) que alteran el terreno primitivo
+// que esta sonda comprueba. No cambia el juego en partidas normales.
+import { mkdtempSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+const probeProfile = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/progression-profile-'))
+await launch({ url: 'about:blank', width: 1280, height: 720, profile: probeProfile })
 await navigate(`${BASE}/game.html`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
@@ -283,6 +295,12 @@ check('mundo real nuevo: bolsa vacía y mano vacía', boot.total === 0 && (boot.
   `world=${boot.worldId} total=${boot.total} hand=${boot.hand} mode=${boot.mode}`)
 check('arranca en supervivencia (minería temporizada)', boot.mode === 'survival', String(boot.mode))
 const WORLD_ID = boot.worldId
+const isolate = () => page(`(() => { const sh = globalThis.__game.shell
+  sh.structures?.setAutoScan?.(false)
+  sh.npcs?.setPaused?.(true)
+  if (sh.entities?.host) sh.entities.host.update = () => {}
+  return true })()`)
+await isolate()
 await snap(`${OUT}/01-superficie.png`)
 
 // ---------- minar troncos a mano (ratón mantenido) ----------
@@ -805,6 +823,7 @@ await snap(`${OUT}/08-antes-de-recargar.png`)
 await navigate(`${BASE}/game.html?world=${WORLD_ID}`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.workbench)`, 25000)
 await sleep(900)
+await isolate()
 const afterReload = await page(`(() => {
   const shell = globalThis.__game.shell
   const idAt = (x, y) => shell.map.getXY(x, y)?.name ?? shell.map.getXY(x, y)?.id
@@ -1187,6 +1206,7 @@ await sleep(1000)
 await navigate(`${BASE}/game.html?world=${WORLD_ID}`)
 await waitFor(`Boolean(globalThis.__game?.shell?.survival && globalThis.__game?.shell?.chest)`, 25000)
 await sleep(900)
+await isolate()
 const ghostAfter = await page(`(async () => {
   const shell = globalThis.__game.shell
   const inv = shell.player.inventory
