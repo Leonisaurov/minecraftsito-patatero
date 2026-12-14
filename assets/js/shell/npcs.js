@@ -22,7 +22,7 @@ import { keys } from '../inputs.js'
 import { BLOCKS } from '../graphics/game_assets.js'
 import { Cord } from '../ui/measures/cord.js'
 import { FOODS } from '../game/blocks.js'
-import { findPath, standable, groundBelow } from '../game/nav.js'
+import { findPath, standable, groundBelow, isLadderAt } from '../game/nav.js'
 import {
     PATATERO_TYPE, DEFAULT_PROFESSION, makeNpcData, ensureNpcData,
     registerInhabitants, setNpcBrain, countInStacks, addToStacks, takeFromStacks,
@@ -134,6 +134,7 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
         const nav = state.nav ??= { path: null, wi: 0, key: '', replans: 0, lastDist: Infinity, stuckT: 0, status: 'moving' }
         if (arrived) {
             inst.vx = 0
+            if (inst.climbing) { inst.climbing = false; inst.vy = 0 }
             nav.status = 'arrived'
             return 'arrived'
         }
@@ -150,6 +151,7 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
             const path = cachedPath(from, target)
             if (!path) {
                 inst.vx = 0
+                if (inst.climbing) { inst.climbing = false; inst.vy = 0 }
                 nav.status = 'blocked'
                 return 'blocked'
             }
@@ -167,6 +169,7 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
                 return navStep(inst, state, npc, tx, ty, dt, speedMul)
             }
             inst.vx = 0
+            if (inst.climbing) { inst.climbing = false; inst.vy = 0 }
             nav.status = 'failed'
             nav.path = null
             return 'failed'
@@ -186,9 +189,25 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
         const slow = isFinal ? Math.min(1, Math.max(0.35, Math.abs(dx) * 1.2)) : 1
         inst.vx = Math.abs(dx) < 0.08 ? 0 : Math.sign(dx) * speed * slow
         const curCell = cellOf(inst)
-        if (wp.y > curCell.y && inst.on_ground) {
-            inst.vy = wp.x === curCell.x && wp.y > curCell.y + 0 ? LADDER_VY : JUMP_VY
-            if (wp.x !== curCell.x)
+        const vertical = wp.x === curCell.x && wp.y !== curCell.y
+        const ladderColumn = isLadderAt(theMap,curCell.x, curCell.y) ||
+            isLadderAt(theMap,curCell.x, curCell.y + 1) ||
+            isLadderAt(theMap,wp.x, wp.y)
+        // Entrar en la columna de escalera también es trepar: sin intención
+        // previa el cuerpo chocaría con el listón (es sólido) antes de subir.
+        const enteringLadder = !vertical && wp.x !== curCell.x &&
+            (isLadderAt(theMap,wp.x,wp.y) || isLadderAt(theMap,wp.x,wp.y+1)) &&
+            wp.y >= curCell.y
+        if ((vertical && ladderColumn) || enteringLadder) {
+            // Subida/bajada por escalera de mano: velocidad constante en la
+            // columna, sin teletransporte. El host suspende la gravedad mientras
+            // `climbing` esté activo y el cuerpo siga dentro de la escalera.
+            inst.climbing = true
+            inst._climbDir = Math.sign(wp.y - curCell.y) || 1
+            inst.vy = LADDER_VY * inst._climbDir
+        } else {
+            if (inst.climbing && !vertical) { inst.climbing = false; inst.vy = 0 }
+            if (wp.y > curCell.y && inst.on_ground)
                 inst.vy = JUMP_VY
         }
         nav.status = 'moving'

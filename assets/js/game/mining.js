@@ -10,7 +10,7 @@
  * {mined:true})`.
  */
 import { ctx } from "../canvas.js"
-import { idOf, hardnessFor, isMineableId, toolSpeedFor } from "./blocks.js"
+import { idOf, hardnessFor, isMineableId, isSolidBlock, toolSpeedFor } from "./blocks.js"
 
 export function createMiningState() {
     return { key: null, progress: 0, needed: 0, blockId: null, x: null, y: null }
@@ -125,19 +125,14 @@ function seeded(seedText) {
 }
 
 /**
- * Dibuja la grieta (5 etapas) sobre el tile en pantalla. Replica la
- * matemática de `Camera.draw`: `normalize(offset, tile_size)` + el
- * `translate` dependiente de `camera.position` y el bucle
- * `by = ry - y + tile_offset`, de donde la celda del tile es
- * `gx = bx - rx + tile_offset`, `gy = ry - by + tile_offset`.
+ * Matemática compartida con `Camera.draw`: `normalize(offset, tile_size)` +
+ * `translate` por la parte fraccionaria de la cámara. Devuelve la esquina
+ * inferior-izquierda del tile en unidades de tesela (ya dentro del transform).
+ * Un único punto para grieta y contorno: si cambia la cámara, cambia aquí.
  */
-export function drawCrack(state, camera) {
-    if (!state || !camera || !state.key || !(state.progress > 0))
-        return
-    const bx = state.x, by = state.y
-    if (bx == null || by == null || !camera.tile_size || !camera.offset)
-        return
+function tileScreenXY(camera, bx, by) {
     const px = camera.position.x
+    const py = camera.position.y
     let tx
     if (px < 0) {
         const p = -px % 1
@@ -145,10 +140,75 @@ export function drawCrack(state, camera) {
     } else {
         tx = -px % 1
     }
-    const rx = Math.floor(px)
-    const ry = Math.floor(camera.position.y)
-    const gx = bx - rx + (camera.tile_offset_x ?? camera.tile_offset) + tx
-    const gy = ry - by + camera.tile_offset + (camera.position.y % 1)
+    return {
+        x: bx - Math.floor(px) + (camera.tile_offset_x ?? camera.tile_offset) + tx,
+        y: Math.floor(py) - by + camera.tile_offset + (py % 1),
+    }
+}
+
+/**
+ * Contorno de selección tipo Minecraft: doble trazo negro/blanco en unidades
+ * de tesela, SOLO sobre un bloque interactuable y dentro de alcance. `opts`:
+ * `tile`, `map`, `reachOk`, `hidden` (puntero fuera/menú), `changedAt` (pulso
+ * al cambiar de objetivo) y `rejectedAt` (destello rojo al rechazar colocar).
+ */
+export function drawSelection(camera, opts = {}) {
+    if (!camera || !camera.tile_size || !camera.offset)
+        return
+    const tile = opts.tile
+    if (!tile || opts.hidden || opts.reachOk === false)
+        return
+    const bx = Math.floor(Number(tile.x))
+    const by = Math.floor(Number(tile.y))
+    if (!Number.isFinite(bx) || !Number.isFinite(by))
+        return
+    let block = null
+    try {
+        block = typeof opts.map?.getXY === 'function'
+            ? opts.map.getXY(bx, by) : opts.map?.get?.({ x: bx, y: by })
+    } catch {}
+    if (!block)
+        return
+    const id = idOf(block)
+    if (id === 'air' || id === 'agua')
+        return
+    // Interactuable = rompible con herramienta o sólido colacionable.
+    if (!isMineableId(id) && !isSolidBlock(block))
+        return
+
+    const { x: gx, y: gy } = tileScreenXY(camera, bx, by)
+    const now = performance.now()
+    const pulse = Math.exp(-Math.max(0, now - (opts.changedAt ?? -Infinity)) / 140)
+    const reject = Math.exp(-Math.max(0, now - (opts.rejectedAt ?? -Infinity)) / 180)
+    const inset = 0.03
+    ctx.save()
+    ctx.translate(camera.offset.x, camera.offset.y)
+    ctx.scale(camera.tile_size, camera.tile_size)
+    ctx.lineJoin = 'miter'
+    // Trazo exterior negro y trazo interior claro: legible sobre tierra,
+    // piedra, nieve o hierba sin depender del color del bloque.
+    ctx.lineWidth = 0.055 + 0.02 * pulse
+    ctx.strokeStyle = '#14100c'
+    ctx.strokeRect(gx + inset, gy + inset, 1 - inset * 2, 1 - inset * 2)
+    ctx.lineWidth = 0.03 + 0.012 * pulse
+    ctx.strokeStyle = reject > 0.05
+        ? `rgba(255,92,72,${(0.65 + 0.35 * reject).toFixed(3)})`
+        : `rgba(255,255,255,${(0.72 + 0.28 * pulse).toFixed(3)})`
+    ctx.strokeRect(gx + inset, gy + inset, 1 - inset * 2, 1 - inset * 2)
+    ctx.restore()
+}
+
+/**
+ * Dibuja la grieta (5 etapas) sobre el tile en pantalla. Usa el mismo
+ * mapeo que el contorno (`tileScreenXY`), espejo del de `Camera.draw`.
+ */
+export function drawCrack(state, camera) {
+    if (!state || !camera || !state.key || !(state.progress > 0))
+        return
+    const bx = state.x, by = state.y
+    if (bx == null || by == null || !camera.tile_size || !camera.offset)
+        return
+    const { x: gx, y: gy } = tileScreenXY(camera, bx, by)
 
     const stage = Math.min(4, Math.floor(state.progress * 5))
     const lines = stage + 1

@@ -91,14 +91,59 @@ function jsonClone(value, fallback) {
     }
 }
 
-/** ¿El AABB [x,x+w]×[y,y+h] toca algún sólido? Mismo inset que Entity. */
-function bodyBlocked(map, x, y, w, h) {
+/** Las escaleras son sólidas para el jugador, pero un habitante que las
+ *  usa debe poder atravesarlas: el bloque es el "raíl" que escala. */
+const isLadderAt = (map, x, y) => {
+    try {
+        const b = typeof map?.getXY === 'function' ? map.getXY(x, y) : map?.get?.({ x, y })
+        return idOf(b) === 'ladder'
+    } catch { return false }
+}
+
+/** ¿El AABB [x,x+w]×[y,y+h] toca algún sólido? Mismo inset que Entity.
+ *  `allowLadder` ignora las escaleras: sólo lo activa el host cuando el
+ *  cuerpo está dentro/de un lado de una columna de escalera. */
+function bodyBlocked(map, x, y, w, h, allowLadder = false) {
     for (let ty = Math.floor(y + EPS); ty <= Math.floor(y + h - EPS); ty++) {
         for (let tx = Math.floor(x + EPS); tx <= Math.floor(x + w - EPS); tx++) {
+            // La escalera es sólida para el tránsito normal (el demo la usa
+            // como suelo del pozo): sólo se atraviesa cuando el habitante
+            // está trepando de verdad, con intención vertical activa.
+            if (allowLadder && isLadderAt(map, tx, ty))
+                continue
             if (isSolidAt(map, tx, ty))
                 return true
         }
     }
+    return false
+}
+
+const CLIMB_SPEED = 4
+/** ¿Hay escalera en alguna columna que el cuerpo toca (o justo debajo)? */
+function ladderNear(map, inst) {
+    if (!map)
+        return false
+    const x0 = Math.floor(inst.position.x + EPS)
+    const x1 = Math.floor(inst.position.x + inst.size.x - EPS)
+    const y0 = Math.floor(inst.position.y + EPS) - 1
+    const y1 = Math.floor(inst.position.y + inst.size.y - EPS)
+    for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++)
+            if (isLadderAt(map, x, y))
+                return true
+    return false
+}
+
+/** ¿Hay escalera en la columna que ocupa el cuerpo (o justo debajo)? */
+function ladderUnder(map, inst) {
+    if (!map)
+        return false
+    const cx = Math.floor(inst.position.x + inst.size.x / 2)
+    const fy = Math.floor(inst.position.y + EPS)
+    const hy = Math.floor(inst.position.y + inst.size.y - EPS)
+    for (let y = fy - 1; y <= hy; y++)
+        if (isLadderAt(map, cx, y))
+            return true
     return false
 }
 
@@ -839,7 +884,13 @@ export class EntityHost {
                 if (Number.isFinite(m) && m > 0)
                     gravityMul = m
             } catch {}
-            inst.velocity.y -= finiteOr(def.gravity, 22) * gravityMul * h
+            // En escalera la gravedad se suspende: la IA fija vy=±CLIMB_SPEED
+            // y el host lo mantiene hasta llegar al waypoint. Sin esto, un
+            // impulso de 4 moría en ~0.18 s y la entidad volvía a caer.
+            const onLadder = !!inst.climbing && ladderUnder(this.map, inst)
+            const allowLadder = onLadder || (!!inst.climbing && ladderNear(this.map, inst))
+            if (!onLadder)
+                inst.velocity.y -= finiteOr(def.gravity, 22) * gravityMul * h
             // Comportamiento registrado: IA a 4 Hz escalonada por uid (la
             // física sigue cada frame; entre ticks manda el vx escrito).
             inst._iaAcc = (inst._iaAcc ?? 0) + h
@@ -869,6 +920,10 @@ export class EntityHost {
             this.callHandler(def, 'onUpdate', inst, { dt: h })
             if (this.byUid.get(inst.uid) !== inst)
                 continue
+            if (onLadder) {
+                inst.velocity.y = (inst._climbDir ?? 1) * CLIMB_SPEED
+                inst.on_ground = false
+            }
             // Cap absoluto: def es la entry viva del registro y un mod puede
             // mutar def.speed tras registrarse; sin techo, el tope de 240
             // sub-steps dejaba pasos >0.25 y volvía el tunneling.
@@ -891,7 +946,7 @@ export class EntityHost {
                     // X con la Y aún no integrada (orden de Entity.update).
                     inst.position.x += inst.velocity.x * sdt
                     if (inst.velocity.x !== 0 &&
-                        bodyBlocked(this.map, inst.position.x, inst.position.y, inst.size.x, inst.size.y)) {
+                        bodyBlocked(this.map, inst.position.x, inst.position.y, inst.size.x, inst.size.y, allowLadder)) {
                         const w = inst.size.x
                         inst.position.x = inst.velocity.x > 0
                             ? Math.floor(inst.position.x + w - EPS) - w
@@ -900,7 +955,7 @@ export class EntityHost {
                         inst.hitWall = true
                     }
                     inst.position.y += inst.velocity.y * sdt
-                    if (bodyBlocked(this.map, inst.position.x, inst.position.y, inst.size.x, inst.size.y)) {
+                    if (bodyBlocked(this.map, inst.position.x, inst.position.y, inst.size.x, inst.size.y, allowLadder)) {
                         if (inst.velocity.y <= 0) {
                             inst.position.y = Math.floor(inst.position.y + EPS) + 1
                             inst.on_ground = true
@@ -916,7 +971,7 @@ export class EntityHost {
                 // En reposo exacto sobre el suelo el AABB no penetra y el
                 // bucle anterior alternaba on_ground a cada sub-step: el
                 // estado asentado es "sólido justo bajo los pies".
-                inst.on_ground = bodyBlocked(this.map, inst.position.x, inst.position.y - 0.02, inst.size.x, inst.size.y)
+                inst.on_ground = !onLadder && bodyBlocked(this.map, inst.position.x, inst.position.y - 0.02, inst.size.x, inst.size.y)
             } else {
                 inst.position.x += inst.velocity.x * h
                 inst.position.y += inst.velocity.y * h
