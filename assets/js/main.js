@@ -12,6 +12,7 @@ import { InputView } from './ui/InputView.js'
 import { MENU_THEME, MenuPanel, labelProps, buttonProps } from './ui/MenuTheme.js'
 import MenuButton from './ui/MenuButton.js'
 import { worlds, settings, NAME_MAX } from './shell/worlds.js'
+import { exportWorld, importWorld } from './shell/world-store.js'
 import { publishGlobals } from './shell/globals.js'
 import * as modsModule from './shell/mods.js'
 import { loadFont } from './graphics/fonts.js'
@@ -130,6 +131,110 @@ function startWorld(id) {
 
 let renameTarget = null
 
+/* -------------------------------------------------------------------------
+ * Exportar / importar mundos (§19). En V.5 los botones no hacían nada:
+ * «Exportar» descartaba la cadena JSON que devuelve exportWorld() e
+ * «Importar» llamaba a importWorld('') —siempre «JSON inválido»— una vez por
+ * mundo. Ahora la exportación descarga un archivo real (con copia al
+ * portapapeles como respaldo) y la importación abre un selector de archivo,
+ * informa del resultado y nunca sobrescribe: importar dos veces el mismo
+ * archivo crea una copia con id propio.
+ * ---------------------------------------------------------------------- */
+let statusText = ''
+let statusTone = 'info'
+let statusTimer = null
+let statusView = null
+
+function setStatus(text, tone = 'info') {
+    statusText = text
+    statusTone = tone
+    if (statusView)
+        statusView.set_text(text)
+    clearTimeout(statusTimer)
+    statusTimer = setTimeout(() => {
+        statusText = ''
+        if (statusView)
+            statusView.set_text('')
+    }, 6000)
+}
+
+const statusColor = () => statusTone === 'error' ? MENU_THEME.buttonDanger
+    : statusTone === 'ok' ? MENU_THEME.title : MENU_THEME.textSoft
+
+function downloadText(filename, text) {
+    try {
+        const blob = new Blob([text], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = filename
+        a.style.position = 'fixed'
+        a.style.left = '-9999px'
+        document.body.appendChild(a)
+        a.click()
+        setTimeout(() => { URL.revokeObjectURL(url); a.remove() }, 1500)
+        return true
+    } catch {
+        return false
+    }
+}
+
+const fileSafe = name => String(name ?? 'mundo')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'mundo'
+
+/** Exporta un mundo y deja el JSON en el portapapeles como respaldo. */
+async function doExportWorld(world) {
+    const json = exportWorld(world.id)
+    if (!json) {
+        setStatus('No se pudo exportar este mundo', 'error')
+        return null
+    }
+    const ok = downloadText(`${fileSafe(world.name)}.mcpworld.json`, json)
+    try { await navigator.clipboard?.writeText?.(json) } catch { /* sin permiso: el archivo basta */ }
+    setStatus(ok
+        ? `Mundo «${world.name}» exportado (${Math.round(json.length / 1024)} KB)`
+        : 'Exportado, pero el navegador bloqueó la descarga: copia el portapapeles', ok ? 'ok' : 'error')
+    return json
+}
+
+/** Importa el texto de un archivo de mundo; informa y repinta la lista. */
+function doImportWorldText(text) {
+    const result = importWorld(text)
+    if (!result?.ok) {
+        setStatus(`Importación rechazada: ${result?.error ?? 'error desconocido'}`, 'error')
+        return result
+    }
+    const name = worlds.list().find(w => w.id === result.id)?.name ?? result.id
+    setStatus(`Mundo «${name}» importado como copia (${result.keys} datos)`, 'ok')
+    render()
+    return result
+}
+
+function pickWorldFile() {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = '.json,application/json,.mcpworld'
+    input.style.position = 'fixed'
+    input.style.left = '-9999px'
+    document.body.appendChild(input)
+    input.addEventListener('change', () => {
+        const file = input.files?.[0]
+        if (!file) { input.remove(); return }
+        const reader = new FileReader()
+        reader.onload = () => {
+            input.remove()
+            doImportWorldText(String(reader.result ?? ''))
+        }
+        reader.onerror = () => {
+            input.remove()
+            setStatus('No se pudo leer el archivo', 'error')
+        }
+        reader.readAsText(file)
+    })
+    input.click()
+}
+
 /**
  * Botón de confirmación en dos clics: el primero arma (cambia el rótulo),
  * el segundo ejecuta. Sin esto, "Eliminar" borraba un mundo al primer toque
@@ -198,13 +303,13 @@ function worldRow(world) {
         worlds.remove(world.id)
         render()
     }))
-    // El Frente A publica estas acciones en `__game.shell`. Mientras no estén,
-    // los botones no existen: nunca un botón que no hace nada.
+    // El Frente A publica estas acciones en `__game.shell`. En el menú se usan
+    // los módulos directamente: exportWorld descarga un archivo real y el
+    // importador abre el selector de archivo (Q-V6-0xx, §19).
     const shell = globalThis.__game?.shell
-    if (typeof shell?.exportWorld === 'function')
-        actions.addView(button('Exportar', 120, 44, () => shell.exportWorld(world.id)))
-    if (typeof shell?.importWorld === 'function')
-        actions.addView(button('Importar', 120, 44, () => shell.importWorld('')))
+    const exportFn = typeof shell?.exportWorld === 'function'
+        ? () => shell.exportWorld(world.id) : () => doExportWorld(world)
+    actions.addView(button('Exportar', 120, 44, exportFn))
     row.addView(actions)
     return row
 }
@@ -224,8 +329,12 @@ function playScreen() {
     else
         scroll.addView(label('Todavía no hay mundos. ¡Crea el primero!', 660, 60, 20, MENU_THEME.textSoft, [ALIGN.CENTER_HORIZONTAL]))
     view.addView(scroll)
+    // Estado de exportación/importación: una línea, sin ventanas encima.
+    statusView = label(statusText, 700, 26, 16, statusColor(), [ALIGN.CENTER_HORIZONTAL])
+    view.addView(statusView)
     view.addView(buttonRow([
         button('Crear mundo', 220, 48, () => navigate('create'), BTN_BG, true),
+        button('Importar', 180, 48, pickWorldFile, MENU_THEME.buttonAlt),
         button('Volver', 160, 48, () => navigate('main')),
     ]))
     return view
@@ -479,6 +588,11 @@ publishGlobals({
         render,
         navigate,
         get screen() { return screen },
+        // §19: superficie para verificar exportación/importación reales.
+        exportWorld: doExportWorld,
+        importWorld: doImportWorldText,
+        get status() { return statusText },
+        setStatus,
     },
 }, MENU_OWNER)
 

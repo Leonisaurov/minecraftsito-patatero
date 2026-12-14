@@ -4,6 +4,7 @@ import { getRegistries } from '../mods/api.js'
 import { edits } from './edits.js'
 import {
     readWorlds, writeWorlds, exists as worldExists, WORLDS_KEY,
+    exportWorld, importWorld, purgeWorldData,
 } from './world-store.js'
 import {
     readVersioned, writeVersioned, registerSchema, watchStorage, readRaw,
@@ -256,6 +257,10 @@ export const worlds = {
         if (!ok)
             return false
         edits.clear(id) // cancela el debounce y borra el delta ya persistido
+        // El resto de subsistemas (supervivencia, hornos, cofres, mesas,
+        // circuitos, entidades, habitantes, granjas, marcadores, inventario)
+        // también se van: dejarlos era una fuga de cuota (Q-V6-0xx).
+        purgeWorldData(id)
         return true
     },
 

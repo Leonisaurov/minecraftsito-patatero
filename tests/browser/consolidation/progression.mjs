@@ -592,7 +592,7 @@ for (let step = 0; step < 40; step++) {
     return { tx, ty, id: b?.name ?? b?.id } })()`)
   if (bodyTile.id && bodyTile.id !== 'air' && bodyTile.id !== 'agua' && bodyTile.ty !== st.ty) {
     if (cobbleHandMs != null) await page(`window.__P.selectId('pico')`)
-    const rb = await mineTile(bodyTile, 20000).catch(() => ({ ok: false }))
+    const rb = await mineTile({ x: bodyTile.tx, y: bodyTile.ty }, 20000).catch(() => ({ ok: false }))
     console.log(`DIAG escalera tile-cuerpo ${bodyTile.id}@${bodyTile.tx},${bodyTile.ty}: ${JSON.stringify(rb)}`)
     if (bodyTile.id === 'cobblestone' && cobbleHandMs == null) cobbleHandMs = rb.ok ? rb.ms : cobbleHandMs
   }

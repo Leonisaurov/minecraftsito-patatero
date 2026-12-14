@@ -145,12 +145,23 @@ export function importWorld(text) {
         if (typeof suffix !== 'string' || !/^[a-z0-9-]+$/.test(suffix) || typeof raw !== 'string')
             return { ok: false, error: `entrada data inválida: ${suffix}` }
     }
-    const state = readWorlds()
-    if (!state || !Array.isArray(state.worlds))
-        return { ok: false, error: 'registro de mundos no legible' }
     const declared = readVersioned(WORLDS_KEY)
     if (declared.status === 'future')
         return { ok: false, error: 'registro de mundos en versión futura' }
+    let state = readWorlds()
+    if (!state || !Array.isArray(state.worlds)) {
+        // Un perfil LIMPIO no tiene la clave de mundos todavía: importar ahí
+        // tiene que funcionar (antes devolvía «registro no legible» y hacía
+        // imposible restaurar una copia en un navegador nuevo — Q-V6-0xx, §19).
+        // Sólo se rechaza si la clave existe y está corrupta: nunca se
+        // sobrescribe un registro ilegible.
+        if (declared.status === 'corrupt')
+            return { ok: false, error: 'registro de mundos corrupto: no se sobrescribe' }
+        if (declared.value == null || (Array.isArray(declared.value?.worlds) && declared.value.worlds.length === 0))
+            state = { worlds: [], lastWorldId: null }
+        else
+            return { ok: false, error: 'registro de mundos no legible' }
+    }
     let id = src.id
     for (let n = 2; state.worlds.some(w => w && w.id === id); n++)
         id = `${src.id}-import-${n}`
@@ -177,6 +188,28 @@ export function importWorld(text) {
 }
 
 /**
+ * Borra TODOS los payloads `mcp.world.<subsistema>.<id>` de un mundo
+ * (incluidas sus copias `.corrupt.<ts>`). Antes, eliminar un mundo solo
+ * limpiaba `edits`: supervivencia, hornos, cofres, mesas, circuitos,
+ * entidades, habitantes, granjas, marcadores e inventario quedaban
+ * huérfanos ocupando cuota para siempre (Q-V6-0xx, §19).
+ * No toca el registro de mundos: el llamador decide cuándo persistir.
+ */
+export function purgeWorldData(id) {
+    if (typeof id !== 'string' || !id || id === 'debug')
+        return 0
+    let removed = 0
+    for (const key of listRawKeys()) {
+        if (!key.startsWith('mcp.world.') || key === WORLDS_KEY)
+            continue
+        const owned = key.endsWith(`.${id}`) || key.includes(`.${id}.corrupt.`)
+        if (owned && removeRaw(key))
+            removed++
+    }
+    return removed
+}
+
+/**
  * Publicación opt-in en la facade del juego. El botón de la lista de mundos
  * (Frente D) importa este módulo y llama a installWorldTransfer(__game.shell);
  * así el núcleo no tiene que editar game-shell.js (propiedad del orquestador).
@@ -191,7 +224,7 @@ export function installWorldTransfer(shell = globalThis.__game?.shell) {
 
 export const worldStore = {
     WORLDS_KEY, read, write, readWorlds, writeWorlds, exists,
-    exportWorld, importWorld, installWorldTransfer,
+    exportWorld, importWorld, purgeWorldData, installWorldTransfer,
     WORLD_EXPORT_FORMAT, WORLD_EXPORT_VERSION,
 }
 export default worldStore

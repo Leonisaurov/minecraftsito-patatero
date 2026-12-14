@@ -63,6 +63,12 @@ const snap = async f => {
 }
 
 async function mouseTile(tile) {
+  // V.6: un tile sin x/y numéricos producía __tileScreen(NaN) y, por la
+  // corrección de alcance de abajo, dejaba player.position en NaN (el
+  // personaje desaparecía y el resto de la sonda fallaba en cascada).
+  // Falla pronto y con el nombre del tile, nunca corrompe el estado.
+  if (!Number.isFinite(tile?.x) || !Number.isFinite(tile?.y))
+    throw new Error(`mouseTile: tile sin coordenadas numéricas: ${JSON.stringify(tile)}`)
   // Etapa V: un aldeano cruzando puede abrir el diálogo al colocar un
   // bloque (clic derecho junto a él); la vista bloquea el mundo y congela
   // la mira. Antes de apuntar se cierra cualquier vista abierta.
@@ -82,7 +88,7 @@ async function mouseTile(tile) {
     if (!pl?.position || !cam?.position) return null
     const p = pl.position
     const dx = ${tile.x} - p.x
-    if (Math.abs(dx) <= 2) return null
+    if (!Number.isFinite(dx) || Math.abs(dx) <= 2) return null
     p.x = ${tile.x} + (dx > 0 ? -1.2 : 1.2)
     p.y = ${tile.y} + 0.2
     if (pl.velocity) { pl.velocity.x = 0; pl.velocity.y = 0 }
@@ -954,7 +960,7 @@ for (let step = 0; step < 70; step++) {
   if (bodyTile.id && bodyTile.id !== 'air' && bodyTile.id !== 'agua' && bodyTile.ty !== st.ty &&
       bodyTile.id !== 'hierro-mineral') {
     await page(`window.__A.selectId('pico')`)
-    await mineTile(bodyTile, 25000).catch(() => null)
+    await mineTile({ x: bodyTile.tx, y: bodyTile.ty }, 25000).catch(() => null)
   }
   const ironNow = await page(`window.__A.count('hierro-crudo')`)
   if (st.cobble >= 8 && ironNow >= 3) break
