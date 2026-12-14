@@ -26,6 +26,38 @@
             }
             html[data-boot="ready"] #boot-splash { display: none; }
         </style>
+        <!-- V.6: marcas de arranque para tests/boot-phases.mjs (igual que en
+             game.html): paint, primer clearRect del canvas y estado listo. -->
+        <script>
+        (() => {
+            const M = window.__bootMarks = Object.create(null)
+            M.docStart = performance.now()
+            const mark = k => { if (M[k] == null) { M[k] = performance.now(); try { performance.mark('mcp:' + k) } catch (_) {} } }
+            M.mark = mark
+            try {
+                new PerformanceObserver(list => {
+                    for (const e of list.getEntries())
+                        if (e.name === 'first-contentful-paint') mark('fcp')
+                }).observe({ type: 'paint', buffered: true })
+            } catch (_) {}
+            const proto = CanvasRenderingContext2D.prototype
+            for (const fn of ['clearRect', 'drawImage']) {
+                const orig = proto[fn]
+                proto[fn] = function (...args) {
+                    if (fn === 'clearRect' && this.canvas?.tagName === 'CANVAS' &&
+                        this.canvas.isConnected && this.canvas === document.querySelector('canvas'))
+                        mark('firstCanvas')
+                    return orig.apply(this, args)
+                }
+            }
+            const until = performance.now() + 15000
+            const poll = () => {
+                if (M.interactive == null && window.__uiPort) mark('interactive')
+                if (M.interactive == null && performance.now() < until) requestAnimationFrame(poll)
+            }
+            requestAnimationFrame(poll)
+        })()
+        </script>
     </head>
     <body>
         <canvas role="application" aria-label="Menú de Minecraftsito Patatero">Tu navegador no puede mostrar el juego: actualízalo o usa uno reciente con lienzo (canvas) compatible.</canvas>

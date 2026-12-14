@@ -28,3 +28,32 @@ jobs:
         run: node tests/assets-check.mjs
       - name: Batería completa en navegador
         run: node tests/run-all.mjs
+
+  # V.6 frente A: Firefox REAL por WebDriver puro (sin user-agent falso).
+  # Job separado para no romper el job Chrome existente. geckodriver se
+  # instala en CI (no hay Firefox en la máquina de desarrollo).
+  firefox-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar Firefox y geckodriver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y firefox
+          GECKO_VERSION=v0.36.0
+          curl -fsSL "https://github.com/mozilla/geckodriver/releases/download/${GECKO_VERSION}/geckodriver-${GECKO_VERSION}-linux64.tar.gz" \
+            | tar -xz -C /usr/local/bin
+          chmod +x /usr/local/bin/geckodriver
+          geckodriver --version
+      - name: Servidor estático del juego
+        run: python3 -m http.server 8801 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &
+      - name: Arrancar geckodriver
+        run: geckodriver --port 4444 > "$RUNNER_TEMP/geckodriver.log" 2>&1 &
+      - name: Humo Firefox (WebDriver puro, sin dependencias npm)
+        env:
+          MOZ_HEADLESS: '1'
+        run: node tests/firefox-smoke.mjs http://127.0.0.1:8801/ 4444
