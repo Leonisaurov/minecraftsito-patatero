@@ -311,7 +311,6 @@ export async function installShell(options = {}) {
     // tick a través de su facade; tolera cualquier orden de instalación) y
     // mundos demo efímeros ?world=demo-* (null fuera de esos mundos).
     const mechanisms = installMechanisms({ overlay, player, map, camera, world, worldId })
-    const demoWorlds = installDemoWorlds({ map, player, seed, worldId, mechanisms })
     // Etapa IV-A: host de circuitos (tick lógico 100 ms). El env de
     // sensores se alimenta de las facades reales; measureAt/adapterAt
     // miran auto/machines vía holder (rellenado justo tras instalarlos).
@@ -350,6 +349,10 @@ export async function installShell(options = {}) {
     const auto = installAuto({ map, player, camera, world, worldId, overlay, chests: chest, furnaces: furnace, machines, farms, inventory: player.inventory })
     autoEnv.auto = auto
     autoEnv.machines = machines
+    // Las demos se colocan AL FINAL: circuits/auto/machines se suscriben a
+    // map.onSet al instalar y no hidrata bloques previos; colocar antes
+    // dejaría sus fixtures sordos (sin nodos ni buffers registrados).
+    const demoWorlds = installDemoWorlds({ map, player, seed, worldId, mechanisms })
 
     // HUDs de mods (api.registerHud): create() debe devolver una vista con
     // draw(); se monta en camera.ui (patrón SurvivalHud) y se retira al

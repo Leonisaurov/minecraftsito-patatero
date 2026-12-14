@@ -99,6 +99,7 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
             put(10, F, 'puerta')
             mech()?.setAt?.(10, F, { manualOpen: false })
             put(8, F, 'placa-presion')
+            put(9, F, 'cable')
             put(12, F, 'palanca')
             put(14, F, 'piston')
             setFacing(14, F, 0)
