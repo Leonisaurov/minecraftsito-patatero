@@ -233,7 +233,10 @@
   </table>
   <p class="note">JSON completo: <a href="evidencias/perf-etapa5-etapa5.json">perf-etapa5</a>
   (cada escenario reporta su delta propio y el acumulado). Lejos del jugador los habitantes se
-  suspenden: el coste no crece con el tamaño del mundo, solo con lo activo en pantalla.</p>
+  suspenden: el coste de simulación no crece con el tamaño del mundo, solo con lo activo en
+  pantalla. El heap <em>no</em> cae al suspender: los registros (UID, inventario, relaciones)
+  permanecen en el reservorio para poder restaurarlos sin pérdida; lo que se libera es CPU y
+  cuerpos físicos, no el estado persistente.</p>
 
   <h2>Pruebas (batería del repo, verde en local y en CI)</h2>
   <ul>
