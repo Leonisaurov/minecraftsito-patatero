@@ -130,11 +130,8 @@ async function main() {
       const px = Math.floor(f.player.position.x), py = Math.floor(f.player.position.y)
       const tx = px + 1, ty = py
       f.map.set_map({ x: tx, y: ty }, BLOCKS['bloque-comandos'])
-      const cam = f.camera
-      const sx = tx + 0.5, sy = ty + 0.5
-      const mx = cam.offset.x + (sx + 2 - cam.position.x) * cam.tile_size
-      const my = cam.offset.y + (3 + cam.position.y - sy) * cam.tile_size
-      return { tx, ty, mx, my, px, py }
+      const aim = window.__tileScreen(tx, ty)
+      return { tx, ty, mx: aim.x, my: aim.y, px, py }
     })()`)
     check('bloque-comandos colocado junto al jugador', (await blockId(place.tx, place.ty)) === 'bloque-comandos', JSON.stringify(place))
     await exec(`__game.shell.commandBlock.configure(${place.tx}, ${place.ty}, { text: '/say impulse-ok', mode: 'impulse' })`)

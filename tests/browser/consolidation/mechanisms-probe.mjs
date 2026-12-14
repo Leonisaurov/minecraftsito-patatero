@@ -427,10 +427,7 @@ async function main() {
           __put(119, 8, 'air'); __put(121, 8, 'air'); __put(120, 9, 'air')
           __teleport(118.4, 8)
           await new Promise(r => setTimeout(r, 400))
-          const aim = {
-            x: cam.offset.x + (120.5 - cam.position.x + 2) * cam.tile_size,
-            y: cam.offset.y + (3 + cam.position.y - 8.5) * cam.tile_size,
-          }
+          const aim = window.__tileScreen(120, 8)
           inp.mouse.x = aim.x; inp.mouse.y = aim.y; inp.mouse.inside = true
           await new Promise(r => setTimeout(r, 250))
           const sel = { x: cam.selected_tile.x, y: cam.selected_tile.y }
