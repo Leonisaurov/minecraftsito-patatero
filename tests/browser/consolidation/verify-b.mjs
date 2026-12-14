@@ -261,12 +261,8 @@ const mesaCoords = await page(`(() => {
   const t = B.tileNear(2, -1)
   B.setTile(t, B.BLOCKS.trabajo)
   window.__mesaTile = t
-  const cam = B.camera
-  const px = cam.position.x, rx = Math.floor(px), ry = Math.floor(cam.position.y)
-  const tx = px < 0 ? ((-px % 1) === 0 ? 0 : (-px % 1) - 1) : -(px % 1)
-  const gx = t.x - rx + cam.tile_offset + tx
-  const gy = ry - t.y + cam.tile_offset + (cam.position.y % 1)
-  return { x: cam.offset.x + (gx + 0.5) * cam.tile_size, y: cam.offset.y + (gy + 0.5) * cam.tile_size, tile: t }
+  const aim = window.__tileScreen(t.x, t.y)
+  return { x: aim.x, y: aim.y, tile: t }
 })()`)
 await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mesaCoords.x, y: mesaCoords.y })
 await sleep(250)

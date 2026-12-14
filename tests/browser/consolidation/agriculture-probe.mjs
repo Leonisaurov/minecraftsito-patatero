@@ -76,12 +76,7 @@ async function mouseTile(tile) {
   let lastPos = null
   for (let attempt = 0; attempt < 4; attempt++) {
     const pos = await page(`(() => {
-      const cam = window.__A.camera
-      const sx = Math.floor(${tile.x}) + 0.5, sy = Math.floor(${tile.y}) + 0.5
-      return {
-        x: cam.offset.x + (sx - cam.position.x + 2) * cam.tile_size,
-        y: cam.offset.y + (3 + cam.position.y - sy) * cam.tile_size,
-      }
+      return window.__tileScreen(${Math.floor(tile.x)}, ${Math.floor(tile.y)})
     })()`)
     lastPos = pos
     await mouse('mouseMoved', pos.x, pos.y)

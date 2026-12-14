@@ -18,11 +18,9 @@ const coords = await evaluate(`(async () => {
   const s = window.__game.snapshot()
   const t = { x: Math.floor(s.player.x) + 2, y: Math.floor(s.player.y) }
   shell.map.set_map(new Cord(t.x, t.y), BLOCKS.trabajo)
-  const cam = shell.camera
-  // Mapeo canónico (CONTRATO_V5 §1): columna = bx - floor(cam.x) + tile_offset_x.
-  const gx = t.x - Math.floor(cam.position.x) + cam.tile_offset_x
-  const gy = Math.floor(cam.position.y) - t.y + cam.tile_offset
-  return { x: cam.offset.x + (gx + 0.5) * cam.tile_size, y: cam.offset.y + (gy + 0.5) * cam.tile_size, tile: t }
+  // Inversa exacta de Camera.draw, inyectada por tests/lib/cdp.mjs.
+  const aim = window.__tileScreen(t.x, t.y)
+  return { x: aim.x, y: aim.y, tile: t }
 })()`)
 await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: coords.x, y: coords.y })
 await sleep(300)
