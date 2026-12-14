@@ -3,7 +3,7 @@
 // Punto de enganche único: game.js solo añade una importación y una llamada
 // installShell({ map, player, world, camera, seed, worldId }).
 import { worlds, settings } from './worlds.js'
-import { edits, blockForId } from './edits.js'
+import { edits } from './edits.js'
 import { BLOCKS as ASSET_BLOCKS, ITEMS as ASSET_ITEMS } from '../graphics/game_assets.js'
 import { createCommands, bridgeApi, getWorldTime, setWorldTime } from './commands.js'
 import { installConsole } from './console.js'
@@ -212,9 +212,11 @@ export async function installShell(options = {}) {
                 const id = entry.type?.id ?? entry.type?.name
                 if (!id || id === 'air')
                     continue
+                // Solo gráfico REAL: blockForId crearía un placeholder nuevo
+                // por llamada (churn de identidad + bump en cada emit).
                 let resolved = null
-                try { resolved = ASSET_BLOCKS[id] ?? ASSET_ITEMS[id] ?? blockForId(id) } catch {}
-                if (resolved && resolved !== entry.type && resolved.img) {
+                try { resolved = ASSET_BLOCKS[id] ?? ASSET_ITEMS[id] ?? null } catch {}
+                if (resolved && resolved !== entry.type) {
                     entry.type = resolved
                     changed = true
                 }
