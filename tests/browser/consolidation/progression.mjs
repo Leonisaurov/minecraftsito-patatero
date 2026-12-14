@@ -596,23 +596,64 @@ for (let step = 0; step < 40; step++) {
     console.log(`DIAG escalera tile-cuerpo ${bodyTile.id}@${bodyTile.tx},${bodyTile.ty}: ${JSON.stringify(rb)}`)
     if (bodyTile.id === 'cobblestone' && cobbleHandMs == null) cobbleHandMs = rb.ok ? rb.ms : cobbleHandMs
   }
-  let beforeX = (await page(`window.__P.pos()`)).x
-  let w = await walkToX(beforeX - 1, 12000)
-  // Vale cualquier avance neto a la izquierda: en la escalera el jugador
-  // puede quedar cayendo en el siguiente hueco sin centrarse en el tile.
-  let nowX = (await page(`window.__P.pos()`)).x
-  if (nowX > beforeX - 0.15) {
-    // Reintento: excavar de frente y volver a caminar antes de rendirse.
-    console.log(`DIAG escalera: sin avance a la izquierda ${JSON.stringify(w)} nowX=${nowX}; reintentando`)
-    await clearAhead(-1)
-    beforeX = (await page(`window.__P.pos()`)).x
-    w = await walkToX(beforeX - 1, 12000)
-    nowX = (await page(`window.__P.pos()`)).x
-    if (nowX > beforeX - 0.15) { console.log(`DIAG escalera: rendido ${JSON.stringify(w)}`); break }
+  // V.6: misma fragilidad que agriculture-probe: un único walkToX +
+  // clearAhead y renuncia. El jugador mide ~1.8 teselas, así que al bajar
+  // hay que despejar pies/cuerpo/cabeza (py-1/py/py+1) de la columna de
+  // avance y ESPERAR al estado observable "sobre suelo sólido en x-1",
+  // sin subir timeouts globales ni rendirse a un intento.
+  let advanced = null
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const adv = await page(`(() => {
+      const p = window.__P.player, pos = p.position
+      return { cx: Math.floor(pos.x) - 1, rows: [Math.floor(pos.y) - 1, Math.floor(pos.y), Math.floor(pos.y) + 1] }
+    })()`)
+    await page(`window.__P.selectId('pico')`)
+    for (const y of adv.rows) {
+      const id = idName(await page(`window.__P.idAt(${adv.cx}, ${y})`))
+      if (id && id !== 'air' && id !== 'agua' && id !== 'bedrock')
+        await mineTile({ x: adv.cx, y }, 25000).catch(() => null)
+    }
+    const beforeX = (await page(`window.__P.pos()`)).x
+    if (!Number.isFinite(beforeX)) throw new Error(`escalera: x no finito antes de caminar: ${beforeX}`)
+    await walkToX(beforeX - 1, 12000)
+    advanced = await waitUntil(() => page(`(() => {
+      const p = window.__P.player, pos = p.position
+      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) throw new Error('posición no finita')
+      const below = window.__P.map.getXY(Math.floor(pos.x), Math.floor(pos.y) - 1)
+      const bid = below?.name ?? below?.id
+      return (p.on_ground && bid && bid !== 'air' && bid !== 'agua')
+        ? { x: pos.x, y: pos.y, below: bid } : null
+    })()`), 4000, 'asentado sobre suelo sólido').catch(() => null)
+    if (advanced && advanced.x < beforeX - 0.15) break
+    console.log(`DIAG escalera reintento ${attempt}: antes=${beforeX.toFixed(2)} despues=${JSON.stringify(advanced)}`)
+    advanced = null
+  }
+  if (!advanced) {
+    const diag = await page(`(() => { const p = window.__P.player, pos = p.position
+      return { pos: { x: pos.x, y: pos.y }, on_ground: !!p.on_ground,
+        columna: [-1, 0, 1, 2].map(dy => {
+          const x = Math.floor(pos.x) - 1, y = Math.floor(pos.y) + dy
+          return x + ',' + y + ':' + (window.__P.idAt(x, y)?.name ?? 'air')
+        }) } })()`)
+    console.log(`DIAG escalera: AGOTADO en paso ${step} ${JSON.stringify(diag)}`)
+    break
   }
 }
 timings.push(['cobble mano', cobbleHandMs], ['cobble pico', cobblePicoMs])
 {
+  // Aserciones ausentes antes: posición finita tras la secuencia larga,
+  // jugador sobre suelo sólido tras bajar y recurso realmente en la bolsa.
+  const fin = await page(`(() => { const pos = window.__P.player.position
+    return { x: pos.x, y: pos.y, finite: Number.isFinite(pos.x) && Number.isFinite(pos.y) } })()`)
+  check('posición finita tras la excavación en escalera', fin.finite, JSON.stringify(fin))
+  const land = await page(`(() => {
+    const p = window.__P.player, pos = p.position
+    const below = window.__P.map.getXY(Math.floor(pos.x), Math.floor(pos.y) - 1)
+    return { x: pos.x, y: pos.y, on_ground: !!p.on_ground, below: below?.name ?? below?.id ?? null }
+  })()`)
+  check('jugador asentado sobre suelo sólido tras bajar la escalera',
+    land.on_ground && !!land.below && land.below !== 'air' && land.below !== 'agua' &&
+      Number.isFinite(land.x) && Number.isFinite(land.y), JSON.stringify(land))
   const c = await page(`window.__P.counts()`)
   check('excavar hasta cobblestone x10 (escalera)', c.cobblestone >= 10,
     `cobble=${c.cobblestone} pasos=${digSteps}`)

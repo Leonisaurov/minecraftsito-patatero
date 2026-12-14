@@ -919,6 +919,7 @@ async function mineAdjacentOres() {
 }
 
 let digSteps = 0
+let stalled = 0
 for (let step = 0; step < 70; step++) {
   const st = await page(`(() => {
     const p = window.__A.player.position
@@ -964,19 +965,75 @@ for (let step = 0; step < 70; step++) {
   }
   const ironNow = await page(`window.__A.count('hierro-crudo')`)
   if (st.cobble >= 8 && ironNow >= 3) break
-  let beforeX = (await page(`window.__A.pos()`)).x
-  await walkToX(beforeX - 1, 12000)
-  let nowX = (await page(`window.__A.pos()`)).x
-  if (nowX > beforeX - 0.15) {
-    await clearAhead(-1)
-    beforeX = (await page(`window.__A.pos()`)).x
+  // V.6: un jugador real cava una escalera de 2 de alto (pies + cabeza) y
+  // NO se rinde tras un único walkToX + clearAhead: reexcava la columna de
+  // avance y espera a asentarse sobre suelo sólido en x-1. El jugador mide
+  // ~1.8 teselas: al bajar, la fila SOBRE la cabeza (py+1) también bloquea,
+  // así que se despejan las tres filas py-1/py/py+1 de la columna (hueco de
+  // 2 alto efectivo). Con 1 tesela el techo bloqueaba (DIAG escalera: rendido)
+  // y el pilar posterior expiraba. Esperas por ESTADO, no sleep a ojo ni
+  // timeouts globales más largos. La mena que aparezca se mina (da hierro).
+  let advanced = null
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const adv = await page(`(() => {
+      const p = window.__A.player, pos = p.position
+      return { cx: Math.floor(pos.x) - 1, rows: [Math.floor(pos.y) - 1, Math.floor(pos.y), Math.floor(pos.y) + 1] }
+    })()`)
+    await page(`window.__A.selectId('pico')`)
+    for (const y of adv.rows) {
+      const id = idName(await page(`window.__A.idAt(${adv.cx}, ${y})`))
+      if (id && id !== 'air' && id !== 'agua' && id !== 'bedrock')
+        await mineTile({ x: adv.cx, y }, 25000).catch(() => null)
+    }
+    const beforeX = (await page(`window.__A.pos()`)).x
+    if (!Number.isFinite(beforeX)) throw new Error(`escalera: x no finito antes de caminar: ${beforeX}`)
     await walkToX(beforeX - 1, 12000)
-    nowX = (await page(`window.__A.pos()`)).x
-    if (nowX > beforeX - 0.15) { console.log('DIAG escalera: rendido'); break }
+    const landed = await waitUntil(() => page(`(() => {
+      const p = window.__A.player, pos = p.position
+      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) throw new Error('posición no finita')
+      const below = window.__A.map.getXY(Math.floor(pos.x), Math.floor(pos.y) - 1)
+      const bid = below?.name ?? below?.id
+      return (p.on_ground && bid && bid !== 'air' && bid !== 'agua')
+        ? { x: pos.x, y: pos.y, below: bid } : null
+    })()`), 4000, 'asentado sobre suelo sólido').catch(() => null)
+    if (landed && landed.x < beforeX - 0.15) { advanced = landed; break }
+    console.log(`DIAG escalera reintento ${attempt}: antes=${beforeX.toFixed(2)} despues=${JSON.stringify(landed)}`)
   }
+  if (!advanced) {
+    // No rendirse mientras queden menas: probar la columna siguiente. Sólo
+    // agotar tras varios estancamientos consecutivos, con diagnóstico claro.
+    if (++stalled >= 5) {
+      const diag = await page(`(() => {
+        const p = window.__A.player, pos = p.position
+        return { pos: { x: pos.x, y: pos.y }, on_ground: !!p.on_ground,
+          columna: [-1, 0, 1, 2].map(dy => {
+            const x = Math.floor(pos.x) - 1, y = Math.floor(pos.y) + dy
+            return x + ',' + y + ':' + (window.__A.idAt(x, y)?.name ?? 'air')
+          }), hierro: window.__A.count('hierro-crudo') }
+      })()`)
+      console.log(`DIAG escalera: AGOTADO tras ${stalled} estancamientos ${JSON.stringify(diag)}`)
+      break
+    }
+    continue
+  }
+  stalled = 0
 }
 await mineAdjacentOres()
 {
+  // Aserciones que habrían detectado el NaN y el techo antes de la cascada:
+  // posición finita tras la secuencia larga, jugador sobre suelo sólido y
+  // recurso realmente recogido en la bolsa (no sólo "tile es air").
+  const fin = await page(`(() => { const pos = window.__A.player.position
+    return { x: pos.x, y: pos.y, finite: Number.isFinite(pos.x) && Number.isFinite(pos.y) } })()`)
+  check('posición finita tras la excavación en escalera', fin.finite, JSON.stringify(fin))
+  const land = await page(`(() => {
+    const p = window.__A.player, pos = p.position
+    const below = window.__A.map.getXY(Math.floor(pos.x), Math.floor(pos.y) - 1)
+    return { x: pos.x, y: pos.y, on_ground: !!p.on_ground, below: below?.name ?? below?.id ?? null }
+  })()`)
+  check('jugador asentado sobre suelo sólido tras bajar la escalera',
+    land.on_ground && !!land.below && land.below !== 'air' && land.below !== 'agua' &&
+      Number.isFinite(land.x) && Number.isFinite(land.y), JSON.stringify(land))
   const c = await page(`window.__A.counts()`)
   check('excavar hasta cobblestone x8', c.cobblestone >= 8, `cobble=${c.cobblestone} pasos=${digSteps}`)
   check('minar hierro-mineral profundo: hierro-crudo x3', c['hierro-crudo'] >= 3, `hierro=${c['hierro-crudo']}`)
@@ -994,6 +1051,22 @@ async function pillarUp(surfX, surfY) {
   for (let i = 0; i < 40; i++) {
     const pos = await page(`window.__A.pos()`)
     if (pos.y >= surfY - 0.5) { ok = true; break }
+    // V.6: despejar el techo ANTES de saltar (no esperar al timeout): el
+    // jugador mide ~1.8 teselas y un bloque sobre la cabeza impide alcanzar
+    // el ápice groundY+1.05. Se limpia la columna de subida y la contigua,
+    // dos filas por encima de los pies, con espera de estado (tile air).
+    await page(`window.__A.selectId('pico')`)
+    const headCols = await page(`(() => {
+      const p = window.__A.player.position
+      return [Math.floor(p.x), Math.floor(p.x + 0.9)]
+    })()`)
+    for (const cx of headCols) {
+      for (const y of [Math.floor(pos.y) + 1, Math.floor(pos.y) + 2]) {
+        const id = idName(await page(`window.__A.idAt(${cx}, ${y})`))
+        if (id && id !== 'air' && id !== 'agua' && id !== 'bedrock')
+          await mineTile({ x: cx, y }, 20000).catch(() => null)
+      }
+    }
     // Salto + colocación dentro de la página (por RAF): el dt-clamp headless
     // dilata el tiempo de juego y desde Node no se sincroniza el ápice. Se
     // coloca el tile bajo los pies cuando feet >= suelo+1.05 (sin solape).
@@ -1055,6 +1128,27 @@ async function pillarUp(surfX, surfY) {
 }
 const back = await pillarUp(digBase.x, digBase.y)
 check('volver a la superficie por pilares desde el pozo de la vena', back.ok, JSON.stringify(back.pos))
+{
+  // Assert final duro (V.6): hierro recogido + posición finita + jugador
+  // sobre superficie sólida AL VOLVER. Antes no se comprobaba nada de esto
+  // tras el regreso, por lo que un NaN o una caída pasaban desapercibidos.
+  const settled = await waitUntil(() => page(`(() => {
+    const p = window.__A.player, pos = p.position
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) throw new Error('posición no finita')
+    const below = window.__A.map.getXY(Math.floor(pos.x), Math.floor(pos.y) - 1)
+    const bid = below?.name ?? below?.id
+    return (p.on_ground && bid && bid !== 'air' && bid !== 'agua')
+      ? { x: pos.x, y: pos.y, on_ground: true, below: bid, iron: window.__A.count('hierro-crudo') } : null
+  })()`), 5000, 'asentado en superficie al volver').catch(() => null)
+  const end = settled ?? await page(`(() => { const p = window.__A.player, pos = p.position
+    const below = window.__A.map.getXY(Math.floor(pos.x), Math.floor(pos.y) - 1)
+    return { x: pos.x, y: pos.y, on_ground: !!p.on_ground,
+      below: below?.name ?? below?.id ?? null, iron: window.__A.count('hierro-crudo') } })()`)
+  check('estado final: hierro>=3, posición finita y sobre suelo sólido',
+    end.iron >= 3 && Number.isFinite(end.x) && Number.isFinite(end.y) &&
+      end.on_ground && !!end.below && end.below !== 'air' && end.below !== 'agua',
+    JSON.stringify(end))
+}
 
 // ---------- horno: cocinar papa y fundir hierro ----------
 const hornoCraftRes = await mesaRingCraft('cobblestone', [3, 5, 6, 7, 8])
