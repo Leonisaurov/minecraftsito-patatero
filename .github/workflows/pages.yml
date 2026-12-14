@@ -27,8 +27,8 @@ jobs:
       - name: Preparar artefacto (solo runtime del juego)
         run: |
           mkdir -p _site
-          cp index.html game.html favicon.ico _site/
-          cp -r assets mods _site/
+          cp index.html game.html evidencias.html favicon.ico _site/
+          cp -r assets mods evidencias _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

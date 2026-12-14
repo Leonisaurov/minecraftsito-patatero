@@ -1,0 +1,2188 @@
+{
+  "tag": "etapa4base",
+  "base": "http://127.0.0.1:8996/",
+  "startedAt": "2026-12-14T00:19:57.673Z",
+  "cold": [
+    {
+      "label": "cold-0",
+      "loadMs": 407,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.6,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.22,
+          "renderAvgMs": 0.894,
+          "uiAvgMs": 0.077,
+          "simMaxMs": 1.5,
+          "renderMaxMs": 12
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 303,
+          "simAvgMs": 0.203,
+          "renderAvgMs": 1.053,
+          "uiAvgMs": 0.071,
+          "simMaxMs": 1.5,
+          "renderMaxMs": 12
+        },
+        "dx": 21
+      },
+      "resourcesTop": [
+        {
+          "name": "fonts/Caskaydia.ttf",
+          "duration": 179,
+          "decodedBodySize": 2834952
+        },
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 120,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 119,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 119,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 117,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 117,
+          "decodedBodySize": 177
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 116,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 116,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 115,
+          "decodedBodySize": 226
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 115,
+          "decodedBodySize": 261
+        }
+      ]
+    },
+    {
+      "label": "cold-1",
+      "loadMs": 449,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.216,
+          "renderAvgMs": 0.867,
+          "uiAvgMs": 0.074,
+          "simMaxMs": 1.600000023841858,
+          "renderMaxMs": 18.399999976158142
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 303,
+          "simAvgMs": 0.212,
+          "renderAvgMs": 1.138,
+          "uiAvgMs": 0.069,
+          "simMaxMs": 1.600000023841858,
+          "renderMaxMs": 18.399999976158142
+        },
+        "dx": 21
+      },
+      "resourcesTop": [
+        {
+          "name": "fonts/Caskaydia.ttf",
+          "duration": 199,
+          "decodedBodySize": 2834952
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 161,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 159,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 159,
+          "decodedBodySize": 177
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 159,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 159,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 158,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/btn.png",
+          "duration": 155,
+          "decodedBodySize": 197
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 155,
+          "decodedBodySize": 226
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 155,
+          "decodedBodySize": 261
+        }
+      ]
+    },
+    {
+      "label": "cold-2",
+      "loadMs": 410,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.212,
+          "renderAvgMs": 0.864,
+          "uiAvgMs": 0.077,
+          "simMaxMs": 2.100000023841858,
+          "renderMaxMs": 17.800000071525574
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.223,
+          "renderAvgMs": 1.114,
+          "uiAvgMs": 0.071,
+          "simMaxMs": 2.100000023841858,
+          "renderMaxMs": 17.800000071525574
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "fonts/Caskaydia.ttf",
+          "duration": 196,
+          "decodedBodySize": 2834952
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 142,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 139,
+          "decodedBodySize": 177
+        },
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 139,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 139,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 136,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 135,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 134,
+          "decodedBodySize": 261
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 134,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 133,
+          "decodedBodySize": 226
+        }
+      ]
+    },
+    {
+      "label": "cold-3",
+      "loadMs": 392,
+      "idle": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.243,
+          "renderAvgMs": 1.06,
+          "uiAvgMs": 0.087,
+          "simMaxMs": 1.5,
+          "renderMaxMs": 13.299999952316284
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 303,
+          "simAvgMs": 0.242,
+          "renderAvgMs": 1.2,
+          "uiAvgMs": 0.078,
+          "simMaxMs": 1.600000023841858,
+          "renderMaxMs": 13.299999952316284
+        },
+        "dx": 21
+      },
+      "resourcesTop": [
+        {
+          "name": "fonts/Caskaydia.ttf",
+          "duration": 180,
+          "decodedBodySize": 2834952
+        },
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 136,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 134,
+          "decodedBodySize": 177
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 134,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 133,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 132,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 131,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 130,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 129,
+          "decodedBodySize": 261
+        },
+        {
+          "name": "images/btn.png",
+          "duration": 128,
+          "decodedBodySize": 197
+        }
+      ]
+    },
+    {
+      "label": "cold-4",
+      "loadMs": 316,
+      "idle": {
+        "frames": {
+          "n": 299,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 300
+        },
+        "phases": {
+          "frames": 300,
+          "simAvgMs": 0.302,
+          "renderAvgMs": 0.92,
+          "uiAvgMs": 0.074,
+          "simMaxMs": 25.899999976158142,
+          "renderMaxMs": 12.600000023841858
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.225,
+          "renderAvgMs": 1.134,
+          "uiAvgMs": 0.065,
+          "simMaxMs": 25.899999976158142,
+          "renderMaxMs": 12.600000023841858
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "images/oveja-2.png",
+          "duration": 135,
+          "decodedBodySize": 783
+        },
+        {
+          "name": "images/papaseta-1.png",
+          "duration": 134,
+          "decodedBodySize": 884
+        },
+        {
+          "name": "images/papaseta-0.png",
+          "duration": 134,
+          "decodedBodySize": 893
+        },
+        {
+          "name": "images/oveja-1.png",
+          "duration": 133,
+          "decodedBodySize": 754
+        },
+        {
+          "name": "images/acechador-0.png",
+          "duration": 132,
+          "decodedBodySize": 974
+        },
+        {
+          "name": "images/oveja-0.png",
+          "duration": 131,
+          "decodedBodySize": 776
+        },
+        {
+          "name": "images/cerdo-2.png",
+          "duration": 129,
+          "decodedBodySize": 826
+        },
+        {
+          "name": "images/vaca-0.png",
+          "duration": 129,
+          "decodedBodySize": 935
+        },
+        {
+          "name": "images/vaca-1.png",
+          "duration": 129,
+          "decodedBodySize": 919
+        },
+        {
+          "name": "images/vaca-2.png",
+          "duration": 129,
+          "decodedBodySize": 941
+        }
+      ]
+    },
+    {
+      "label": "cold-5",
+      "loadMs": 395,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.217,
+          "renderAvgMs": 0.883,
+          "uiAvgMs": 0.073,
+          "simMaxMs": 1.600000023841858,
+          "renderMaxMs": 13.899999976158142
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.207,
+          "renderAvgMs": 1.095,
+          "uiAvgMs": 0.063,
+          "simMaxMs": 1.600000023841858,
+          "renderMaxMs": 13.899999976158142
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 180,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 177,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 177,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 176,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 175,
+          "decodedBodySize": 177
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 175,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 175,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 173,
+          "decodedBodySize": 226
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 173,
+          "decodedBodySize": 261
+        },
+        {
+          "name": "images/btn.png",
+          "duration": 169,
+          "decodedBodySize": 197
+        }
+      ]
+    },
+    {
+      "label": "cold-6",
+      "loadMs": 389,
+      "idle": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.238,
+          "renderAvgMs": 0.902,
+          "uiAvgMs": 0.077,
+          "simMaxMs": 1.3000000715255737,
+          "renderMaxMs": 13.699999928474426
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 303,
+          "simAvgMs": 0.29,
+          "renderAvgMs": 1.535,
+          "uiAvgMs": 0.082,
+          "simMaxMs": 4.899999976158142,
+          "renderMaxMs": 15.200000047683716
+        },
+        "dx": 21
+      },
+      "resourcesTop": [
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 157,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 157,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 156,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 156,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 155,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 154,
+          "decodedBodySize": 177
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 154,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 152,
+          "decodedBodySize": 261
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 150,
+          "decodedBodySize": 226
+        },
+        {
+          "name": "images/papaseta-1.png",
+          "duration": 147,
+          "decodedBodySize": 884
+        }
+      ]
+    },
+    {
+      "label": "cold-7",
+      "loadMs": 353,
+      "idle": {
+        "frames": {
+          "n": 299,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 300
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.237,
+          "renderAvgMs": 0.986,
+          "uiAvgMs": 0.088,
+          "simMaxMs": 1.600000023841858,
+          "renderMaxMs": 12.399999976158142
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 304,
+          "simAvgMs": 0.233,
+          "renderAvgMs": 1.159,
+          "uiAvgMs": 0.073,
+          "simMaxMs": 1.600000023841858,
+          "renderMaxMs": 12.399999976158142
+        },
+        "dx": 21.1
+      },
+      "resourcesTop": [
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 129,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 127,
+          "decodedBodySize": 261
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 127,
+          "decodedBodySize": 226
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 127,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/steve.png",
+          "duration": 126,
+          "decodedBodySize": 1075
+        },
+        {
+          "name": "images/btn.png",
+          "duration": 126,
+          "decodedBodySize": 197
+        },
+        {
+          "name": "images/acechador-1.png",
+          "duration": 123,
+          "decodedBodySize": 953
+        },
+        {
+          "name": "images/acechador-0.png",
+          "duration": 123,
+          "decodedBodySize": 974
+        },
+        {
+          "name": "images/papaseta-0.png",
+          "duration": 122,
+          "decodedBodySize": 893
+        },
+        {
+          "name": "images/papaseta-1.png",
+          "duration": 122,
+          "decodedBodySize": 884
+        }
+      ]
+    },
+    {
+      "label": "cold-8",
+      "loadMs": 357,
+      "idle": {
+        "frames": {
+          "n": 299,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 300
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.228,
+          "renderAvgMs": 0.97,
+          "uiAvgMs": 0.081,
+          "simMaxMs": 1.1999999284744263,
+          "renderMaxMs": 11.899999976158142
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 303,
+          "simAvgMs": 0.237,
+          "renderAvgMs": 1.14,
+          "uiAvgMs": 0.063,
+          "simMaxMs": 1.399999976158142,
+          "renderMaxMs": 11.899999976158142
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "images/creative-gui.png",
+          "duration": 143,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 143,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 143,
+          "decodedBodySize": 177
+        },
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 143,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 141,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 141,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 139,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 138,
+          "decodedBodySize": 261
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 137,
+          "decodedBodySize": 226
+        },
+        {
+          "name": "images/btn.png",
+          "duration": 135,
+          "decodedBodySize": 197
+        }
+      ]
+    },
+    {
+      "label": "cold-9",
+      "loadMs": 269,
+      "idle": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.226,
+          "renderAvgMs": 0.866,
+          "uiAvgMs": 0.073,
+          "simMaxMs": 1.399999976158142,
+          "renderMaxMs": 11.799999952316284
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 302,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 303
+        },
+        "phases": {
+          "frames": 304,
+          "simAvgMs": 0.228,
+          "renderAvgMs": 1.131,
+          "uiAvgMs": 0.068,
+          "simMaxMs": 1.399999976158142,
+          "renderMaxMs": 11.799999952316284
+        },
+        "dx": 21.1
+      },
+      "resourcesTop": [
+        {
+          "name": "fonts/Caskaydia.ttf",
+          "duration": 133,
+          "decodedBodySize": 2834952
+        },
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 102,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 101,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 101,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 101,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 101,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 101,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 100,
+          "decodedBodySize": 261
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 100,
+          "decodedBodySize": 226
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 100,
+          "decodedBodySize": 177
+        }
+      ]
+    }
+  ],
+  "hot": [
+    {
+      "label": "hot-0",
+      "loadMs": 393,
+      "idle": {
+        "frames": {
+          "n": 299,
+          "mean": 16.722,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 33.2,
+          "min": 16.6,
+          "windowMs": 5000,
+          "stamps": 300
+        },
+        "phases": {
+          "frames": 300,
+          "simAvgMs": 0.359,
+          "renderAvgMs": 0.935,
+          "uiAvgMs": 0.072,
+          "simMaxMs": 36.799999952316284,
+          "renderMaxMs": 13.5
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 299,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.6,
+          "windowMs": 5000,
+          "stamps": 300
+        },
+        "phases": {
+          "frames": 300,
+          "simAvgMs": 0.196,
+          "renderAvgMs": 1.104,
+          "uiAvgMs": 0.078,
+          "simMaxMs": 36.799999952316284,
+          "renderMaxMs": 13.5
+        },
+        "dx": 20.8
+      },
+      "resourcesTop": [
+        {
+          "name": "fonts/Caskaydia.ttf",
+          "duration": 159,
+          "decodedBodySize": 2834952
+        },
+        {
+          "name": "images/sensor-bulto.png",
+          "duration": 124,
+          "decodedBodySize": 1713
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 122,
+          "decodedBodySize": 8871
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 121,
+          "decodedBodySize": 123
+        },
+        {
+          "name": "images/furnace-gui.png",
+          "duration": 121,
+          "decodedBodySize": 2313
+        },
+        {
+          "name": "images/prensa-patata.png",
+          "duration": 121,
+          "decodedBodySize": 1408
+        },
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 120,
+          "decodedBodySize": 177
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 119,
+          "decodedBodySize": 12475
+        },
+        {
+          "name": "images/steve.png",
+          "duration": 118,
+          "decodedBodySize": 1075
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 118,
+          "decodedBodySize": 226
+        }
+      ]
+    },
+    {
+      "label": "hot-1",
+      "loadMs": 178,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.191,
+          "renderAvgMs": 0.835,
+          "uiAvgMs": 0.075,
+          "simMaxMs": 1.9000000953674316,
+          "renderMaxMs": 9.200000047683716
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.215,
+          "renderAvgMs": 1.132,
+          "uiAvgMs": 0.075,
+          "simMaxMs": 1.9000000953674316,
+          "renderMaxMs": 9.200000047683716
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "mods/mods.json",
+          "duration": 2,
+          "decodedBodySize": 148
+        },
+        {
+          "name": "test-mod/mod.json",
+          "duration": 1,
+          "decodedBodySize": 229
+        },
+        {
+          "name": "styles/main.css",
+          "duration": 0,
+          "decodedBodySize": 8496
+        },
+        {
+          "name": "js/inputs.js",
+          "duration": 0,
+          "decodedBodySize": 11191
+        },
+        {
+          "name": "mods/boot.js",
+          "duration": 0,
+          "decodedBodySize": 1170
+        },
+        {
+          "name": "mods/api.js",
+          "duration": 0,
+          "decodedBodySize": 63281
+        },
+        {
+          "name": "mods/loader.js",
+          "duration": 0,
+          "decodedBodySize": 11223
+        },
+        {
+          "name": "shell/storage.js",
+          "duration": 0,
+          "decodedBodySize": 6377
+        },
+        {
+          "name": "test-mod/index.js",
+          "duration": 0,
+          "decodedBodySize": 9192
+        },
+        {
+          "name": "js/game.js",
+          "duration": 0,
+          "decodedBodySize": 19739
+        }
+      ]
+    },
+    {
+      "label": "hot-2",
+      "loadMs": 187,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.218,
+          "renderAvgMs": 0.847,
+          "uiAvgMs": 0.078,
+          "simMaxMs": 2,
+          "renderMaxMs": 9.299999952316284
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.23,
+          "renderAvgMs": 1.19,
+          "uiAvgMs": 0.089,
+          "simMaxMs": 2,
+          "renderMaxMs": 9.299999952316284
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "shell/game-shell.js",
+          "duration": 4,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "mods/mods.json",
+          "duration": 1,
+          "decodedBodySize": 148
+        },
+        {
+          "name": "test-mod/mod.json",
+          "duration": 1,
+          "decodedBodySize": 229
+        },
+        {
+          "name": "styles/main.css",
+          "duration": 0,
+          "decodedBodySize": 8496
+        },
+        {
+          "name": "js/inputs.js",
+          "duration": 0,
+          "decodedBodySize": 11191
+        },
+        {
+          "name": "mods/boot.js",
+          "duration": 0,
+          "decodedBodySize": 1170
+        },
+        {
+          "name": "mods/api.js",
+          "duration": 0,
+          "decodedBodySize": 63281
+        },
+        {
+          "name": "mods/loader.js",
+          "duration": 0,
+          "decodedBodySize": 11223
+        },
+        {
+          "name": "shell/storage.js",
+          "duration": 0,
+          "decodedBodySize": 6377
+        },
+        {
+          "name": "test-mod/index.js",
+          "duration": 0,
+          "decodedBodySize": 9192
+        }
+      ]
+    },
+    {
+      "label": "hot-3",
+      "loadMs": 174,
+      "idle": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.6,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.21,
+          "renderAvgMs": 0.843,
+          "uiAvgMs": 0.078,
+          "simMaxMs": 0.3999999761581421,
+          "renderMaxMs": 8.600000023841858
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.223,
+          "renderAvgMs": 1.102,
+          "uiAvgMs": 0.08,
+          "simMaxMs": 0.8999999761581421,
+          "renderMaxMs": 8.600000023841858
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "mods/mods.json",
+          "duration": 2,
+          "decodedBodySize": 148
+        },
+        {
+          "name": "test-mod/mod.json",
+          "duration": 1,
+          "decodedBodySize": 229
+        },
+        {
+          "name": "styles/main.css",
+          "duration": 0,
+          "decodedBodySize": 8496
+        },
+        {
+          "name": "js/inputs.js",
+          "duration": 0,
+          "decodedBodySize": 11191
+        },
+        {
+          "name": "mods/boot.js",
+          "duration": 0,
+          "decodedBodySize": 1170
+        },
+        {
+          "name": "mods/api.js",
+          "duration": 0,
+          "decodedBodySize": 63281
+        },
+        {
+          "name": "mods/loader.js",
+          "duration": 0,
+          "decodedBodySize": 11223
+        },
+        {
+          "name": "shell/storage.js",
+          "duration": 0,
+          "decodedBodySize": 6377
+        },
+        {
+          "name": "test-mod/index.js",
+          "duration": 0,
+          "decodedBodySize": 9192
+        },
+        {
+          "name": "js/game.js",
+          "duration": 0,
+          "decodedBodySize": 19739
+        }
+      ]
+    },
+    {
+      "label": "hot-4",
+      "loadMs": 171,
+      "idle": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.6,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.192,
+          "renderAvgMs": 0.863,
+          "uiAvgMs": 0.1,
+          "simMaxMs": 0.3999999761581421,
+          "renderMaxMs": 9.400000095367432
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.221,
+          "renderAvgMs": 1.12,
+          "uiAvgMs": 0.096,
+          "simMaxMs": 2.899999976158142,
+          "renderMaxMs": 9.400000095367432
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "images/inventoryBtn.png",
+          "duration": 98,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/creative-gui.png",
+          "duration": 98,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/crosshair.png",
+          "duration": 98,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/gui-btn.png",
+          "duration": 97,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/acechador-1.png",
+          "duration": 96,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/action-btn.png",
+          "duration": 96,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/inventory.png",
+          "duration": 96,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/papaseta-0.png",
+          "duration": 95,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/steve.png",
+          "duration": 95,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/btn.png",
+          "duration": 95,
+          "decodedBodySize": 0
+        }
+      ]
+    },
+    {
+      "label": "hot-5",
+      "loadMs": 169,
+      "idle": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.19,
+          "renderAvgMs": 0.814,
+          "uiAvgMs": 0.08,
+          "simMaxMs": 0.3999999761581421,
+          "renderMaxMs": 9.899999976158142
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.6,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.176,
+          "renderAvgMs": 0.969,
+          "uiAvgMs": 0.076,
+          "simMaxMs": 0.3999999761581421,
+          "renderMaxMs": 9.899999976158142
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "mods/mods.json",
+          "duration": 1,
+          "decodedBodySize": 148
+        },
+        {
+          "name": "styles/main.css",
+          "duration": 0,
+          "decodedBodySize": 8496
+        },
+        {
+          "name": "js/inputs.js",
+          "duration": 0,
+          "decodedBodySize": 11191
+        },
+        {
+          "name": "mods/boot.js",
+          "duration": 0,
+          "decodedBodySize": 1170
+        },
+        {
+          "name": "mods/api.js",
+          "duration": 0,
+          "decodedBodySize": 63281
+        },
+        {
+          "name": "mods/loader.js",
+          "duration": 0,
+          "decodedBodySize": 11223
+        },
+        {
+          "name": "shell/storage.js",
+          "duration": 0,
+          "decodedBodySize": 6377
+        },
+        {
+          "name": "test-mod/mod.json",
+          "duration": 0,
+          "decodedBodySize": 229
+        },
+        {
+          "name": "test-mod/index.js",
+          "duration": 0,
+          "decodedBodySize": 9192
+        },
+        {
+          "name": "js/game.js",
+          "duration": 0,
+          "decodedBodySize": 19739
+        }
+      ]
+    },
+    {
+      "label": "hot-6",
+      "loadMs": 169,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.215,
+          "renderAvgMs": 0.821,
+          "uiAvgMs": 0.081,
+          "simMaxMs": 0.3999999761581421,
+          "renderMaxMs": 8
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 299,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 300
+        },
+        "phases": {
+          "frames": 300,
+          "simAvgMs": 0.239,
+          "renderAvgMs": 1.132,
+          "uiAvgMs": 0.077,
+          "simMaxMs": 1,
+          "renderMaxMs": 8
+        },
+        "dx": 20.8
+      },
+      "resourcesTop": [
+        {
+          "name": "mods/mods.json",
+          "duration": 1,
+          "decodedBodySize": 148
+        },
+        {
+          "name": "test-mod/mod.json",
+          "duration": 1,
+          "decodedBodySize": 229
+        },
+        {
+          "name": "shell/game-shell.js",
+          "duration": 1,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "styles/main.css",
+          "duration": 0,
+          "decodedBodySize": 8496
+        },
+        {
+          "name": "js/inputs.js",
+          "duration": 0,
+          "decodedBodySize": 11191
+        },
+        {
+          "name": "mods/boot.js",
+          "duration": 0,
+          "decodedBodySize": 1170
+        },
+        {
+          "name": "mods/api.js",
+          "duration": 0,
+          "decodedBodySize": 63281
+        },
+        {
+          "name": "mods/loader.js",
+          "duration": 0,
+          "decodedBodySize": 11223
+        },
+        {
+          "name": "shell/storage.js",
+          "duration": 0,
+          "decodedBodySize": 6377
+        },
+        {
+          "name": "test-mod/index.js",
+          "duration": 0,
+          "decodedBodySize": 9192
+        }
+      ]
+    },
+    {
+      "label": "hot-7",
+      "loadMs": 177,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.254,
+          "renderAvgMs": 0.858,
+          "uiAvgMs": 0.084,
+          "simMaxMs": 8.5,
+          "renderMaxMs": 8.699999928474426
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.215,
+          "renderAvgMs": 1.106,
+          "uiAvgMs": 0.077,
+          "simMaxMs": 8.5,
+          "renderMaxMs": 8.699999928474426
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "test-mod/mod.json",
+          "duration": 3,
+          "decodedBodySize": 229
+        },
+        {
+          "name": "mods/mods.json",
+          "duration": 2,
+          "decodedBodySize": 148
+        },
+        {
+          "name": "styles/main.css",
+          "duration": 0,
+          "decodedBodySize": 8496
+        },
+        {
+          "name": "js/inputs.js",
+          "duration": 0,
+          "decodedBodySize": 11191
+        },
+        {
+          "name": "mods/boot.js",
+          "duration": 0,
+          "decodedBodySize": 1170
+        },
+        {
+          "name": "mods/api.js",
+          "duration": 0,
+          "decodedBodySize": 63281
+        },
+        {
+          "name": "mods/loader.js",
+          "duration": 0,
+          "decodedBodySize": 11223
+        },
+        {
+          "name": "shell/storage.js",
+          "duration": 0,
+          "decodedBodySize": 6377
+        },
+        {
+          "name": "test-mod/index.js",
+          "duration": 0,
+          "decodedBodySize": 9192
+        },
+        {
+          "name": "js/game.js",
+          "duration": 0,
+          "decodedBodySize": 19739
+        }
+      ]
+    },
+    {
+      "label": "hot-8",
+      "loadMs": 182,
+      "idle": {
+        "frames": {
+          "n": 303,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 304
+        },
+        "phases": {
+          "frames": 303,
+          "simAvgMs": 0.2,
+          "renderAvgMs": 0.869,
+          "uiAvgMs": 0.092,
+          "simMaxMs": 1.2000000476837158,
+          "renderMaxMs": 12.099999904632568
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 299,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 300
+        },
+        "phases": {
+          "frames": 300,
+          "simAvgMs": 0.204,
+          "renderAvgMs": 1.053,
+          "uiAvgMs": 0.084,
+          "simMaxMs": 1.2000000476837158,
+          "renderMaxMs": 12.099999904632568
+        },
+        "dx": 20.8
+      },
+      "resourcesTop": [
+        {
+          "name": "images/oveja-2.png",
+          "duration": 141,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/vaca-1.png",
+          "duration": 140,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/vaca-2.png",
+          "duration": 140,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/oveja-0.png",
+          "duration": 140,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/oveja-1.png",
+          "duration": 140,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/cerdo-2.png",
+          "duration": 139,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/vaca-0.png",
+          "duration": 139,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/cerdo-1.png",
+          "duration": 136,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/gallina-2.png",
+          "duration": 135,
+          "decodedBodySize": 0
+        },
+        {
+          "name": "images/cerdo-0.png",
+          "duration": 135,
+          "decodedBodySize": 0
+        }
+      ]
+    },
+    {
+      "label": "hot-9",
+      "loadMs": 174,
+      "idle": {
+        "frames": {
+          "n": 300,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 301
+        },
+        "phases": {
+          "frames": 301,
+          "simAvgMs": 0.22,
+          "renderAvgMs": 0.854,
+          "uiAvgMs": 0.096,
+          "simMaxMs": 0.5,
+          "renderMaxMs": 8.799999952316284
+        },
+        "dx": 0
+      },
+      "moving": {
+        "frames": {
+          "n": 301,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "min": 16.5,
+          "windowMs": 5000,
+          "stamps": 302
+        },
+        "phases": {
+          "frames": 302,
+          "simAvgMs": 0.234,
+          "renderAvgMs": 1.169,
+          "uiAvgMs": 0.099,
+          "simMaxMs": 0.5,
+          "renderMaxMs": 8.799999952316284
+        },
+        "dx": 20.9
+      },
+      "resourcesTop": [
+        {
+          "name": "mods/mods.json",
+          "duration": 2,
+          "decodedBodySize": 148
+        },
+        {
+          "name": "test-mod/mod.json",
+          "duration": 2,
+          "decodedBodySize": 229
+        },
+        {
+          "name": "styles/main.css",
+          "duration": 0,
+          "decodedBodySize": 8496
+        },
+        {
+          "name": "js/inputs.js",
+          "duration": 0,
+          "decodedBodySize": 11191
+        },
+        {
+          "name": "mods/boot.js",
+          "duration": 0,
+          "decodedBodySize": 1170
+        },
+        {
+          "name": "mods/api.js",
+          "duration": 0,
+          "decodedBodySize": 63281
+        },
+        {
+          "name": "mods/loader.js",
+          "duration": 0,
+          "decodedBodySize": 11223
+        },
+        {
+          "name": "shell/storage.js",
+          "duration": 0,
+          "decodedBodySize": 6377
+        },
+        {
+          "name": "test-mod/index.js",
+          "duration": 0,
+          "decodedBodySize": 9192
+        },
+        {
+          "name": "js/game.js",
+          "duration": 0,
+          "decodedBodySize": 19739
+        }
+      ]
+    }
+  ],
+  "syncLoop": {
+    "iterations": 600,
+    "totalMs": 2.5,
+    "perIterMs": 0.004166666666666667,
+    "drawLoop": {
+      "iterations": 300,
+      "perCallMs": 2.385
+    },
+    "overlayTickLoop": {
+      "iterations": 300,
+      "perCallMs": 0.5253333334128062
+    }
+  },
+  "hooks": {
+    "iterations": 3000,
+    "noneMs": 0,
+    "nonePerCallUs": 0,
+    "countMs": 0.19999992847442627,
+    "countPerCallUs": 0.06666664282480876,
+    "count": 3000
+  },
+  "saves": {
+    "edits": [
+      {
+        "ms": 0.7999999523162842,
+        "r": {
+          "ok": true,
+          "reason": null,
+          "count": 16
+        }
+      },
+      {
+        "ms": 0.10000002384185791,
+        "r": {
+          "ok": true,
+          "reason": null,
+          "count": 16
+        }
+      },
+      {
+        "ms": 0.10000002384185791,
+        "r": {
+          "ok": true,
+          "reason": null,
+          "count": 16
+        }
+      },
+      {
+        "ms": 0,
+        "r": {
+          "ok": true,
+          "reason": null,
+          "count": 16
+        }
+      },
+      {
+        "ms": 0,
+        "r": {
+          "ok": true,
+          "reason": null,
+          "count": 16
+        }
+      }
+    ],
+    "survival": [
+      {
+        "ms": 0.10000002384185791,
+        "r": true
+      },
+      {
+        "ms": 0,
+        "r": true
+      },
+      {
+        "ms": 0,
+        "r": true
+      },
+      {
+        "ms": 0,
+        "r": true
+      },
+      {
+        "ms": 0.10000002384185791,
+        "r": true
+      }
+    ]
+  },
+  "exploration": {
+    "before": {
+      "chunks": 14,
+      "heightCache": 45,
+      "waterCache": 0,
+      "cords": 86,
+      "jsHeap": 9671450,
+      "playerX": -110
+    },
+    "after": {
+      "chunks": 23,
+      "heightCache": 64,
+      "waterCache": 0,
+      "cords": 86,
+      "jsHeap": 7148080,
+      "playerX": 9
+    },
+    "deltaX": 119,
+    "cdpHeapUsedBytes": 5880060,
+    "cdpHeapTotalBytes": 17563648
+  },
+  "heavyScene": {
+    "placed": {
+      "px": 10,
+      "py": 8
+    },
+    "repeatOff": {
+      "frames": 301,
+      "simAvgMs": 0.303,
+      "renderAvgMs": 0.829,
+      "uiAvgMs": 0.087,
+      "simMaxMs": 27.5,
+      "renderMaxMs": 13.800000071525574
+    },
+    "repeatOn5": {
+      "frames": 302,
+      "simAvgMs": 0.259,
+      "renderAvgMs": 0.667,
+      "uiAvgMs": 0.078,
+      "simMaxMs": 27.5,
+      "renderMaxMs": 13.800000071525574
+    }
+  },
+  "modsToggle": {
+    "withMod": {
+      "label": "test-mod-on",
+      "frames": 180,
+      "simAvgMs": 0.339,
+      "renderAvgMs": 0.592,
+      "uiAvgMs": 0.074,
+      "simMaxMs": 27.5,
+      "renderMaxMs": 13.800000071525574
+    },
+    "withoutMod": {
+      "label": "test-mod-off",
+      "frames": 181,
+      "simAvgMs": 0.217,
+      "renderAvgMs": 0.638,
+      "uiAvgMs": 0.077,
+      "simMaxMs": 27.5,
+      "renderMaxMs": 13.800000071525574
+    }
+  },
+  "exceptions": 0,
+  "finishedAt": "2026-12-14T00:25:04.237Z",
+  "summary": {
+    "coldLoad": {
+      "n": 10,
+      "mean": 373.7,
+      "p50": 392,
+      "p95": 449,
+      "p99": 449,
+      "max": 449,
+      "min": 269
+    },
+    "hotLoad": {
+      "n": 10,
+      "mean": 197.4,
+      "p50": 177,
+      "p95": 393,
+      "p99": 393,
+      "max": 393,
+      "min": 169
+    },
+    "coldIdleP50Median": 16.7,
+    "hotIdleP50Median": 16.7,
+    "coldMovingP50Median": 16.7,
+    "hotMovingP50Median": 16.7,
+    "coldPhaseSimAvgMedian": 0.228,
+    "coldPhaseRenderAvgMedian": 1.138,
+    "coldPhaseUiAvgMedian": 0.071
+  }
+}

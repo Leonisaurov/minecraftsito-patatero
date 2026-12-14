@@ -1,0 +1,172 @@
+{
+ "tag": "etapa4",
+ "base": "http://127.0.0.1:8996/",
+ "at": "2026-12-14T00:26:15.359Z",
+ "heapStart": 9333112,
+ "circuits100": {
+  "name": "circuitos-100",
+  "nodes": 100,
+  "buildMs": 1.7999999523162842,
+  "settleSteps": 1,
+  "settleMs": 1.8000000715255737,
+  "steady": {
+   "totalMs": 0.09999990463256836,
+   "perStepP50": 0,
+   "perStepMax": 0.09999990463256836
+  },
+  "stats": {
+   "tick": 59,
+   "nodes": 101,
+   "records": 101,
+   "virtuals": 0,
+   "pending": 0,
+   "deferred": 0,
+   "lastTickEvals": 0,
+   "totalEvals": 217,
+   "budgetPerTick": 1500,
+   "maxNodes": 20000,
+   "activeRadius": 64,
+   "inspect": false,
+   "warnings": 0
+  }
+ },
+ "circuits1000": {
+  "name": "circuitos-1000",
+  "nodes": 1000,
+  "buildMs": 7.800000071525574,
+  "settleSteps": 1,
+  "settleMs": 2.6999999284744263,
+  "steady": {
+   "totalMs": 0,
+   "perStepP50": 0,
+   "perStepMax": 0
+  },
+  "stats": {
+   "tick": 110,
+   "nodes": 1001,
+   "records": 1001,
+   "virtuals": 0,
+   "pending": 0,
+   "deferred": 0,
+   "lastTickEvals": 0,
+   "totalEvals": 1397,
+   "budgetPerTick": 1500,
+   "maxNodes": 20000,
+   "activeRadius": 64,
+   "inspect": false,
+   "warnings": 0
+  }
+ },
+ "circuits5000": {
+  "name": "circuitos-5000",
+  "nodes": 5040,
+  "buildMs": 38.10000002384186,
+  "settleSteps": 4,
+  "settleMs": 9.600000023841858,
+  "steady": {
+   "totalMs": 0,
+   "perStepP50": 0,
+   "perStepMax": 0
+  },
+  "stats": {
+   "tick": 164,
+   "nodes": 5041,
+   "records": 5041,
+   "virtuals": 0,
+   "pending": 0,
+   "deferred": 0,
+   "lastTickEvals": 0,
+   "totalEvals": 6617,
+   "budgetPerTick": 1500,
+   "maxNodes": 20000,
+   "activeRadius": 64,
+   "inspect": false,
+   "warnings": 0
+  }
+ },
+ "toggle1000": {
+  "runs": [
+   {
+    "steps": 1,
+    "ms": 0.2999999523162842
+   },
+   {
+    "steps": 1,
+    "ms": 0.5
+   },
+   {
+    "steps": 1,
+    "ms": 0.20000004768371582
+   }
+  ],
+  "stats": {
+   "tick": 177,
+   "nodes": 6042,
+   "records": 6042,
+   "virtuals": 0,
+   "pending": 0,
+   "deferred": 0,
+   "lastTickEvals": 242,
+   "totalEvals": 8547,
+   "budgetPerTick": 1500,
+   "maxNodes": 20000,
+   "activeRadius": 64,
+   "inspect": false,
+   "warnings": 0
+  }
+ },
+ "oscillatorRing2": {
+  "totalMs": 73,
+  "perStepP50": 0.7000000476837158,
+  "perStepMax": 1,
+  "stats": {
+   "tick": 282,
+   "nodes": 6052,
+   "records": 6052,
+   "virtuals": 0,
+   "pending": 4,
+   "deferred": 4,
+   "lastTickEvals": 1500,
+   "totalEvals": 166047,
+   "budgetPerTick": 1500,
+   "maxNodes": 20000,
+   "activeRadius": 64,
+   "inspect": false,
+   "warnings": 0
+  }
+ },
+ "transport10": {
+  "name": "transporte-10",
+  "ducts": 10,
+  "steps": 210,
+  "totalMs": 8.300000071525574,
+  "perStepP50": 0,
+  "perStepMax": 1.100000023841858,
+  "delivered": 64
+ },
+ "transport100": {
+  "name": "transporte-100",
+  "ducts": 100,
+  "steps": 300,
+  "totalMs": 13.600000023841858,
+  "perStepP50": 0,
+  "perStepMax": 0.20000004768371582,
+  "delivered": 64
+ },
+ "transport500": {
+  "name": "transporte-500",
+  "ducts": 500,
+  "steps": 700,
+  "totalMs": 41.39999997615814,
+  "perStepP50": 0,
+  "perStepMax": 0.5,
+  "delivered": 64
+ },
+ "machines200": {
+  "placed": 200,
+  "totalMs": 61.39999997615814,
+  "perTickP50": 0.3999999761581421,
+  "perTickMax": 7.199999928474426
+ },
+ "heapEnd": 31149529
+}

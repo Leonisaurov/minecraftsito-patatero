@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minecraftsito Patatero — Evidencias Etapa IV: Ingeniería y automatización</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #171410; color: #e8e0cf; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 26px; margin: 8px 0 4px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; border-bottom: 1px solid #4a3d28; padding-bottom: 6px; }
+  p.lead { color: #cbbfa3; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  figure { margin: 0; background: #221c14; border: 1px solid #4a3d28; border-radius: 6px; overflow: hidden; }
+  figure img { width: 100%; display: block; }
+  figcaption { padding: 10px 12px; font-size: 14px; color: #d8cbb0; }
+  figcaption strong { color: #ffd68c; }
+  a { color: #ffd68c; }
+  .demo-link { display: inline-block; margin-top: 6px; }
+  table { border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #4a3d28; padding: 6px 10px; text-align: left; }
+  th { background: #2b2214; }
+  .seq { position: relative; max-width: 640px; }
+  .seq img { width: 100%; display: block; border: 1px solid #4a3d28; border-radius: 6px; }
+  .note { font-size: 13px; color: #a99a7d; }
+  code { background: #2b2214; padding: 1px 5px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Evidencias — Etapa IV: Ingeniería, circuitos y automatización</h1>
+  <p class="lead">Capturas reales del juego (Chromium headless sobre esta máquina; sin dispositivo
+  Android real). Cada demo es un mundo efímero jugable: ábrelo con el enlace y recórrelo.
+  La página del juego está en <a href="index.html">index.html</a>.</p>
+
+  <h2>Mundos de demostración (jugables)</h2>
+  <div class="grid">
+    <figure>
+      <img src="evidencias/demo-puerta.png" alt="Demo puerta automática: jugador sobre la placa, puerta abierta en el muro">
+      <figcaption><strong>Puerta automática.</strong> La placa de presión (bajo el jugador) alimenta
+      el cable y abre la puerta. Al salir, se cierra sin atrapar a nadie.
+      <br><a class="demo-link" href="game.html?world=demo-puerta">Abrir demo-puerta</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-logica.png" alt="Demo lógica: compuertas, palanca, temporizador y lámparas">
+      <figcaption><strong>Lógica.</strong> Fuente y palanca alimentan compuertas AND/OR/XOR/NOT,
+      memoria SR, temporizador, detector de flanco, repetidor, comparador y contador; las
+      lámparas muestran el resultado.
+      <br><a class="demo-link" href="game.html?world=demo-logica">Abrir demo-logica</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-almacen.png" alt="Demo almacén: tolva, conductos de cobre y clasificador hacia un cofre">
+      <figcaption><strong>Almacenamiento.</strong> Tolva → conductos → clasificador → cofre:
+      el transporte mueve ítems de máquina en máquina con rutas locales y filtros.
+      <br><a class="demo-link" href="game.html?world=demo-almacen">Abrir demo-almacen</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-fundicion.png" alt="Demo fundición automática: cofres, tolvas y sensor de horno">
+      <figcaption><strong>Fundición automática.</strong> Tolvas alimentan el horno (entrada y
+      combustible) y recogen el producto con las mismas reglas que el horno manual; el
+      sensor-horno expone el estado a los circuitos.
+      <br><a class="demo-link" href="game.html?world=demo-fundicion">Abrir demo-fundicion</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-granja.png" alt="Demo granja automática: trigo maduro sobre labrada húmeda y segadora">
+      <figcaption><strong>Granja automatizada.</strong> Trigo maduro sobre labrada húmeda; la
+      segadora cosecha con las reglas de granja, transporta el producto y replanta si hay
+      semillas en su buffer.
+      <br><a class="demo-link" href="game.html?world=demo-granja">Abrir demo-granja</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-programable.png" alt="Demo programable: cadena de bloques de comandos en L y lámpara">
+      <figcaption><strong>Mecanismo programable.</strong> Cadena de bloques de comandos con
+      orientación (giro en L), modo condicional y activación por señal; una palanca dispara la red.
+      <br><a class="demo-link" href="game.html?world=demo-programable">Abrir demo-programable</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-mod.png" alt="Demo máquina de mod: prensa-patata y sensor-jugador del mod de prueba">
+      <figcaption><strong>Máquina de mod.</strong> La prensa del mod de demostración
+      (<code>mods/test-mod</code>) procesa papa×2 → pure-papa en 3 s, junto a un sensor de
+      presencia y un contador, solo con APIs públicas.
+      <br><a class="demo-link" href="game.html?world=demo-mod">Abrir demo-mod</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/demo-contador.png" alt="Demo contador: botón, contador y fila de lámparas">
+      <figcaption><strong>Contador binario / memoria.</strong> Un contador de 4 bits con
+      lámparas y una memoria SR reutilizable: el motor compone sistemas que no estaban
+      previstos pieza a pieza.
+      <br><a class="demo-link" href="game.html?world=demo-contador">Abrir demo-contador</a></figcaption>
+    </figure>
+  </div>
+
+  <h2>Secuencia real: pistón empujando (3 fotogramas del juego)</h2>
+  <div class="seq">
+    <img id="pistonSeq" src="evidencias/secuencia-piston-0.png" alt="Secuencia animada del pistón empujando dos bloques">
+  </div>
+  <p class="note">Fotogramas capturados en el mundo de pruebas al accionar la palanca:
+  reposo → extensión (glide de 150 ms) → bloques desplazados. La lógica valida la línea
+  completa antes de mover nada.</p>
+
+  <h2>Inspección de circuitos y transporte en acción</h2>
+  <div class="grid">
+    <figure>
+      <img src="evidencias/inspeccion-circuitos.png" alt="Modo inspección: niveles de señal visibles sobre palanca, cable, repetidor y lámpara">
+      <figcaption><strong>Inspección (<code>/inspect on</code>).</strong> Nivel de señal por
+      tesela sobre una red palanca → cable → repetidor → lámpara. Apagado por defecto y con
+      coste cero.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/tolva-conducto-cofre.png" alt="Cadena tolva-conducto-cofre en funcionamiento durante la sonda de automatización">
+      <figcaption><strong>Transporte.</strong> Tolva y conductos moviendo la pila completa
+      hasta el cofre destino en la sonda de automatización (conservación verificada por fuzz).</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/prensa-mod.png" alt="Panel de la prensa-patata del mod demo con ranuras e inventario">
+      <figcaption><strong>Interfaz de máquina de mod.</strong> Panel de la prensa con ranuras
+      reales (entrada/salida) y la bolsa del jugador, con la misma rejilla del resto del juego.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/contact-sheet-etapa4.png" alt="Hoja de contacto del arte nuevo de la Etapa IV a tamaño tesela y ampliado">
+      <figcaption><strong>Arte original Etapa IV.</strong> Hoja de contacto generada por
+      <code>tools/generate_graphics.py</code>: cables, lógica, sensores, transporte, máquinas,
+      pistones, cobre y herramienta (llave). Nada de assets de Minecraft.</figcaption>
+    </figure>
+  </div>
+
+  <h2>Rendimiento medido (mismo arnés, headless)</h2>
+  <p>Comparativa Etapa III → IV con <code>tests/perf-cons2.mjs</code> (10 frías + 10 calientes;
+  el dato comparable es el p50 por el throttling de rAF en headless):</p>
+  <table>
+    <tr><th>Medida (mediana)</th><th>Etapa III</th><th>Etapa IV</th></tr>
+    <tr><td>p50 frame idle/moving (fría y caliente)</td><td>16,7 ms</td><td>16,7 ms</td></tr>
+    <tr><td>Bucle síncrono de mundo (600 it)</td><td>0,004 ms/it</td><td>0,004 ms/it</td></tr>
+    <tr><td>Carga fría (mediana, 1 muestra por tanda)</td><td>1568 ms</td><td>390 ms</td></tr>
+  </table>
+  <p class="note">Las cifras de carga varían mucho entre tandas por la carga momentánea de la
+  máquina: la conclusión exigible es «sin regresión detectada sobre el ruido del entorno
+  headless», no una mejora. JSON: <a href="evidencias/perf-cons2-etapa3base.json">etapa3</a> ·
+  <a href="evidencias/perf-cons2-etapa4base.json">etapa4</a>.</p>
+
+  <p>Estrés por subsistema (<code>tests/perf-etapa4.mjs</code>, ticks síncronos in-page):</p>
+  <table>
+    <tr><th>Escenario</th><th>Resultado</th></tr>
+    <tr><td>Circuitos 100 nodos</td><td>asienta en ≤1 tick; estable ≈ 0 ms/tick</td></tr>
+    <tr><td>Circuitos 1000 nodos</td><td>asienta en 1 tick (6617 evals en 5000)</td></tr>
+    <tr><td>Circuitos 5000 nodos</td><td>asienta en 4 ticks (~11 ms); estable 0 ms/tick</td></tr>
+    <tr><td>Toggle de palanca (1000 cables)</td><td>≈ 0,2–0,5 ms por propagación</td></tr>
+    <tr><td>Anillo oscilador (2 inversores)</td><td>0,7 ms/tick quemando el presupuesto de 1500 evals (acotado, sin congelar)</td></tr>
+    <tr><td>Transporte 500 conductos</td><td>pila completa entregada; máx 0,5 ms/step</td></tr>
+    <tr><td>200 fábricas tickando</td><td>0,4 ms/tick (p50)</td></tr>
+  </table>
+  <p class="note">JSON completo: <a href="evidencias/perf-etapa4-etapa4.json">perf-etapa4</a>.
+  Límites reales del motor: tick lógico de circuitos 100 ms con presupuesto de 1500
+  evaluaciones/tick (el exceso difiere al tick siguiente), radio activo de 64 teselas
+  (fuera de él las redes se suspenden, sin producción offline nueva), tope de 20000 nodos
+  de señal y presupuestos por tick en transporte y máquinas.</p>
+
+  <h2>Pruebas (batería del repo, verde en local y en CI)</h2>
+  <ul>
+    <li><code>tests/run-all.mjs</code>: assets, física, puntero, consolidación, entidades,
+    animales, mundo, progresión (54), agricultura (46) y las nuevas de ingeniería:
+    <strong>circuits 49</strong>, <strong>automation 37</strong> (incluye fuzz de conservación
+    de ítems con semilla fija) y <strong>mechanisms 33</strong>.</li>
+    <li>Cada frente pasó rondas de revisión crítica adversarial con reproducción ejecutada
+    hasta 0 hallazgos confirmados abiertos.</li>
+  </ul>
+
+  <h2>Limitaciones honestas</h2>
+  <ul>
+    <li>Sin validación en Android real: el multitáctil se verifica por emulación CDP.</li>
+    <li>Las redes alejadas (&gt;64 teselas) se suspenden y reanudan al acercarse; no hay
+    producción offline nueva (el reloj agrícola de la Etapa III conserva su crédito).</li>
+    <li>La plataforma móvil es una lanzadera (±3 teselas) sin vaivén autónomo; el sprite del
+    pistón no rota (el facing se ve en inspección).</li>
+    <li>La fuente Caskaydia sigue sin subconjunto (fontTools no disponible en esta máquina);
+    su licencia SIL OFL ahora se distribuye en <code>assets/fonts/LICENSE-Caskaydia.txt</code>.</li>
+  </ul>
+</main>
+<script>
+  // Secuencia del pistón: ciclo entre los 3 fotogramas reales capturados.
+  (() => {
+    const img = document.getElementById('pistonSeq');
+    const frames = ['evidencias/secuencia-piston-0.png', 'evidencias/secuencia-piston-1.png', 'evidencias/secuencia-piston-2.png'];
+    let i = 0;
+    setInterval(() => { i = (i + 1) % frames.length; img.src = frames[i]; }, 750);
+  })();
+</script>
+</body>
+</html>

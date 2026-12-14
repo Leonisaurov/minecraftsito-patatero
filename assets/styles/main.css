@@ -8,6 +8,22 @@
 
 /* Insignia discreta de la versión pública de pruebas (index/game): fija en
    una esquina, no intercepta punteros ni tapa el lienzo. */
+.test-badge-link {
+    position: fixed;
+    right: max(10px, env(safe-area-inset-right));
+    top: calc(max(10px, env(safe-area-inset-top)) + 26px);
+    z-index: 5;
+    padding: 3px 8px;
+    border: 1px solid rgba(255, 214, 140, .5);
+    border-radius: 3px;
+    color: #ffd68c;
+    background: rgba(20, 16, 10, .55);
+    font-size: 12px;
+    text-decoration: none;
+}
+
+.test-badge-link:hover { background: rgba(60, 42, 14, .75); }
+
 .test-badge {
     position: fixed;
     right: max(10px, env(safe-area-inset-right));
