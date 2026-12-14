@@ -23,6 +23,8 @@ import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
 import setRect from "./setRect.js"
 import TextView from "./TextView.js"
+import { GuiTitle, guiTitleProps, guiTitleRect, placeGuiClose } from "./GuiChrome.js"
+import { guiMetrics } from "./measures/gui.js"
 import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
@@ -75,10 +77,7 @@ export class AutoPanelView extends RelativeLayout {
 
         this.dim = new View({ bgcolor: "#00000066", on_click: () => this.hide() })
         this.panel = new View({ bgcolor: "#b9b9b9", border: { width: 2, color: "#5a5a5a" } })
-        this.title = new TextView({
-            text: "…",
-            textProperties: new TextView.TextViewProperties({ font_size: 16, color: "#2b2b2b" }),
-        })
+        this.title = new GuiTitle({ text: "…", textProperties: guiTitleProps(2) })
         this.status = new TextView({
             text: "",
             textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#3a2c14" }),
@@ -364,17 +363,19 @@ export class AutoPanelView extends RelativeLayout {
         const bagY = y + 4
         const HU = bagY + 4 * 18 + 8 + 16
 
-        let k = Math.min((canvas.width - 16) / WU, (canvas.height - 24) / HU)
-        k = Math.max(0.35, Math.min(2, Number.isFinite(k) ? k : 1))
-        const W = WU * k, H = HU * k
-        const X = Math.max(4, (canvas.width - W) / 2)
-        const Y = Math.max(4, (canvas.height - H) / 2)
+        const m = guiMetrics(WU, HU)
+        const k = m.k
+        const W = m.W, H = m.H
+        const X = m.X, Y = m.Y
 
         setRect(this, 0, 0, canvas.width, canvas.height)
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.panel, X, Y, W, H)
-        setRect(this.title, X + 8 * k, Y + 3 * k, 130 * k, 14 * k)
-        setRect(this.closeButton, X + W - 22 * k, Y + 3 * k, 18 * k, 18 * k)
+        const t = guiTitleRect(m)
+        setRect(this.title, t.x, t.y, t.w, t.h)
+        this.title.textProperties = guiTitleProps(k)
+        this.title.textProperties.refresh(String(this.title.text ?? ''))
+        placeGuiClose(this.closeButton, m)
         setRect(this.status, X + 8 * k, Y + H - 15 * k, W - 16 * k, 13 * k)
 
         const showFacing = this.getFacing != null

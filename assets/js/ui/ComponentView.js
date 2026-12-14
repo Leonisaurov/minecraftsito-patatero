@@ -21,6 +21,8 @@ import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
 import setRect from "./setRect.js"
 import TextView from "./TextView.js"
+import { GuiTitle, guiTitleProps, guiTitleRect, placeGuiClose } from "./GuiChrome.js"
+import { guiMetrics } from "./measures/gui.js"
 import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
@@ -114,10 +116,7 @@ export class ComponentView extends RelativeLayout {
             bgcolor: '#e7d6ae',
             border: { width: 2, color: '#865b2f' },
         })
-        this.title = new TextView({
-            text: 'Componente',
-            textProperties: new TextView.TextViewProperties({ font_size: 16, color: '#4b3320' }),
-        })
+        this.title = new GuiTitle({ text: 'Componente', textProperties: guiTitleProps(2) })
         this.status = new TextView({
             text: '',
             textProperties: new TextView.TextViewProperties({ font_size: 12, color: '#7a5a35' }),
@@ -352,18 +351,18 @@ export class ComponentView extends RelativeLayout {
     resize() {
         setRect(this, 0, 0, canvas.width, canvas.height)
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
-        let k = Math.min(360, canvas.width - 20) / 190
-        k = Math.min(k, Math.max(0.2, (canvas.height - 44) / 212))
-        k = Math.max(0.2, k)
-        const W = 190 * k, H = 212 * k
-        const X = (canvas.width - W) / 2
-        const Y = (canvas.height - H) / 2
+        const m = guiMetrics(190, 212)
+        const k = m.k
+        const W = m.W, H = m.H
+        const X = m.X, Y = m.Y
         setRect(this.panel, X, Y, W, H)
         const P = (view, ux, uy, uw, uh) =>
             setRect(view, X + ux * k, Y + uy * k, uw * k, uh * k)
-        P(this.title, 8, 4, 130, 13)
-        const closeSize = Math.max(30, 18 * k)
-        setRect(this.closeButton, X + W - closeSize - 2 * k, Y + 4 * k, closeSize, closeSize)
+        const t = guiTitleRect(m)
+        setRect(this.title, t.x, t.y, t.w, t.h)
+        this.title.textProperties = guiTitleProps(k)
+        this.title.textProperties.refresh(String(this.title.text ?? ''))
+        placeGuiClose(this.closeButton, m)
         this.iconSlot.layout(X + 8 * k, Y + 22 * k, 22 * k, 12)
         const d = this.descriptor
         const mode = d?.mode ?? 'steps'

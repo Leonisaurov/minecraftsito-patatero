@@ -15,6 +15,8 @@ import InventoryGrid from "./InventoryGrid.js"
 import ItemSlot from "./ItemSlot.js"
 import setRect from "./setRect.js"
 import TextView from "./TextView.js"
+import { GuiTitle, guiTitleProps, guiTitleRect, placeGuiClose } from "./GuiChrome.js"
+import { guiMetrics } from "./measures/gui.js"
 import { Cord } from "./measures/cord.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { RelativeLayout } from "./RelativeLayout.js"
@@ -142,13 +144,11 @@ export class FurnaceView extends RelativeLayout {
 
         this.dim = new View({ bgcolor: "#00000066", on_click: () => this.hide() })
         this.background = new ImageView({ src: UI_GRAPHICS.furnace })
-        this.title = new TextView({
-            text: "Horno",
-            textProperties: new TextView.TextViewProperties({ font_size: 18, color: "#f2dfb4" }),
-        })
+        this.title = new GuiTitle({ text: "Horno", textProperties: guiTitleProps(2) })
+        this.statusBand = new View({ bgcolor: "#7a4f28dd" })
         this.status = new TextView({
             text: "",
-            textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#c9b48c" }),
+            textProperties: new TextView.TextViewProperties({ font_size: 13, color: "#f2dfb4" }),
         })
         this.status.slotName = "status"
         // La geometría del aviso la fija resize(); set_text no debe re-colocar
@@ -171,7 +171,7 @@ export class FurnaceView extends RelativeLayout {
         this.grid = new InventoryGrid({ inventory, rows: 3, hotbar: true })
 
         for (const view of [this.dim, this.background, this.progress, this.flame,
-            this.title, this.status, this.closeButton,
+            this.title, this.statusBand, this.status, this.closeButton,
             this.inputSlot, this.fuelSlot, this.outputSlot, this.grid])
             this.addView(view)
     }
@@ -397,24 +397,28 @@ export class FurnaceView extends RelativeLayout {
         // La raíz ocupa todo el canvas: sin size propio, ViewRoot.hitTest()
         // no encontraba la vista y los clics del menú no llegaban a las ranuras.
         setRect(this, 0, 0, canvas.width, canvas.height)
-        // k se acota por ancho Y alto: si sólo se acota H, la hotbar del GUI
-        // (142..160 de 166) desborda el panel en ventanas bajas.
-        let k = Math.min(352, canvas.width - 20) / 176
-        k = Math.min(k, (canvas.height - 44) / 166)
-        k = Math.max(0.2, k)
+        // Métrica compartida: mismo ancho, margen y X que inventario/mesa/cofre.
+        // La leyenda entra DENTRO del panel (banda propia bajo la textura):
+        // el ref 182 = 166 de la GUI + 16 del pie.
+        const m = guiMetrics(176, 182)
+        const k = m.k
         const W = 176 * k
         const H = 166 * k
-        const X = (canvas.width - W) / 2
-        const Y = (canvas.height - H) / 2
+        const X = m.X
+        const Y = m.Y
 
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.background, X, Y, W, H)
-        setRect(this.title, X + 40 * k, Y + 6 * k, 100 * k, 12 * k)
-        // X cuadrada, con mínimo táctil de 30 aunque k sea pequeño.
-        const closeSize = Math.max(30, 18 * k)
-        setRect(this.closeButton, X + W - closeSize - 2 * k, Y + 5 * k, closeSize, closeSize)
-        // Debajo del panel: dentro del GUI lo tapaba la fila de hotbar.
-        setRect(this.status, X + 4 * k, Y + H + 6, W - 8 * k, 16)
+        const t = guiTitleRect(m)
+        setRect(this.title, t.x, t.y, t.w, t.h)
+        this.title.textProperties = guiTitleProps(k)
+        this.title.textProperties.refresh(String(this.title.text ?? ''))
+        placeGuiClose(this.closeButton, m)
+        const footY = Y + H + 2 * k
+        const footH = Math.max(14, 14 * k)
+        setRect(this.statusBand, X + m.margin, footY, W - 2 * m.margin, footH)
+        setRect(this.status, X + m.margin + 3 * k, footY, W - 2 * m.margin - 6 * k, footH)
+        this.status.textProperties.font_size = Math.max(11, Math.min(16, Math.round(11 * k)))
         setRect(this.flame, X + 56 * k, Y + 37 * k, 14 * k, 13 * k)
         setRect(this.progress, X + 78 * k, Y + 34 * k, 23 * k, 18 * k)
 

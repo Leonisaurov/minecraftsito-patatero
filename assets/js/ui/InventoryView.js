@@ -4,6 +4,8 @@ import { canvas } from "../canvas.js"
 import { BLOCKS, UI_GRAPHICS } from "../graphics/game_assets.js"
 import { mouse } from "../inputs.js"
 import setRect from "./setRect.js"
+import { placeGuiClose } from "./GuiChrome.js"
+import { guiMetrics } from "./measures/gui.js"
 import ImageView from "./ImageView.js"
 import { CONTAINER_REFERENCE } from "./measures/AspectRation.js"
 import { Cord } from "./measures/cord.js"
@@ -60,28 +62,14 @@ export class InventoryView extends RelativeLayout {
 
     /** Geometría del diálogo; la cámara real manda si ya está disponible. */
     metrics() {
-        const cam = this.camera ?? globalThis.__world?.camera
-        let size, tile, ox, oy
-        if (cam && Number.isFinite(cam.size) && Number.isFinite(cam.tile_size)) {
-            size = cam.size
-            tile = cam.tile_size
-            ox = Number.isFinite(cam.offset?.x) ? cam.offset.x : (canvas.width - size) / 2
-            oy = Number.isFinite(cam.offset?.y) ? cam.offset.y : (canvas.height - size) / 2
-        } else {
-            size = Math.min(canvas.width, canvas.height)
-            tile = size / 5
-            ox = (canvas.width - size) / 2
-            oy = (canvas.height - size) / 2
-        }
-        const X = ox + tile / 2
-        const Y = oy + tile / 2
-        // Tope por altura: en ventanas bajas (o con barras del navegador) el
-        // ancho de la cámara dejaría el diálogo cortado por abajo. Reserva un
-        // margen de media baldosa bajo la última fila/hotbar.
-        const margin = tile * 0.25
-        const maxWByHeight = (canvas.height - Y - margin) * 800 / 750
-        const W = Math.max(1, Math.min(size - tile, maxWByHeight))
-        const H = W * 750 / 800
+        // Misma métrica que el resto de GUIs: ancho común derivado del canvas,
+        // centrado, con tope por altura. Antes usaba `cam.size - tile`, lo que
+        // daba paneles de otro tamaño que el horno o el cofre.
+        const m = guiMetrics(800, 750)
+        const X = m.X
+        const Y = m.Y
+        const W = m.W
+        const H = m.H
         const sx = W / 313
         const sy = H / 294
         const stepX = 31.75 * sx
@@ -92,7 +80,8 @@ export class InventoryView extends RelativeLayout {
         const craftX = selX + 141.75 * sx
         const craftY = Y + 46 * sy
         return {
-            W, H, X, Y, sx, sy, stepX, stepY, cellX, cellY, craftX, craftY,
+            W, H, X, Y, margin: m.margin, close: m.close,
+            sx, sy, stepX, stepY, cellX, cellY, craftX, craftY,
             entry: 26 * sy,
             font: 12 * sx,
             portrait: {
@@ -162,10 +151,8 @@ export class InventoryView extends RelativeLayout {
         setRect(this.dim, 0, 0, canvas.width, canvas.height)
         setRect(this.background, m.X, m.Y, m.W, m.H)
         setRect(this.portrait, m.portrait.x, m.portrait.y, m.portrait.size, m.portrait.size)
-        // X arriba a la derecha del panel, tamaño táctil garantizado.
-        const closeSize = Math.max(30, 36 * m.sx)
-        setRect(this.closeButton, m.X + m.W - closeSize - 6 * m.sx,
-            m.Y + 6 * m.sx, closeSize, closeSize)
+        // X única: mismo margen y 44 px táctiles que el resto de GUIs.
+        placeGuiClose(this.closeButton, m)
 
         for (const s of this.slots) {
             const pos = this.slotPos(s.row, s.col, m)
