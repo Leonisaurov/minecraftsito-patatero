@@ -24,6 +24,38 @@ import { addHook, removeHook, getRegistries } from '../mods/api.js'
 
 export const MAX_PARTICLES = 300
 
+// Color de escombros por material (Etapa V.5, Frente C): antes TODOS los
+// bloques soltaban los mismos chirridos marrones; ahora el color del polvo
+// lee el material del bloque roto.
+const MATERIAL_COLORS = Object.freeze({
+    piedra: ['#8f9690', '#a8afa9', '#6d756f', '#c4c9c2'],
+    tierra: ['#8a5c39', '#a57446', '#c39263', '#6f4a2f'],
+    madera: ['#a87c48', '#c89a5d', '#7d5731', '#d9b77e'],
+    hojas: ['#4f9b5d', '#6fbd75', '#36794a', '#9bcf82'],
+    metal: ['#b6c2c4', '#d9e2e3', '#88999b', '#eef3f2'],
+    carbon: ['#2b2b30', '#45454c', '#5e5e66', '#1b1b20'],
+    trigo: ['#e8c56a', '#f2d484', '#c69b45', '#fff1bd'],
+    agua: ['#6fc3d8', '#a5e0ee', '#4d9db8', '#d2f2f7'],
+    lana: ['#eee9dc', '#d4cdbc', '#fffaf0', '#bfb7a6'],
+})
+const COLOR_RULES = [
+    [/cobblestone|piedra|command|bloque-comandos/, 'piedra'],
+    [/hierro|cobre|lingote|pico-hierro/, 'metal'],
+    [/carbon/, 'carbon'],
+    [/trigo|semilla/, 'trigo'],
+    [/wood|tronco|ladder|cofre|puerta|workbench/, 'madera'],
+    [/hojas|pasto|flor|arbusto|planta/, 'hojas'],
+    [/tierra|labrada|papa|zanahoria/, 'tierra'],
+    [/agua|nieve/, 'agua'],
+    [/lana/, 'lana'],
+]
+export function colorsForBlock(blockId) {
+    const id = String(blockId ?? '')
+    for (const [re, key] of COLOR_RULES)
+        if (re.test(id)) return MATERIAL_COLORS[key]
+    return null
+}
+
 const DEFAULT_KINDS = Object.freeze({
     chip:    { colors: ['#8a5c39', '#a57446', '#d0a26d', '#c6ccc6'], gravity: 14, life: 0.45, size: 0.09, speed: 2.2 },
     sparkle: { colors: ['#f2d484', '#fff1bd', '#e3b95a'], gravity: -1.5, life: 0.7, size: 0.08, speed: 1.2 },
@@ -80,6 +112,7 @@ export function createParticles(options = {}) {
 
     function burst(x, y, kind = 'chip', n = 8, opts = {}) {
         const def = kindDef(kind)
+        const colors = Array.isArray(opts.colors) && opts.colors.length ? opts.colors : def.colors
         const count = Math.max(0, Math.min(Math.floor(Number(n) || 0), max))
         const spread = Number.isFinite(Number(opts.spread)) ? Number(opts.spread) : 0.7
         const up = Number.isFinite(Number(opts.up)) ? Number(opts.up) : 1.6
@@ -97,7 +130,7 @@ export function createParticles(options = {}) {
             p.maxLife = p.life
             p.kind = kind
             p.size = def.size * rand(rng, 0.7, 1.3)
-            p.color = def.colors[Math.floor(rng() * def.colors.length)] ?? def.colors[0]
+            p.color = colors[Math.floor(rng() * colors.length)] ?? colors[0]
             p.gravity = def.gravity
             p.rot = rng() * Math.PI * 2
             live.push(p)
@@ -249,7 +282,8 @@ export function installParticles(options = {}) {
 
     const onBreak = ctxObj => {
         if (ctxObj?.x == null || ctxObj?.y == null) return
-        host.burst(ctxObj.x, ctxObj.y, 'chip', 10, { centerX: true, centerY: true })
+        const colors = colorsForBlock(ctxObj.blockId)
+        host.burst(ctxObj.x, ctxObj.y, 'chip', 10, { centerX: true, centerY: true, colors })
         // Cosecha/cultivos (trigo maduro y familia papa/zanahoria de B):
         if (String(ctxObj.blockId ?? '').includes('trigo-4') ||
             String(ctxObj.blockId ?? '').startsWith('papa-') ||
@@ -268,10 +302,34 @@ export function installParticles(options = {}) {
         host.burst(x, y, 'hit', 7, { up: 1.2 })
     }
     const onEntityDamage = ctxObj => {
-        const x = ctxObj?.x ?? ctxObj?.entity?.position?.x
-        const y = ctxObj?.y ?? ctxObj?.entity?.position?.y
+        const ent = ctxObj?.entity
+        // Sin coordenada explícita, el centro del AABB de la entidad, no su
+        // esquina inferior-izquierda (antes el golpe nacía bajo el pie).
+        const x = ctxObj?.x ?? (ent ? ent.position.x + (ent.w ?? ent.size?.x ?? 1) / 2 : null)
+        const y = ctxObj?.y ?? (ent ? ent.position.y + (ent.h ?? ent.size?.y ?? 1) / 2 : null)
         if (x == null || y == null) return
         host.burst(x, y, 'hit', 7, { up: 1.2 })
+    }
+    const onEat = ctxObj => {
+        const player = playerOf(ctxObj)
+        if (!player?.position)
+            return
+        // Comer: migas junto a la boca (0.62 de la altura del cuerpo).
+        host.burst(player.position.x + (player.size?.x ?? 1) * 0.72,
+            player.position.y + (player.size?.y ?? 1) * 0.66,
+            'puff', 4, { spread: 0.18, up: 0.5 })
+    }
+    const onEntityDeath = ctxObj => {
+        const ent = ctxObj?.entity
+        const x = ctxObj?.x ?? (ent ? ent.position.x + (ent.w ?? ent.size?.x ?? 1) / 2 : null)
+        const y = ctxObj?.y ?? (ent ? ent.position.y + (ent.h ?? ent.size?.y ?? 1) / 2 : null)
+        if (x == null || y == null) return
+        host.burst(x, y, 'puff', 9, { spread: 0.7, up: 1.1 })
+    }
+    const onHarvest = ctxObj => {
+        if (ctxObj?.x == null || ctxObj?.y == null) return
+        host.burst(ctxObj.x, ctxObj.y, 'sparkle', 6,
+            { centerX: true, centerY: true, up: 1.2 })
     }
 
     const hooks = [
@@ -281,6 +339,9 @@ export function installParticles(options = {}) {
         ['survival:damage', onDamage],
         ['entity:damage', onEntityDamage],
         ['entity:hurt', onEntityDamage],
+        ['entity:death', onEntityDeath],
+        ['player:eat', onEat],
+        ['crop:harvest', onHarvest],
     ]
     let hooked = false
     try {

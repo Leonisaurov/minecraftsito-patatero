@@ -192,6 +192,8 @@ export const ENTITY_GRAPHICS = {
     */
 export const UI_GRAPHICS = {
     steve: dry('steve'),
+    // Etapa V.5 (C): hoja de 30 poses del personaje (tools/generate_player.py).
+    playerSheet: dry('player-sheet'),
     button: dry('btn'),
     aButton: dry('action-btn'),
     guiButton: dry('gui-btn'),

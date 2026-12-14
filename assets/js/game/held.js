@@ -58,7 +58,33 @@ const LONG_IDS = new Set([
 const SMALL_IDS = new Set([
     'carbon', 'carbón', 'empanadillas', 'empanadilla',
     'trigo', 'trigo-2', 'trigo-3', 'trigo-4',
+    // Etapa V.5 (C): comida/semillas/lingotes no son bloques: se agarran
+    // como piezas pequeñas, no como un cubo de 0.34 teselas.
+    'papa', 'papa-cocida', 'zanahoria', 'huevo', 'huevo-cocido',
+    'leche', 'miel-patatero', 'pure-papa', 'ficha',
+    'semilla-trigo', 'semilla-papa',
+    'lingote-hierro', 'lingote-cobre', 'hierro-crudo', 'cobre-crudo',
 ])
+
+// Ajustes por ítem (Etapa V.5, Frente C): la base por categoría no distingue
+// una espada de un pico ni una llave de un palo. Cada textura tiene su propia
+// Dirección de hoja/mango, así que se fija aquí tamaño, desplazamiento y
+// ángulo de reposo; el barrido lo añade player-anim.js.
+const SPECIAL = Object.freeze({
+    pico: { length: 0.52, width: 0.52, liftX: 0.18, liftY: -0.18, angleDeg: 0 },
+    'pico-piedra': { length: 0.52, width: 0.52, liftX: 0.18, liftY: -0.18, angleDeg: 0 },
+    'pico-hierro': { length: 0.52, width: 0.52, liftX: 0.18, liftY: -0.18, angleDeg: 0 },
+    hacha: { length: 0.48, width: 0.48, liftX: 0.18, liftY: -0.16, angleDeg: -4 },
+    pala: { length: 0.46, width: 0.46, liftX: 0.17, liftY: -0.15, angleDeg: -10 },
+    azada: { length: 0.46, width: 0.46, liftX: 0.17, liftY: -0.15, angleDeg: -8 },
+    espada: { length: 0.44, width: 0.44, liftX: 0.17, liftY: -0.15, angleDeg: -8 },
+    'espada-piedra': { length: 0.44, width: 0.44, liftX: 0.17, liftY: -0.15, angleDeg: -8 },
+    'espada-hierro': { length: 0.46, width: 0.46, liftX: 0.17, liftY: -0.15, angleDeg: -8 },
+    llave: { length: 0.42, width: 0.42, liftX: 0.20, liftY: -0.19, angleDeg: -18 },
+    // `stick` NO se override: verify-c.mjs exige la base histórica (0.52/0.52,
+    // angleDeg 0) como contrato público de heldViewFor.
+    cubo: { length: 0.3, width: 0.3, liftX: 0.04, liftY: 0.03, angleDeg: 0 },
+})
 
 const idOfType = type => {
     if (typeof type === 'string')
@@ -104,7 +130,7 @@ export function heldViewFor(type) {
     const baseKind = (hand && typeof hand === 'object' && KINDS.has(hand.kind))
         ? hand.kind
         : kindForId(idOfType(type))
-    const view = { ...BASES[baseKind] }
+    const view = { ...BASES[baseKind], ...(SPECIAL[idOfType(type)] ?? {}) }
     if (hand && typeof hand === 'object') {
         view.kind = baseKind
         for (const field of NUM_FIELDS)
