@@ -41,6 +41,7 @@ const SUITES = [
   // --- Etapa V.5: suites nuevas de los frentes ---------------------------------
   ['font-bitmap', ['tests/font-bitmap-verify.mjs', BASE + '/']],
   ['persistence', ['tests/persistence-v5.mjs', BASE + '/']],
+  ['persistence-v6', ['tests/persistence-v6.mjs', BASE]],
   ['touch', ['tests/browser/consolidation/verify-d-touch.mjs', BASE + '/']],
   ['feel', ['tests/browser/consolidation/b-feel-probe.mjs', BASE + '/']],
   ['stairs', ['tests/browser/consolidation/b-stairs-probe.mjs', BASE + '/']],
