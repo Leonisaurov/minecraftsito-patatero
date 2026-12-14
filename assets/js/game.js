@@ -12,7 +12,7 @@ import { Map } from './game/map.js'
 import { Player, PLAYER_JUMP, ACCEL } from './game/player.js'
 import { World } from './game/world.js'
 import { Survival } from './game/survival.js'
-import { createMiningState, resetMining, updateMining, drawCrack } from './game/mining.js'
+import { createMiningState, resetMining, updateMining, drawCrack, drawSelection } from './game/mining.js'
 import { Cord } from './ui/measures/cord.js'
 import { VISIBILITY } from './ui/View.js'
 import { installShell, resolveWorld } from './shell/game-shell.js'
@@ -115,11 +115,50 @@ const draw = () => {
     ctx.fillStyle = skyColor()
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
+    // El contorno histórico de camera.draw (firebrick, 0.03 teselas, sin
+    // filtro de alcance) se dibuja dentro del bucle de terreno. Se inhibe
+    // durante ESTA llamada cambiando sólo la referencia que lee; el orquestador
+    // puede borrar camera.js:310-314 y este intercambio queda como no-op.
+    const selected = camera.selected_tile
+    camera.selected_tile = NO_SELECTION
     camera.draw(map)
+    camera.selected_tile = selected
+    drawSelection(camera, {
+        tile: selected,
+        map,
+        reachOk: selectionInReach(),
+        hidden: isUiBlocking() || !mouse.inside,
+        changedAt: selectionChangedAt,
+        rejectedAt: selectionRejectedAt,
+    })
     drawCrack(miningState, camera)
 }
 
+/** ¿El tile apuntado está al alcance de la mano del jugador? */
+const selectionInReach = () => {
+    const tile = camera.selected_tile
+    if (!tile)
+        return false
+    const pc = playerCenterNow()
+    return Math.hypot(tile.x + 0.5 - pc.x, tile.y + 0.5 - pc.y) <= SELECT_REACH
+}
+
 const a = Cord.empty()
+
+// --- Pulido V.5 / Frente B: salto responsivo y selección legible -----------
+// Coyote time y jump buffering son SOLO de entrada: no tocan SPEED, ACCEL,
+// impulso de salto (8), gravedad (22) ni sub-steps. Ventana corta (90 ms),
+// suficiente para perdonar un frame de reloj sin permitir doble salto.
+const JUMP_GRACE_MS = 90
+const SELECT_REACH = 2.5
+const NO_SELECTION = { x: Number.MAX_SAFE_INTEGER, y: Number.MAX_SAFE_INTEGER }
+let coyoteUntil = -Infinity
+let jumpBufferUntil = -Infinity
+let coyoteConsumed = false
+let selectionChangedAt = -Infinity
+let selectionRejectedAt = -Infinity
+let lastSelectionKey = ''
+const nowMs = () => performance.now()
 
 // Minería temporizada de supervivencia (game/mining.js): en creativo la
 // rotura sigue siendo instantánea vía tryAttack.
@@ -266,6 +305,13 @@ const audioPlay = name => {
     try { globalThis.__game?.shell?.audio?.play?.(name) } catch {}
 }
 
+const blockIdAt = (x, y) => {
+    try {
+        const b = typeof map.getXY === 'function' ? map.getXY(x, y) : map.get({ x, y })
+        return idOf(b)
+    } catch { return null }
+}
+
 const tryCombat = () => {
     const now = performance.now()
     if (now - lastCombatAt < COMBAT_COOLDOWN_MS)
@@ -382,14 +428,47 @@ const update = dt => {
                 player.do(Player.Action.ATTACK, camera.selected_tile, { mined: true })
         }
         if (!suppressHeld && !overUi && keys.mouseRight &&
-            !tryInteractEntity() && !survival.tryEat(player))
-            tryInteract(player, camera.selected_tile)
+            !tryInteractEntity() && !survival.tryEat(player)) {
+            const tile = camera.selected_tile
+            const beforeId = blockIdAt(tile.x, tile.y)
+            const overlap = tile.x < player.position.x + player.size.x &&
+                tile.x + 1 > player.position.x &&
+                tile.y < player.position.y + player.size.y &&
+                tile.y + 1 > player.position.y
+            if (tryInteract(player, tile)) {
+                const afterId = blockIdAt(tile.x, tile.y)
+                if (afterId !== beforeId)
+                    audioPlay('place')
+                else if (beforeId !== 'air' || overlap)
+                    // Celda ocupada o el cuerpo solapa: destello rojo breve en
+                    // el contorno para que el rechazo sea visible, no silencioso.
+                    selectionRejectedAt = nowMs()
+            }
+        }
     }
     world.update(dt)
+    // Salto en buffer: si el jugador pulsó justo antes de aterrizar, se
+    // dispara en el primer frame con suelo. Sin cambios en la física.
+    if (player.can_jump) {
+        coyoteUntil = nowMs() + JUMP_GRACE_MS
+        coyoteConsumed = false
+        if (jumpBufferUntil > nowMs()) {
+            player.velocity.y = PLAYER_JUMP
+            player.can_jump = false
+            coyoteUntil = -Infinity
+            coyoteConsumed = true
+            jumpBufferUntil = -Infinity
+        }
+    }
     survival.update(dt)
     notifyHooks('player:update')
     camera.update(dt)
     notifyHooks('camera:update')
+    const selKey = `${camera.selected_tile.x},${camera.selected_tile.y}`
+    if (selKey !== lastSelectionKey) {
+        lastSelectionKey = selKey
+        selectionChangedAt = nowMs()
+    }
     const perfDrawStart = performance.now()
     perfAdd('sim', perfDrawStart - perfT0)
     draw()
@@ -411,10 +490,20 @@ keyUp(ACTIONS.INVENTORY, () => {
 // Salto como IMPULSO en el flanco de la tecla, no como aceleración de un frame:
 // antes a 30 fps o tras un stall el salto llegaba a 15 u/s y subía ~4 teselas.
 keyDown(ACTIONS.INTERACT, () => {
-    if (!player.can_jump || suppressHeld || isUiBlocking())
+    if (suppressHeld || isUiBlocking())
         return
-    player.velocity.y = PLAYER_JUMP
-    player.can_jump = false
+    const now = nowMs()
+    if (player.can_jump || (!coyoteConsumed && now <= coyoteUntil)) {
+        // Salto normal o gracia tras dejar el suelo: mismo impulso de siempre.
+        player.velocity.y = PLAYER_JUMP
+        player.can_jump = false
+        coyoteUntil = -Infinity
+        coyoteConsumed = true
+        jumpBufferUntil = -Infinity
+    } else {
+        // En el aire: guardar la intención por si aterriza dentro de la ventana.
+        jumpBufferUntil = now + JUMP_GRACE_MS
+    }
 })
 
 // Atajos de supervivencia fuera de ACTIONS (no cambiar el contrato canónico
@@ -449,6 +538,13 @@ const hook = {
         miningState: () => miningState,
     },
     isUiBlocking,
+    // Observabilidad del pulido de salto (arnés tests/browser/consolidation/b-*):
+    // ventanas absolutas en ms de performance.now().
+    feelState: () => ({
+        now: nowMs(), coyoteUntil, jumpBufferUntil,
+        coyoteConsumed, canJump: player.can_jump,
+        graceMs: JUMP_GRACE_MS,
+    }),
     // Mismo objeto que reciben los hooks: observable sin asignar por frame.
     frame: frameCtx,
     snapshot() {
