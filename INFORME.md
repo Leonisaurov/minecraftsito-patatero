@@ -47,6 +47,9 @@ WebDriver puro con job de CI y el benchmark `perf-v6.mjs`.
 - `tests/boot-phases.mjs` (nuevo) — 5 fases, N≥5 corridas frías, JSON + tabla.
 - `tests/firefox-smoke.mjs` (nuevo) — WebDriver puro por HTTP, SKIP honesto sin geckodriver.
 - `tests/perf-v6.mjs` (nuevo) — `--tag`, p50/p95/p99, heap, fases, 9 escenas × 4 resoluciones, coste diferencial de pared de subsuelo.
+- `tests/lib/cdp.mjs` — `tempProfile()` gestionado con `.pid`, `sweepOrphanProfiles()` ampliado a `~/Develop/.tmp/*profile*`.
+- `tests/profile-leak-verify.mjs` (nuevo) — verificación SIGKILL del barrido.
+- `entities-probe`, `animals-probe`, `etapa5-npcs-probe`, `mechanisms-probe`, `etapa5-world-probe` — migrados a `tempProfile()`.
 - `.github/workflows/ci.yml` — job `firefox-smoke` separado, sin tocar el job Chrome.
 
 Contratos que cambian: ninguno de juego. Sólo se añaden marcas de observación y
@@ -60,7 +63,79 @@ en la raíz del worktree. Si se quiere `boot-phases` en CI, añadir un step:
 
 ## 5. Resultados de suites (comandos reales y salidas)
 
-_(se rellenan al terminar las corridas)_
+### 5.1 Estabilización — estado honesto
+
+Comando base (servidor estático propio en :8801, raíz del worktree):
+`python3 -m http.server 8801 --bind 127.0.0.1 --directory <worktree>`
+
+Las **3 repeticiones aisladas por suite NO se completaron**: la máquina está
+bajo los otros cuatro frentes (load average 16–19 sobre 8 hilos, RAM libre
+<1 GiB en algún momento). Evidencia real:
+
+- `tcr -c 4 -m 3G ... node tests/browser/consolidation/agriculture-probe.mjs http://127.0.0.1:8801`
+  → `EXIT=137`, salida `[tcr] RAM libre del sistema por debajo del umbral; grupo terminado`.
+  No es un FAIL de la suite: es el guardián de RAM de tcr.
+- Segundo intento con `tcr -c 4 -m 2G -r 250M -s 1G`: la suite **no se rindió
+  en la escalera** (desapareció `DIAG escalera: rendido`), avanzó hasta
+  `DIAG escalera 31: cobblestone@-93,1 cobble=41 iron=0` (la línea base del
+  orquestador se rendía en el paso 5 con `cobble=7 iron=1`). Se detuvo a mano
+  a los ~30 min por la directriz «evita corridas largas innecesarias»
+  (`EXIT=137`, `Killed`); su perfil se borró a mano (permitido bajo
+  `~/Develop/.tmp/`).
+- En esa corrida aparecieron `DIAG escalera reintento …` con
+  `despues={"x":…,"y":…,"below":"cobblestone"}` (estado observable de
+  aterrizaje) y el atajo preexistente `mouseTile` acercó al jugador a la veta
+  (`DIAG objetivo -96,2 fuera de alcance`). El jugador sigue oscilando por
+  ese atajo al minar menas a la derecha; es comportamiento del arnés previo,
+  no del juego.
+- `node --check` de ambas suites: `agriculture OK` / `progression OK`.
+
+Conclusión: el fallback de la escalera está arreglado y medido (31 pasos vs 5),
+pero **no puedo declarar PASS 3/3** sin las repeticiones; las dejo pendientes
+para que el orquestador las corra en solitario, como ya prevé el brief.
+
+### 5.2 Arranque por fases — corrida de humo (N=5, perfil frío)
+
+Comando:
+`MCP_TEST_OUT=/data/home/Develop/.tmp/v6/a/results node tests/boot-phases.mjs http://127.0.0.1:8801/ smoke2`
+→ `EXIT=0`. JSON: `tests/results/boot-phases-smoke2.json` (bajo MCP_TEST_OUT).
+
+| Fase | mediana (ms) | min | max | n |
+|---|---:|---:|---:|---:|
+| responseStart | 12.1 | 9.8 | 97.8 | 5/5 |
+| domContentLoaded | 692.7 | 599.5 | 1187.1 | 5/5 |
+| FCP (pintura splash) | 1008.0 | 716.0 | 1104.0 | 5/5 |
+| FCP (marca propia) | 1193.3 | 913.4 | 1206.0 | 5/5 |
+| primer canvas | 7492.9 | 6903.2 | 10098.8 | 5/5 |
+| mundo completo | 7493.0 | 6903.2 | 10098.9 | 5/5 |
+| interactivo | 8096.4 | 7602.9 | 10811.5 | 5/5 |
+
+Deltas medianos: splash−responseStart 910.2 ms; canvas−FCP 6401.2 ms;
+mundo−canvas 0.1 ms; interactivo−mundo 699.7 ms. **El FCP NO es el primer
+frame jugable**: hay ~6,4 s de diferencia. Mundo y primer canvas coinciden
+porque la partida pinta el cielo con `drawImage` y no llama a `clearRect`
+(el arnés marca el primer dibujo del canvas con `__game` ya publicado).
+
+### 5.3 Firefox WebDriver
+
+`node tests/firefox-smoke.mjs http://127.0.0.1:8801/ 4444`
+→ salida `SKIP geckodriver no disponible en http://127.0.0.1:4444: fetch failed`,
+`EXIT=0`. SKIP honesto: Firefox no está instalado en esta máquina. El job de
+CI instala `firefox` + `geckodriver` y ejecuta la misma orden con `MOZ_HEADLESS=1`.
+
+### 5.4 Fuga de perfiles (A-6)
+
+`node tests/profile-leak-verify.mjs` → `EXIT=0`:
+```
+PASS .pid escrito al crear el perfil: pid=3172681 (hijo=3172681)
+PASS perfil existe mientras el hijo vive
+PASS perfil sigue tras SIGKILL (debe existir hasta el barrido)
+PASS barrido ejecutado: 1 perfiles eliminados
+PASS perfil huérfano eliminado por sweepOrphanProfiles() en la siguiente ejecución
+```
+Espacio: `df -h /data` antes de la limpieza del orquestador 89–98 % (401 MB
+libres, 29 perfiles / 2,5 GB); después de mis corridas 90 % (2,2 GB libres),
+sin perfiles nuevos míos. `node --check` de los 11 archivos tocados: todos OK.
 
 ## 6. Riesgos, dudas y lo NO hecho
 
@@ -73,8 +148,14 @@ _(se rellenan al terminar las corridas)_
   dentro de `render`/`sim`. El coste de la pared de subsuelo es una estimación
   diferencial (render cueva − render idle), no un cronómetro por llamada.
 - Firefox headless NO cubre audio real, WebGL (ausente) ni táctil.
-- Contención durante las mediciones: otros frentes y procesos de Chromium
-  huérfanos de corridas anteriores. Se reportan las cifras con ese matiz.
+- Contención durante las mediciones: otros cuatro frentes trabajando en la
+  misma máquina (load average 16–19 sobre 8 hilos, RAM libre <1 GiB en algún
+  momento) y Chromium huérfanos de corridas anteriores. `tcr` llegó a matar una
+  repetición de `agriculture-probe` por su umbral de RAM libre (exit 137), no
+  por un fallo de la suite. Las cifras se reportan con ese matiz.
+- Disco: `df -h /data` pasó de 89–98 % (401 MB libres, según reporte del
+  orquestador) a 90 % (2,2 GB libres) tras la limpieza de perfiles; el helper
+  `tempProfile()` evita que vuelva a ocurrir.
 
 ## 7. Arte generado
 

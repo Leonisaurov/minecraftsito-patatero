@@ -49,8 +49,10 @@
             for (const fn of ['clearRect', 'drawImage']) {
                 const orig = proto[fn]
                 proto[fn] = function (...args) {
-                    if (this.canvas && isMain() && this.canvas === mainCanvas && this.canvas.isConnected)
+                    if (this.canvas && isMain() && this.canvas === mainCanvas && this.canvas.isConnected) {
                         mark('firstCanvas')
+                        if (window.__game && M.worldReady == null) mark('worldReady')
+                    }
                     return orig.apply(this, args)
                 }
             }

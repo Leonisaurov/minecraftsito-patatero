@@ -53,7 +53,11 @@
                 proto[fn] = function (...args) {
                     if (this.canvas && isMain() && this.canvas === mainCanvas && this.canvas.isConnected) {
                         if (M.firstCanvas == null) mark('firstCanvas')
-                        if (fn === 'clearRect' && window.__game && M.worldReady == null) mark('worldReady')
+                        // La partida NO llama a clearRect: pinta el cielo a
+                        // pantalla completa con drawImage. El primer draw del
+                        // canvas con __game ya publicado es el primer frame
+                        // con mundo completo (terreno + HUD).
+                        if (window.__game && M.worldReady == null) mark('worldReady')
                     }
                     return orig.apply(this, args)
                 }
