@@ -110,8 +110,8 @@ try {
   })()`)
   check('localStorage accesible (lectura/escritura)', store?.ok, JSON.stringify(store))
 
-  const before = await js(session, `return (() => { const p = window.__game.snapshot().player?.position
-    return p ? { x: p.x, y: p.y } : null })()`)
+  const before = await js(session, `return (() => { const p = window.__game.snapshot().player
+    return p && Number.isFinite(p.x) ? { x: p.x, y: p.y } : null })()`)
   const actions = (key, ms) => ({
     actions: [{ type: 'key', id: 'wd', sourceKey: key, actions: [
       { type: 'keyDown', value: key }, { type: 'pause', duration: ms }, { type: 'keyUp', value: key },
@@ -119,8 +119,8 @@ try {
   })
   const pressed = await wdFetch(`/session/${session}/actions`, 'POST', actions('d', 700))
   await sleep(250)
-  const after = await js(session, `return (() => { const p = window.__game.snapshot().player?.position
-    return p ? { x: p.x, y: p.y } : null })()`)
+  const after = await js(session, `return (() => { const p = window.__game.snapshot().player
+    return p && Number.isFinite(p.x) ? { x: p.x, y: p.y } : null })()`)
   check('teclado real CDP/WebDriver: moverse con d',
     pressed.ok && !!before && !!after && after.x > before.x + 0.1,
     JSON.stringify({ before, after, ok: pressed.ok }))
