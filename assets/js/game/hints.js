@@ -65,7 +65,8 @@ export const descriptionFor = id => DISPLAY[id]?.desc ?? ''
 export const HINT_TEXT = Object.freeze({
     // Textos cortos a propósito: la banda mide el ancho de la pantalla y a
     // 390 px se recortaban los largos (visto en la captura de evidencias).
-    wood: 'Tronco → tablones: rejilla 2×2 de la mochila (E).',
+    // Sin tecla en el texto: en táctil no hay «E» (crítico r3, C3-01).
+    wood: 'Tronco → tablones: rejilla 2×2 de la mochila.',
     planks: 'Tablón → 4 tablones en la rejilla 2×2.',
     table: '4 tablones en la rejilla 2×2 → mesa de trabajo.',
     placeTable: 'Selecciona la mesa y clic derecho en el suelo.',
@@ -103,8 +104,10 @@ export function createHintEngine({ isSeen = () => false, minGapMs = 16000, now =
         if (s.workbenchOpen && !has('pico')) return 'tools'
         if (has('pico') && !has('cobblestone')) return 'stone'
         if (has('cobblestone') && !has('horno')) return 'furnace'
-        if (has('horno')) return s.furnacePlaced ? 'openFurnace' : 'openFurnace'
-        if (has('cofre')) return s.chestPlaced ? 'openChest' : 'openChest'
+        // Solo cuando el bloque está COLOCADO: avisar de «clic derecho para
+        // abrir» con el horno aún en la mochila era un ternario muerto (C3-03).
+        if (has('horno')) return s.furnacePlaced ? 'openFurnace' : null
+        if (has('cofre')) return s.chestPlaced ? 'openChest' : null
         if (has('semilla-trigo') || has('semilla-papa')) return 'farm'
         if (has('carbon') || has('lingote-hierro')) return 'minerals'
         if (has('cable') || has('cable-h') || has('cable-v')) return 'wiring'

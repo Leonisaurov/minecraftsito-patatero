@@ -122,11 +122,11 @@ revisor, estado) está en `QUALITY_V6.md`. Resumen:
   pero `nav.findPath` aún no conecta **todas** las casas con la plaza en la
   colocación de demo. Vía siguiente: generar las rampas en el mismo bucle que
   coloca cada casa, con su `doorX` real y la superficie posterior a construir.
-- **Q-V6-023 (subsuelo, P3)**: el muro de subsuelo se ancla a la primera tesela
+- **Q-V6-027 (subsuelo, P3)**: el muro de subsuelo se ancla a la primera tesela
   sólida visible; una columna sólida aislada deja un borde recto. Hay un parche
   propuesto en `INFORME-C.md §6` **no aplicado**: cambia el comportamiento
   verificado de V.5 («aire encerrado») y no hay medición que demuestre mejora.
-- **Q-V6-024 (indicador, P3)**: el estado `out-of-reach` no es alcanzable con
+- **Q-V6-028 (indicador, P3)**: el estado `out-of-reach` no es alcanzable con
   ratón porque `tileAt` recorta la selección a la caja de puntería (x±2, y+3)
   y el alcance es 2.5. Se conserva como defensa.
 - **Hardware**: sin dispositivo Android real; táctil validado por emulación CDP.

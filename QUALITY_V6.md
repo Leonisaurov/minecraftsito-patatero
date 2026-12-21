@@ -235,3 +235,16 @@ Aquí queda lo que se corrigió, con su prueba, y lo que sigue abierto.
   cámara esté quieta y `selected_tile` sea la mesa.
 - **Prueba**: `v6-touch-zoom` 153/153; `v6-recipebook` 37/37.
 - **Estado**: Corregido.
+
+### Pendientes abiertos (registrados con ID propio)
+
+- **Q-V6-027 (subsuelo, P3)**: el muro de subsuelo se ancla a la primera tesela
+  sólida visible; una columna sólida aislada deja un borde recto. Parche
+  propuesto en `evidencias/informes-v6/INFORME-C.md §6`, **no aplicado**: cambia
+  el comportamiento verificado de V.5 («aire encerrado») y no hay medición que
+  demuestre mejora.
+- **Q-V6-028 (indicador, P3)**: el estado `out-of-reach` del indicador no es
+  alcanzable con ratón porque `tileAt` recorta la selección a la caja de
+  puntería (x±2, y+3) y el alcance es 2.5. Se conserva como defensa.
+- **Q-V6-029 (aldea, P1 parcial, = Q-V6-014)**: transitabilidad total de la
+  aldea pendiente (rampas por casa con su `doorX` real).
