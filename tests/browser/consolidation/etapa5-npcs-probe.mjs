@@ -315,14 +315,21 @@ async function main() {
             JSON.stringify(blockedState))
 
         // --- Rutina noche -> casa/dormir ------------------------------------
+        // V.6: con un habitante NUEVO. El de la prueba del muro quedó atrapado
+        // contra él y con la seguridad baja (huida); su actividad 'moving' no
+        // dice nada de la rutina nocturna y hacía fallar la sonda en CI lento.
+        const nightUid = await evaluate(`(() => {
+          const inst = __game.shell.npcs.spawnInhabitant({ x: ${demo.built.home.x} + 0.1, y: ${oy}, home: { x: ${demo.built.home.x}, y: ${oy} } })
+          return inst.uid
+        })()`)
         await evaluate(`(async () => {
           try { __game.shell.time?.setWorldTime?.(18000) } catch {}
           try { await window.__commands.execute('/time set 18000') } catch {}
           return true
         })()`)
         const night = await poll(`(() => {
-          const e = __game.shell.entities.get(${blockedSetup})
-          return e ? { act: __game.shell.npcs.activityOf(${blockedSetup}), x: e.x, sleep: e.data?.npc?.needs?.sleep ?? null } : null
+          const e = __game.shell.entities.get(${nightUid})
+          return e ? { act: __game.shell.npcs.activityOf(${nightUid}), x: e.x, sleep: e.data?.npc?.needs?.sleep ?? null } : null
         })()`, v => v && (v.act === 'dormir' || v.act === 'ira'), 40000, 700)
         await evaluate(`(async () => { try { __game.shell.time?.setWorldTime?.(6000) } catch {}; try { await window.__commands.execute('/time set 6000') } catch {}; return true })()`)
         check('rutina de noche: el habitante va a casa / duerme (actividad dormir o ira a casa)',
