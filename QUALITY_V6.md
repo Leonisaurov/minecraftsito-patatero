@@ -135,7 +135,17 @@ Aquí queda lo que se corrigió, con su prueba, y lo que sigue abierto.
 
 ### Frente C — arte, animaciones, criaturas y aldeas (`INFORME-C.md`)
 
-_(se completa al cerrar el frente)_
+| ID | Sev | Hallazgo | Estado |
+|---|---|---|---|
+| C-01 | P2 | Brazos flotantes (antebrazo separado del torso) en ataque y daño | Corregido: `arm_r_x`/`arm_l_x` en `generate_player.py` y `RIGHT_HAND` |
+| C-02 | P2 | Faltaban 6 estados del protagonista (arranque, freno, giro, escalada, uso, construcción) | Corregido: 16 frames nuevos + lógica de flancos en `player-anim.js` (17 estados) |
+| C-03 | P2 | El agricultor parecía caminar en círculos | Corregido: 36 frames `-work-*` y `framesForNpc` por `profPhase` |
+| C-04 | P2 | Animales con una sola pose | Corregido: 30 frames (pastar/huir/saltar) y `framesForAnimal` por `behaviorState.mode` |
+| C-05 | P1 (parcial) | Aldea: la plaza no conectaba con todas las casas (`nav.findPath`) | **Parcial**: plaza con pozo y antorchas, camino nivelado, rampas, calle continua x17→x30; faltan rampas por casa con su `doorX` real |
+| C-06 | P1 | `inventory.png` decía «HOCCHILA» | Corregido: «MOCHILA» (M de 5 columnas; bitmap y captura 1×/4×) |
+| C-07 | P2 | Tres voces podían sumar >1 sin limitador | Corregido: `DynamicsCompressor` (−6 dB, ratio 20, ataque 3 ms) + `WaveShaper` techo 0.95; medido en `OfflineAudioContext`: solo +0,18 dB, suma sintética 1,37→0,91 |
+| C-08 | P3 | Muro de subsuelo con borde recto en una columna sólida aislada | **Abierto**: parche propuesto en `INFORME-C.md §6`, no aplicado (cambia el comportamiento V.5 «aire encerrado» y no hay medición que demuestre mejora) |
+| C-09 | P2 | Sin herramientas de evidencia para animación (no hay ffmpeg/PIL) | `tools/gif.py` (GIF89a en Python puro) y `tools/capture-anim.mjs`; 22 GIFs verificados en Chromium |
 
 ### Frente D — cámara y zoom, interfaces, Android (`INFORME-D.md`)
 

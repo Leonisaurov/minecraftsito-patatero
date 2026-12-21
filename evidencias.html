@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Minecraftsito Patatero — Evidencias Etapa V.5: pulido integral</title>
+<title>Minecraftsito Patatero — Evidencias Etapa V.6: consolidación del pulido</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #171410; color: #e8e0cf; }
@@ -37,7 +37,7 @@
 </head>
 <body>
 <main>
-  <h1>Evidencias — Etapa V.5: pulido integral (y Etapas V y IV)</h1>
+  <h1>Evidencias — Etapa V.6: consolidación del pulido (y Etapas V.5, V y IV)</h1>
   <p class="lead">Capturas reales del juego (Chromium headless sobre esta máquina; sin dispositivo
   Android real). Cada demo es un mundo efímero jugable: ábrelo con el enlace y recórrelo.
   La página del juego está en <a href="index.html">index.html</a>. La Etapa V añadió un mundo
@@ -45,6 +45,126 @@
   explorables y un mapa de lo descubierto. La <strong>Etapa V.5</strong> no añade sistemas
   nuevos: revisa, corrige y pule todo lo anterior (vista, HUD, personaje, objetos, texturas,
   mundo, interfaces, táctil) con comparativas antes/después medidas.</p>
+<!-- V6:INICIO -->
+  <h2>Etapa V.6 — Zoom configurable: el personaje recupera su tamaño</h2>
+  <p class="lead">A 390×844 la vista de V.5 mostraba 7×16 teselas con un personaje de 56 px. V.6 expresa el encuadre en teselas visibles del eje corto y ofrece cinco presets (cercano, normal, exploración, construcción, personalizado) con ajustes independientes para móvil y escritorio. Sigue llenando la pantalla (sin letterbox) y el apuntado y el alcance son invariantes al zoom.</p>
+  <div class="grid">
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v6/zoom-390x844-antes.png" alt="Antes: Vertical 390x844 antes y después"><span>Antes</span></div>
+        <div><img src="evidencias/v6/zoom-390x844-despues.png" alt="Después: Vertical 390x844 antes y después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>390×844: V.5 frente a V.6 (normal).</strong> V.5: 7×16 teselas, personaje 56 px. V.6 normal: 5×11 teselas, personaje 81 px; sin recortes ni relleno.<br><a class="demo-link" href="game.html?world=debug">Abrir mundo de pruebas</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/zoom-390x844-cercano.png" alt="">
+      <figcaption><strong>Zoom cercano (390×844).</strong> Personaje de 106 px: 4×8 teselas visibles.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/zoom-390x844-exploracion.png" alt="">
+      <figcaption><strong>Zoom de exploración (390×844).</strong> 7×15 teselas: para orientarse y ver el terreno alrededor.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/zoom-390x844-construccion.png" alt="">
+      <figcaption><strong>Zoom de construcción (390×844).</strong> Preset intermedio pensado para colocar bloques con precisión.</figcaption>
+    </figure>
+    <figure>
+      <div class="ba">
+        <div><img src="evidencias/v6/zoom-844x390-antes.png" alt="Antes: Apaisado antes y después"><span>Antes</span></div>
+        <div><img src="evidencias/v6/zoom-844x390-despues.png" alt="Después: Apaisado antes y después"><span>Después</span></div>
+      </div>
+      <figcaption><strong>844×390 (apaisado).</strong> En apaisado el preset normal coincide con V.5; cercano y construcción acercan la vista.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/zoom-390x844-cercano-medido.png" alt="">
+      <figcaption><strong>Captura de la suite táctil.</strong> Medido en la suite v6-touch-zoom (153/153): zoom, apuntado exacto y alcance invariantes.</figcaption>
+    </figure>
+  </div>
+  <h2>Libro de recetas: fabricar deja de ser a ciegas</h2>
+  <p class="lead">Libro integrado con el matcher real (recipesForGridSize/listRecipes/matchRecipe), en la rejilla 2×2 del inventario y en la mesa 3×3. Iconos reales, búsqueda, categorías, filtro «fabricable», faltantes, patrón y autorrelleno transaccional.</p>
+  <div class="grid">
+    <figure class="wide">
+      <img src="evidencias/v6/libro-inventario.png" alt="">
+      <figcaption><strong>Inventario 2×2 con el libro.</strong> Panel lateral que no tapa la rejilla ni el resultado; nombres legibles y faltantes en ámbar.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/libro-faltantes.png" alt="">
+      <figcaption><strong>Recetas que aún no se pueden fabricar.</strong> Muestra qué falta y cuánto: el libro sirve para aprender, no solo para automatizar.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/libro-autorrelleno.png" alt="">
+      <figcaption><strong>Autorrelleno con materiales reales.</strong> Plan transaccional: o se coloca todo y se descuenta de la bolsa, o no se toca nada.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/libro-bolsa-llena.png" alt="">
+      <figcaption><strong>Rechazo limpio con la bolsa llena.</strong> Sin duplicar ni perder materiales.</figcaption>
+    </figure>
+    <figure class="wide">
+      <img src="evidencias/v6/libro-mesa.png" alt="">
+      <figcaption><strong>Mesa 3×3 con el libro.</strong> Mismo lenguaje visual, con el patrón y los ingredientes de la receta seleccionada.</figcaption>
+    </figure>
+  </div>
+  <h2>Progresión descubrible y construcción clara</h2>
+  <p class="lead">Pistas contextuales discretas (banda de una línea en camera.ui, nunca bloquea) y un único indicador de objetivo con cinco estados excluyentes.</p>
+  <div class="grid">
+    <figure class="wide">
+      <img src="evidencias/v6/pista-contextual.png" alt="">
+      <figcaption><strong>Pista contextual.</strong> Aparece una vez por mundo, con enfriamiento y sin repetirse; se desactiva en ajustes.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/indicador-valido.png" alt="">
+      <figcaption><strong>Indicador: colocación válida (cian).</strong> Celda vacía al alcance sin solapar el cuerpo.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/indicador-invalido.png" alt="">
+      <figcaption><strong>Indicador: posición inválida (rojo discontinuo).</strong> Sobre el propio cuerpo o fuera de alcance.</figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/indicador-interactuable.png" alt="">
+      <figcaption><strong>Indicador: objeto interactuable (ámbar).</strong> El clic derecho lo abre y no coloca encima; tras colocarlo, mantener pulsado ya no lo abre.</figcaption>
+    </figure>
+  </div>
+  <h2>Persistencia: exportar, importar y borrar sin pérdidas</h2>
+  <p class="lead">En V.5 los botones de exportar/importar no hacían nada y borrar un mundo dejaba 19 claves huérfanas. Ahora se descarga un archivo real, se importa en un perfil limpio (y como copia) y eliminar purga todos los datos del mundo.</p>
+  <div class="grid">
+    <figure class="wide">
+      <img src="evidencias/v6/menu-mundos.png" alt="">
+      <figcaption><strong>Lista de mundos.</strong> Exportar por mundo, Importar una sola vez, estado visible del resultado.</figcaption>
+    </figure>
+  </div>
+  <h2>Arte, criaturas y aldeas</h2>
+  <p class="lead">17 estados del protagonista (6 nuevos), 66 frames de actividad para animales y habitantes, rótulo «MOCHILA» corregido y aldea con plaza, pozo y calles. Los GIF son capturas reales a baja cadencia (tools/gif.py, Python puro).</p>
+  <div class="grid">
+    <figure>
+      <img class="anim" src="evidencias/v6/v6-climb.gif" alt="">
+      <figcaption><strong>Subida de escalera (GIF real, lento).</strong> Estado nuevo de escalada, alineado con la subida física de las entidades.</figcaption>
+    </figure>
+    <figure>
+      <img class="anim" src="evidencias/v6/v6-build.gif" alt="">
+      <figcaption><strong>Construcción (GIF real).</strong> Uso del bloque sostenido en el estado de construcción.</figcaption>
+    </figure>
+    <figure>
+      <img class="anim" src="evidencias/v6/estado-attack.gif" alt="">
+      <figcaption><strong>Ataque (GIF real).</strong> Brazos unidos al torso tras corregir los antebrazos flotantes.</figcaption>
+    </figure>
+    <figure>
+      <img class="anim" src="evidencias/v6/estado-mine.gif" alt="">
+      <figcaption><strong>Minería (GIF real).</strong> Herramienta girando de forma natural con la mano en el mango.</figcaption>
+    </figure>
+    <figure class="wide">
+      <img src="evidencias/v6/aldea-v6.png" alt="">
+      <figcaption><strong>Aldea V.6: plaza con pozo y casas (demo-aldea-v6).</strong> Plaza con pozo, camino nivelado y rampas; veto de ediciones, anti-solape y determinismo por región intactos.<br><a class="demo-link" href="game.html?world=demo-aldea-v6">Abrir la aldea V.6</a></figcaption>
+    </figure>
+    <figure>
+      <img src="evidencias/v6/mochila-cabecera.png" alt="">
+      <figcaption><strong>Rótulo «MOCHILA».</strong> La textura decía «HOCCHILA»; corregido en tools/generate_graphics.py y verificado bitmap a 1× y 4×.</figcaption>
+    </figure>
+    <figure class="wide">
+      <img src="evidencias/v6/criaturas.png" alt="">
+      <figcaption><strong>Criaturas del mundo.</strong> Gallina, cerdo, vaca, oveja, papaseta y acechador con frames de pastar, huir y saltar.</figcaption>
+    </figure>
+  </div>
+<!-- V6:FIN -->
 
   <h2>Vista y HUD: el mundo ocupa la pantalla</h2>
   <p class="lead">La cámara dibujaba el mundo en un cuadrado centrado (<code>min(ancho, alto)</code>) y el resto era relleno plano: el 42 % del ancho se perdía en 16:9 y el 54 % del alto en vertical. Ahora la vista llena la pantalla con un mínimo de 7×5 teselas, el HUD se mide en unidades de tesela y la etiqueta de coordenadas de depuración ya no aparece en partida. Mismo mundo (<code>?world=debug</code>), mismo encuadre y misma resolución.</p>

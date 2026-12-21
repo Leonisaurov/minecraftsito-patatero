@@ -97,7 +97,7 @@ if (SPLICE) {
     const hasMarkers = page.includes('<!-- V6:INICIO -->') && page.includes('<!-- V6:FIN -->')
     const next = hasMarkers
         ? page.replace(/<!-- V6:INICIO -->[\s\S]*?<!-- V6:FIN -->/, block)
-        : page.replace(/(<main>\s*\n)/, `$1${block}\n`)
+        : page.replace(/(<main>[\s\S]*?<\/h1>[\s\S]*?<\/p>\n)/, `$1${block}\n`)
     if (next === page) {
         console.error('no se pudo insertar la sección: revisa los marcadores de evidencias.html')
         process.exit(1)

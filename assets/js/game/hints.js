@@ -63,21 +63,23 @@ export const descriptionFor = id => DISPLAY[id]?.desc ?? ''
 
 /** Textos de una línea. Ninguno abre una ventana ni bloquea el juego. */
 export const HINT_TEXT = Object.freeze({
-    wood: 'Conseguiste madera: abre la mochila con E y pon un tronco en la rejilla 2×2.',
-    planks: 'Tablón → 4 tablones: colócalo en una casilla de la rejilla 2×2 y toma el resultado.',
-    table: 'Con 4 tablones en la rejilla 2×2 fabricas una mesa de trabajo.',
-    placeTable: 'Mesa en la mochila: selecciónala y haz clic derecho sobre el suelo para colocarla.',
-    openTable: 'Mesa colocada: clic derecho sobre ella para abrir la rejilla 3×3.',
-    tools: 'En la mesa: 3 tablones arriba y 2 palos abajo fabrican un pico.',
-    stone: ' Selecciona el pico y golpea la piedra: suelta cantos para el horno.',
-    furnace: 'Ocho cantos en la mesa fabrican un horno. Colócalo con clic derecho.',
-    openFurnace: 'Horno colocado: clic derecho para abrirlo y meter trigo maduro + combustible.',
-    chest: 'Fabrica un cofre en la mesa (8 tablones) y colócalo con clic derecho.',
-    openChest: 'Cofre colocado: clic derecho para guardar objetos.',
-    farm: 'Semillas en mano: labra tierra con la azada y haz clic derecho para plantar.',
-    minerals: 'Carbón y hierro se funden en el horno; el lingote sirve para herramientas mejores.',
-    wiring: 'Coloca un cable y una fuente de señal: la ingeniería empieza con la señal.',
-    trade: 'Habitante cerca: clic derecho para hablar y comerciar.',
+    // Textos cortos a propósito: la banda mide el ancho de la pantalla y a
+    // 390 px se recortaban los largos (visto en la captura de evidencias).
+    wood: 'Tronco → tablones: rejilla 2×2 de la mochila (E).',
+    planks: 'Tablón → 4 tablones en la rejilla 2×2.',
+    table: '4 tablones en la rejilla 2×2 → mesa de trabajo.',
+    placeTable: 'Selecciona la mesa y clic derecho en el suelo.',
+    openTable: 'Clic derecho en la mesa abre la rejilla 3×3.',
+    tools: 'Pico: 3 tablones arriba y 2 palos abajo en la mesa.',
+    stone: 'Con el pico, golpea piedra: suelta cantos.',
+    furnace: '8 cantos en la mesa fabrican un horno.',
+    openFurnace: 'Clic derecho en el horno: cocina con combustible.',
+    chest: '8 tablones en la mesa → cofre.',
+    openChest: 'Clic derecho en el cofre para guardar objetos.',
+    farm: 'Labra con la azada y planta con clic derecho.',
+    minerals: 'Carbón y hierro se funden en el horno.',
+    wiring: 'Cable y fuente de señal: empieza la ingeniería.',
+    trade: 'Habitante cerca: clic derecho para hablar.',
 })
 
 const HINT_IDS = Object.keys(HINT_TEXT)
