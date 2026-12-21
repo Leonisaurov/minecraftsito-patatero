@@ -24,12 +24,13 @@ import { BLOCKS, ITEMS } from '../graphics/game_assets.js'
 import { installDemoAgricultor, installDemoComercio, installDemoHerreria } from './economy.js'
 import { installDemoNavegacion } from './npcs.js'
 import { installDemoAldea, installDemoExpedicion } from './structures.js'
+import { installVillageDemo } from './villages.js'
 
 export const DEMO_IDS = [
     'demo-puerta', 'demo-logica', 'demo-almacen', 'demo-fundicion',
     'demo-granja', 'demo-programable', 'demo-mod', 'demo-contador',
     'demo-agricultor', 'demo-comercio', 'demo-herreria', 'demo-navegacion',
-    'demo-aldea', 'demo-expedicion',
+    'demo-aldea', 'demo-expedicion', 'demo-aldea-v6',
 ]
 const DEMO_NAMES = {
     'demo-puerta': 'Puerta y placa',
@@ -46,6 +47,7 @@ const DEMO_NAMES = {
     'demo-navegacion': 'Navegación de habitantes',
     'demo-aldea': 'Aldea patatera',
     'demo-expedicion': 'Expedición: ruinas y santuario',
+    'demo-aldea-v6': 'Aldea V.6: plaza, pozo y calles',
 }
 
 export function resolveDemoWorld(id) {
@@ -257,6 +259,14 @@ export function installDemoWorlds({ map, player, seed = null, worldId = null, me
                 const built = installDemoNavegacion({ map, player, npcs, origin: { x: 6, y: F } })
                 if (built?.origin)
                     spawnOverride = { x: built.origin.x, y: built.origin.y }
+            } catch {}
+            break
+        }
+        case 'demo-aldea-v6': {
+            try {
+                const demo = installVillageDemo({ map, player, structures })
+                if (demo?.placement)
+                    spawnOverride = { x: demo.placement.x + 1, y: demo.placement.y + 1 }
             } catch {}
             break
         }
