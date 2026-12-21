@@ -1,0 +1,119 @@
+{
+  "tag": "--tag",
+  "base": "http://127.0.0.1:8903",
+  "url": "http://127.0.0.1:8903/game.html?world=debug",
+  "runs": 5,
+  "profile": "cold (nuevo por corrida)",
+  "at": "2026-12-21T02:07:11.131Z",
+  "runs_detail": [
+    {
+      "run": 1,
+      "responseStart": 4.700000047683716,
+      "domContentLoaded": 40.700000047683716,
+      "fcpPaint": 60,
+      "splashMark": 67.30000007152557,
+      "firstCanvas": 474.60000002384186,
+      "worldReady": 474.7000000476837,
+      "interactive": 546.6000000238419,
+      "docStart": 33.40000009536743,
+      "hasGame": true,
+      "bootAttr": "ready"
+    },
+    {
+      "run": 2,
+      "responseStart": 4.800000071525574,
+      "domContentLoaded": 32.10000002384186,
+      "fcpPaint": 60,
+      "splashMark": 60.300000071525574,
+      "firstCanvas": 432,
+      "worldReady": 432.10000002384186,
+      "interactive": 481.10000002384186,
+      "docStart": 26.100000023841858,
+      "hasGame": true,
+      "bootAttr": "ready"
+    },
+    {
+      "run": 3,
+      "responseStart": 2.200000047683716,
+      "domContentLoaded": 25.200000047683716,
+      "fcpPaint": 32,
+      "splashMark": 42.800000071525574,
+      "firstCanvas": 340.40000009536743,
+      "worldReady": 340.5,
+      "interactive": 397.7000000476837,
+      "docStart": 14.600000023841858,
+      "hasGame": true,
+      "bootAttr": "ready"
+    },
+    {
+      "run": 4,
+      "responseStart": 2.399999976158142,
+      "domContentLoaded": 29.799999952316284,
+      "fcpPaint": 28,
+      "splashMark": 36.89999997615814,
+      "firstCanvas": 352.59999990463257,
+      "worldReady": 352.6999999284744,
+      "interactive": 398.1999999284744,
+      "docStart": 16.59999990463257,
+      "hasGame": true,
+      "bootAttr": "ready"
+    },
+    {
+      "run": 5,
+      "responseStart": 2,
+      "domContentLoaded": 25.199999928474426,
+      "fcpPaint": 32,
+      "splashMark": 44.39999997615814,
+      "firstCanvas": 308.7999999523163,
+      "worldReady": 308.7999999523163,
+      "interactive": 354.59999990463257,
+      "docStart": 13.699999928474426,
+      "hasGame": true,
+      "bootAttr": "ready"
+    }
+  ],
+  "summary": {
+    "responseStart": {
+      "p50": 2.399999976158142,
+      "min": 2,
+      "max": 4.800000071525574,
+      "n": 5
+    },
+    "domContentLoaded": {
+      "p50": 29.799999952316284,
+      "min": 25.199999928474426,
+      "max": 40.700000047683716,
+      "n": 5
+    },
+    "FCP (pintura splash)": {
+      "p50": 32,
+      "min": 28,
+      "max": 60,
+      "n": 5
+    },
+    "FCP (marca propia)": {
+      "p50": 44.39999997615814,
+      "min": 36.89999997615814,
+      "max": 67.30000007152557,
+      "n": 5
+    },
+    "primer canvas": {
+      "p50": 352.59999990463257,
+      "min": 308.7999999523163,
+      "max": 474.60000002384186,
+      "n": 5
+    },
+    "mundo completo": {
+      "p50": 352.6999999284744,
+      "min": 308.7999999523163,
+      "max": 474.7000000476837,
+      "n": 5
+    },
+    "interactivo": {
+      "p50": 398.1999999284744,
+      "min": 354.59999990463257,
+      "max": 546.6000000238419,
+      "n": 5
+    }
+  }
+}

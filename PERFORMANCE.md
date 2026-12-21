@@ -298,3 +298,78 @@ Arnés: `tests/long-session-v5.mjs` (GC forzado, `Runtime.getHeapUsage`).
 Chunks, entidades, vistas, listeners y temporizadores se mantienen acotados;
 el crecimiento de heap y de claves `localStorage` al cambiar de mundo es
 estado persistido nuevo (idéntico antes y después), no fuga.
+
+## Etapa V.6 — arranque por fases y benchmark controlado (máquina en solitario)
+
+Todo lo de esta sección se midió **sin otros trabajos en la máquina** (5 frentes
+cerrados, 0 Chromium ajenos, servidor estático local), que es justo lo que
+faltó en V.5. Arneses: `tests/boot-phases.mjs` (5 corridas frías) y
+`tests/perf-v6.mjs` (9 escenas × 4 resoluciones, 1 s por celda). JSONs:
+`evidencias/perf-v6-{v,v5,v6}.json` y `evidencias/boot-phases-v6.json`.
+
+### Arranque: V (`d4983a3`) · V.5 (`7a2125b`) · V.6, mismo sonda y 3 corridas frías
+
+| Fase | V | V.5 | V.6 (5 corridas, `boot-phases`) |
+|---|---:|---:|---:|
+| `responseStart` | 2.4 | 2.4 | **2.4 ms** |
+| `domContentLoaded` | 12.9 | 12.3 | **29.8 ms** |
+| FCP (pantalla de carga) | 32 | 32 | **32.0 ms** |
+| Primer frame de canvas | 241 | 243 | **352.6 ms** |
+| Mundo completo | — | — | **352.7 ms** |
+| Interactivo | — | — | **398.2 ms** |
+
+Lectura honesta:
+
+- **Las cifras de V.5 «FCP 596 ms / canvas 3800 ms» no se reproducen en
+  solitario**: con la máquina libre, las tres versiones pintan el primer
+  canvas en 241–353 ms. Aquellas cifras se tomaron con cinco frentes y decenas
+  de Chromium en paralelo; sirven para explicar la percepción del splash, no
+  para afirmar una mejora del arranque jugable.
+- **V.6 no es más rápida que V.5 en el primer canvas**: suma ~60 ms (243 → 305
+  ms en la sonda de 3 corridas) por más módulos (pistas, zoom, libro de
+  recetas, aldea) y 66 frames de actividad de criaturas. El mundo está listo en
+  el mismo fotograma que el canvas y el jugador puede interactuar ~50 ms
+  después.
+- La pantalla de carga (FCP ~32 ms) es presentación; no se usa como métrica de
+  arranque.
+
+### Frame pacing y fases (mediana de 1 s por celda, máquina en solitario)
+
+p50 del intervalo entre frames rAF y `render` medio de `__game.debug().perf`:
+
+| Resolución | Escena | V p50 / p95 / p99 / render | V.5 | V.6 |
+|---|---|---|---|---|
+| 1920×1080 | idle | 16.7 / 16.7 / 16.8 / 9.13 ms | 16.7 / 33.3 / 33.4 / 18.16 | 16.7 / 33.4 / 33.4 / 19.27 |
+| 1920×1080 | cave | 16.7 / 16.8 / 16.8 / 8.53 | 16.7 / 33.3 / 33.4 / 17.80 | 16.7 / 33.4 / 33.4 / 20.49 |
+| 1366×768 | idle | 16.7 / 16.7 / 16.7 / 1.87 | 16.7 / 16.7 / 16.8 / 0.66 | 16.7 / 16.8 / 33.3 / 1.30 |
+| 844×390 | idle | 16.7 / 16.7 / 16.7 / 0.79 | 16.7 / 16.8 / 16.8 / 0.66 | 16.7 / 16.7 / 16.8 / 1.20 |
+| 390×844 | idle | 16.7 / 16.8 / 16.8 / 0.61 | 16.7 / 16.7 / 16.8 / 0.74 | 16.7 / 16.7 / 16.8 / 1.50 |
+| 390×844 | cave | 16.7 / 16.8 / 16.8 / 0.76 | 16.7 / 16.7 / 16.8 / 0.90 | 16.7 / 16.7 / 16.7 / 1.16 |
+
+- **p50 = 16.7 ms en las 108 celdas** (36 por versión): el intervalo típico no
+  cambia. p95/p99 a 1920×1080 pasan de 16.7 a 33.4 ms entre V y V.5/V.6: es el
+  coste real del **viewport a pantalla completa** (V dibujaba un cuadrado de
+  1080 px; V.5/V.6 llenan 1920×1080 → ~2× píxeles y ~2× `render`, 9 → 19 ms).
+  Por debajo de 1366×768 el render ronda 1 ms.
+- **Coste del subsuelo**: `render(cave) − render(idle)` en V.6 es **+1,2 ms a
+  1920×1080** y **−0,3 ms a 390×844** (ruido). La pared se pinta por columna
+  recorriendo la columna visible (`~cols+3` columnas, ≤ 21 en 1920×1080): no es
+  el cuello de botella. No se cachea porque la medición no lo justifica.
+- **Fases**: `sim` 0.15–0.22 ms/frame, `ui` ~0.5 ms/frame; luz, partículas y
+  generación no están instrumentadas por separado en `debug().perf` (quedan
+  dentro de `render`/`sim`; el arnés lo declara en `limitations`).
+- **Memoria** (heap JS, 1920×1080): V 8.4 MB · V.5 10.9 MB · V.6 14.9 MB. El
+  crecimiento es contenido nuevo (módulos, 66 frames de actividad, libro de
+  recetas) y queda acotado: `tests/long-session-v5.mjs` ya verificó que chunks,
+  vistas y listeners no crecen.
+- Celdas de 1366×768 de V.6 con `render` alternando ~1 y ~13 ms: una sola
+  muestra de 1 s por celda y ruido de arranque de escena; no se atribuye a
+  código.
+
+### Qué NO se afirma
+
+- No se afirma mejora de rendimiento por V.6: el frame típico es igual y el
+  arranque jugable es ~60 ms más lento que V.5 por contenido.
+- No se extrapola a Android real (sin dispositivo) ni a GPU real (Chromium
+  headless con raster software).
+- No se aisló el coste de luz/HUD por separado del render.

@@ -1,0 +1,930 @@
+{
+  "tag": "v6",
+  "base": "http://127.0.0.1:8903",
+  "at": "2026-12-21T02:06:11.992Z",
+  "sceneMs": 1000,
+  "method": "rAF deltas (p50 representativo: throttling headless declarado) + __game.debug().perf",
+  "limitations": "luz/partículas/generación NO están instrumentadas por separado en debug().perf: sus costes quedan dentro de render/sim. El coste de la pared de subsuelo es una estimación DIFERENCIAL (render cave − render idle), no un cronómetro por llamada.",
+  "resolutions": [
+    {
+      "w": 1920,
+      "h": 1080,
+      "scenes": {
+        "idle": {
+          "n": 48,
+          "mean": 20.487,
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.4,
+          "heapUsed": 12474544,
+          "phases": {
+            "frames": 51,
+            "simAvgMs": 0.2196,
+            "renderAvgMs": 19.2706,
+            "uiAvgMs": 0.5,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.3000000715255737
+          },
+          "state": {
+            "entities": 1,
+            "circuits": 0,
+            "menu": false,
+            "frames": 85
+          }
+        },
+        "moving": {
+          "n": 47,
+          "mean": 20.921,
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.4,
+          "heapUsed": 10787272,
+          "phases": {
+            "frames": 50,
+            "simAvgMs": 0.284,
+            "renderAvgMs": 19.792,
+            "uiAvgMs": 0.45,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.3000000715255737
+          },
+          "state": {
+            "entities": 1,
+            "circuits": 0,
+            "menu": false,
+            "frames": 145
+          }
+        },
+        "mining": {
+          "n": 46,
+          "mean": 21.737,
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.4,
+          "heapUsed": 8746788,
+          "phases": {
+            "frames": 49,
+            "simAvgMs": 0.4245,
+            "renderAvgMs": 20.2327,
+            "uiAvgMs": 0.4714,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.3000000715255737
+          },
+          "state": {
+            "entities": 4,
+            "circuits": 0,
+            "menu": false,
+            "frames": 205
+          }
+        },
+        "entities20": {
+          "n": 42,
+          "mean": 23.807,
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.4,
+          "heapUsed": 7711524,
+          "phases": {
+            "frames": 45,
+            "simAvgMs": 0.3867,
+            "renderAvgMs": 22.4156,
+            "uiAvgMs": 0.4444,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.3000000715255737
+          },
+          "state": {
+            "entities": 24,
+            "circuits": 0,
+            "menu": false,
+            "frames": 260
+          }
+        },
+        "circuit": {
+          "n": 42,
+          "mean": 23.41,
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.5,
+          "heapUsed": 8371808,
+          "phases": {
+            "frames": 45,
+            "simAvgMs": 0.2978,
+            "renderAvgMs": 21.7022,
+            "uiAvgMs": 0.4844,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.3000000715255737
+          },
+          "state": {
+            "entities": 6,
+            "circuits": 41,
+            "menu": false,
+            "frames": 315
+          }
+        },
+        "menu": {
+          "n": 37,
+          "mean": 26.576,
+          "p50": 33.3,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.4,
+          "heapUsed": 15627044,
+          "phases": {
+            "frames": 40,
+            "simAvgMs": 0.39,
+            "renderAvgMs": 23.975,
+            "uiAvgMs": 0.47,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.3000000715255737
+          },
+          "state": {
+            "entities": 10,
+            "circuits": 0,
+            "menu": true,
+            "frames": 369
+          }
+        },
+        "cave": {
+          "n": 44,
+          "mean": 23.107,
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.5,
+          "heapUsed": 7917816,
+          "phases": {
+            "frames": 47,
+            "simAvgMs": 0.3426,
+            "renderAvgMs": 20.4915,
+            "uiAvgMs": 0.5021,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.3000000715255737
+          },
+          "state": {
+            "entities": 13,
+            "circuits": 0,
+            "menu": false,
+            "frames": 432
+          }
+        },
+        "zoomNear": {
+          "n": 59,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 7351392,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.3581,
+            "renderAvgMs": 15.2339,
+            "uiAvgMs": 0.4919,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.3000000715255737
+          },
+          "state": {
+            "entities": 13,
+            "circuits": 0,
+            "menu": false,
+            "frames": 506
+          }
+        },
+        "zoomFar": {
+          "n": 50,
+          "mean": 20,
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.4,
+          "heapUsed": 7080616,
+          "phases": {
+            "frames": 53,
+            "simAvgMs": 0.334,
+            "renderAvgMs": 18.1642,
+            "uiAvgMs": 0.5245,
+            "simMaxMs": 7.399999976158142,
+            "renderMaxMs": 102.39999997615814,
+            "uiMaxMs": 3.5
+          },
+          "state": {
+            "entities": 16,
+            "circuits": 0,
+            "menu": false,
+            "frames": 570
+          }
+        }
+      },
+      "wall": {
+        "cols": 9,
+        "rows": 5,
+        "tileSize": 216,
+        "columnsTraversed": 12,
+        "probesPerFrame": 84,
+        "renderDeltaCaveMinusIdleMs": 1.2209
+      }
+    },
+    {
+      "w": 1366,
+      "h": 768,
+      "scenes": {
+        "idle": {
+          "n": 58,
+          "mean": 17.24,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 33.3,
+          "max": 33.4,
+          "heapUsed": 13543080,
+          "phases": {
+            "frames": 59,
+            "simAvgMs": 0.2356,
+            "renderAvgMs": 1.2983,
+            "uiAvgMs": 0.4542,
+            "simMaxMs": 4,
+            "renderMaxMs": 21.899999976158142,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 0,
+            "circuits": 0,
+            "menu": false,
+            "frames": 93
+          }
+        },
+        "moving": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 13003036,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3328,
+            "renderAvgMs": 8.3328,
+            "uiAvgMs": 0.3344,
+            "simMaxMs": 4,
+            "renderMaxMs": 21.899999976158142,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 2,
+            "circuits": 0,
+            "menu": false,
+            "frames": 163
+          }
+        },
+        "mining": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 13343924,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.4082,
+            "renderAvgMs": 1.1721,
+            "uiAvgMs": 0.3344,
+            "simMaxMs": 4.5,
+            "renderMaxMs": 21.899999976158142,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 5,
+            "circuits": 0,
+            "menu": false,
+            "frames": 234
+          }
+        },
+        "entities20": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 10069064,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3787,
+            "renderAvgMs": 12.9459,
+            "uiAvgMs": 0.3131,
+            "simMaxMs": 4.5,
+            "renderMaxMs": 21.899999976158142,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 25,
+            "circuits": 0,
+            "menu": false,
+            "frames": 304
+          }
+        },
+        "circuit": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9755852,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2885,
+            "renderAvgMs": 1.1639,
+            "uiAvgMs": 0.341,
+            "simMaxMs": 4.5,
+            "renderMaxMs": 21.899999976158142,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 7,
+            "circuits": 41,
+            "menu": false,
+            "frames": 374
+          }
+        },
+        "menu": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 8730524,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2705,
+            "renderAvgMs": 13.3607,
+            "uiAvgMs": 0.3328,
+            "simMaxMs": 4.5,
+            "renderMaxMs": 63.39999997615814,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 7,
+            "circuits": 0,
+            "menu": true,
+            "frames": 451
+          }
+        },
+        "cave": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9161956,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2918,
+            "renderAvgMs": 1.1311,
+            "uiAvgMs": 0.3279,
+            "simMaxMs": 4.5,
+            "renderMaxMs": 63.39999997615814,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 11,
+            "circuits": 0,
+            "menu": false,
+            "frames": 527
+          }
+        },
+        "zoomNear": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 12546960,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2721,
+            "renderAvgMs": 1.0574,
+            "uiAvgMs": 0.3213,
+            "simMaxMs": 4.5,
+            "renderMaxMs": 63.39999997615814,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 14,
+            "circuits": 0,
+            "menu": false,
+            "frames": 596
+          }
+        },
+        "zoomFar": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 7616072,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2852,
+            "renderAvgMs": 1.0197,
+            "uiAvgMs": 0.3115,
+            "simMaxMs": 4.5,
+            "renderMaxMs": 63.39999997615814,
+            "uiMaxMs": 4.799999952316284
+          },
+          "state": {
+            "entities": 14,
+            "circuits": 0,
+            "menu": false,
+            "frames": 665
+          }
+        }
+      },
+      "wall": {
+        "cols": 9,
+        "rows": 5,
+        "tileSize": 153.6,
+        "columnsTraversed": 12,
+        "probesPerFrame": 84,
+        "renderDeltaCaveMinusIdleMs": -0.1672
+      }
+    },
+    {
+      "w": 844,
+      "h": 390,
+      "scenes": {
+        "idle": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 14514852,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2525,
+            "renderAvgMs": 1.2049,
+            "uiAvgMs": 0.3656,
+            "simMaxMs": 3.600000023841858,
+            "renderMaxMs": 24.399999976158142,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 0,
+            "circuits": 0,
+            "menu": false,
+            "frames": 93
+          }
+        },
+        "moving": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 14560352,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.3613,
+            "renderAvgMs": 1.0452,
+            "uiAvgMs": 0.2274,
+            "simMaxMs": 3.600000023841858,
+            "renderMaxMs": 24.399999976158142,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 2,
+            "circuits": 0,
+            "menu": false,
+            "frames": 164
+          }
+        },
+        "mining": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 15074608,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.4803,
+            "renderAvgMs": 1.1918,
+            "uiAvgMs": 0.2902,
+            "simMaxMs": 7.600000023841858,
+            "renderMaxMs": 24.399999976158142,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 6,
+            "circuits": 0,
+            "menu": false,
+            "frames": 233
+          }
+        },
+        "entities20": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 17092520,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.4065,
+            "renderAvgMs": 1.3,
+            "uiAvgMs": 0.2484,
+            "simMaxMs": 7.600000023841858,
+            "renderMaxMs": 24.399999976158142,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 26,
+            "circuits": 0,
+            "menu": false,
+            "frames": 304
+          }
+        },
+        "circuit": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9636036,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3574,
+            "renderAvgMs": 1.1492,
+            "uiAvgMs": 0.2541,
+            "simMaxMs": 7.600000023841858,
+            "renderMaxMs": 24.399999976158142,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 10,
+            "circuits": 41,
+            "menu": false,
+            "frames": 373
+          }
+        },
+        "menu": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 7899552,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2623,
+            "renderAvgMs": 1.3377,
+            "uiAvgMs": 0.2328,
+            "simMaxMs": 7.600000023841858,
+            "renderMaxMs": 46.39999997615814,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 10,
+            "circuits": 0,
+            "menu": true,
+            "frames": 449
+          }
+        },
+        "cave": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 8663044,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3492,
+            "renderAvgMs": 0.9803,
+            "uiAvgMs": 0.2082,
+            "simMaxMs": 7.600000023841858,
+            "renderMaxMs": 46.39999997615814,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 13,
+            "circuits": 0,
+            "menu": false,
+            "frames": 524
+          }
+        },
+        "zoomNear": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 8949288,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2623,
+            "renderAvgMs": 0.9639,
+            "uiAvgMs": 0.2443,
+            "simMaxMs": 7.600000023841858,
+            "renderMaxMs": 46.39999997615814,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 16,
+            "circuits": 0,
+            "menu": false,
+            "frames": 592
+          }
+        },
+        "zoomFar": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9252692,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3131,
+            "renderAvgMs": 1.0262,
+            "uiAvgMs": 0.2475,
+            "simMaxMs": 7.600000023841858,
+            "renderMaxMs": 46.39999997615814,
+            "uiMaxMs": 4.300000071525574
+          },
+          "state": {
+            "entities": 16,
+            "circuits": 0,
+            "menu": false,
+            "frames": 660
+          }
+        }
+      },
+      "wall": {
+        "cols": 11,
+        "rows": 5,
+        "tileSize": 78,
+        "columnsTraversed": 14,
+        "probesPerFrame": 98,
+        "renderDeltaCaveMinusIdleMs": -0.2246
+      }
+    },
+    {
+      "w": 390,
+      "h": 844,
+      "scenes": {
+        "idle": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 14734992,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2852,
+            "renderAvgMs": 1.5016,
+            "uiAvgMs": 0.3639,
+            "simMaxMs": 2,
+            "renderMaxMs": 16,
+            "uiMaxMs": 1.7000000476837158
+          },
+          "state": {
+            "entities": 0,
+            "circuits": 0,
+            "menu": false,
+            "frames": 93
+          }
+        },
+        "moving": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 14930288,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3721,
+            "renderAvgMs": 1.3869,
+            "uiAvgMs": 0.3164,
+            "simMaxMs": 2,
+            "renderMaxMs": 16,
+            "uiMaxMs": 1.7000000476837158
+          },
+          "state": {
+            "entities": 3,
+            "circuits": 0,
+            "menu": false,
+            "frames": 163
+          }
+        },
+        "mining": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 8133320,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.5419,
+            "renderAvgMs": 1.5548,
+            "uiAvgMs": 0.3323,
+            "simMaxMs": 5.5,
+            "renderMaxMs": 16,
+            "uiMaxMs": 2.399999976158142
+          },
+          "state": {
+            "entities": 3,
+            "circuits": 0,
+            "menu": false,
+            "frames": 233
+          }
+        },
+        "entities20": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 10196132,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.3387,
+            "renderAvgMs": 1.2935,
+            "uiAvgMs": 0.2903,
+            "simMaxMs": 5.5,
+            "renderMaxMs": 16,
+            "uiMaxMs": 2.399999976158142
+          },
+          "state": {
+            "entities": 26,
+            "circuits": 0,
+            "menu": false,
+            "frames": 303
+          }
+        },
+        "circuit": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 10485572,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.2806,
+            "renderAvgMs": 1.2113,
+            "uiAvgMs": 0.2887,
+            "simMaxMs": 5.5,
+            "renderMaxMs": 16,
+            "uiMaxMs": 2.399999976158142
+          },
+          "state": {
+            "entities": 10,
+            "circuits": 41,
+            "menu": false,
+            "frames": 372
+          }
+        },
+        "menu": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9814864,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.277,
+            "renderAvgMs": 1.5885,
+            "uiAvgMs": 0.3607,
+            "simMaxMs": 5.5,
+            "renderMaxMs": 49.60000002384186,
+            "uiMaxMs": 2.700000047683716
+          },
+          "state": {
+            "entities": 10,
+            "circuits": 0,
+            "menu": true,
+            "frames": 448
+          }
+        },
+        "cave": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 8153184,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.323,
+            "renderAvgMs": 1.1639,
+            "uiAvgMs": 0.2951,
+            "simMaxMs": 5.5,
+            "renderMaxMs": 49.60000002384186,
+            "uiMaxMs": 2.700000047683716
+          },
+          "state": {
+            "entities": 12,
+            "circuits": 0,
+            "menu": false,
+            "frames": 522
+          }
+        },
+        "zoomNear": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 7692796,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.277,
+            "renderAvgMs": 1.0344,
+            "uiAvgMs": 0.2705,
+            "simMaxMs": 5.5,
+            "renderMaxMs": 49.60000002384186,
+            "uiMaxMs": 2.700000047683716
+          },
+          "state": {
+            "entities": 12,
+            "circuits": 0,
+            "menu": false,
+            "frames": 590
+          }
+        },
+        "zoomFar": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9528924,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3016,
+            "renderAvgMs": 1.0328,
+            "uiAvgMs": 0.2639,
+            "simMaxMs": 5.5,
+            "renderMaxMs": 49.60000002384186,
+            "uiMaxMs": 2.700000047683716
+          },
+          "state": {
+            "entities": 16,
+            "circuits": 0,
+            "menu": false,
+            "frames": 658
+          }
+        }
+      },
+      "wall": {
+        "cols": 5,
+        "rows": 11,
+        "tileSize": 81.25,
+        "columnsTraversed": 8,
+        "probesPerFrame": 104,
+        "renderDeltaCaveMinusIdleMs": -0.3377
+      }
+    }
+  ]
+}

@@ -1,0 +1,922 @@
+{
+  "tag": "v",
+  "base": "http://127.0.0.1:8901",
+  "at": "2026-12-21T02:04:31.409Z",
+  "sceneMs": 1000,
+  "method": "rAF deltas (p50 representativo: throttling headless declarado) + __game.debug().perf",
+  "limitations": "luz/partículas/generación NO están instrumentadas por separado en debug().perf: sus costes quedan dentro de render/sim. El coste de la pared de subsuelo es una estimación DIFERENCIAL (render cave − render idle), no un cronómetro por llamada.",
+  "resolutions": [
+    {
+      "w": 1920,
+      "h": 1080,
+      "scenes": {
+        "idle": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 8046984,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.1903,
+            "renderAvgMs": 9.1274,
+            "uiAvgMs": 0.0871,
+            "simMaxMs": 2.100000023841858,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 0,
+            "circuits": 0,
+            "menu": false,
+            "frames": 95
+          }
+        },
+        "moving": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 8195960,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3344,
+            "renderAvgMs": 8.6574,
+            "uiAvgMs": 0.082,
+            "simMaxMs": 2.100000023841858,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 2,
+            "circuits": 0,
+            "menu": false,
+            "frames": 165
+          }
+        },
+        "mining": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 6799328,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3869,
+            "renderAvgMs": 8.6115,
+            "uiAvgMs": 0.0836,
+            "simMaxMs": 2.100000023841858,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 5,
+            "circuits": 0,
+            "menu": false,
+            "frames": 236
+          }
+        },
+        "entities20": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 6492216,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.4607,
+            "renderAvgMs": 10.1295,
+            "uiAvgMs": 0.0852,
+            "simMaxMs": 10.399999976158142,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 25,
+            "circuits": 0,
+            "menu": false,
+            "frames": 305
+          }
+        },
+        "circuit": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 8766824,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3639,
+            "renderAvgMs": 9.4066,
+            "uiAvgMs": 0.1016,
+            "simMaxMs": 10.399999976158142,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 7,
+            "circuits": 41,
+            "menu": false,
+            "frames": 375
+          }
+        },
+        "menu": {
+          "n": 59,
+          "mean": 16.666,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 6633616,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2803,
+            "renderAvgMs": 10.8967,
+            "uiAvgMs": 0.0787,
+            "simMaxMs": 10.399999976158142,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 7,
+            "circuits": 0,
+            "menu": true,
+            "frames": 455
+          }
+        },
+        "cave": {
+          "n": 60,
+          "mean": 16.663,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 7242352,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3738,
+            "renderAvgMs": 8.5279,
+            "uiAvgMs": 0.077,
+            "simMaxMs": 10.399999976158142,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 9,
+            "circuits": 0,
+            "menu": false,
+            "frames": 532
+          }
+        },
+        "zoomNear": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 5424468,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3262,
+            "renderAvgMs": 8.2508,
+            "uiAvgMs": 0.0803,
+            "simMaxMs": 10.399999976158142,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 11,
+            "circuits": 0,
+            "menu": false,
+            "frames": 602
+          }
+        },
+        "zoomFar": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 6142464,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.5492,
+            "renderAvgMs": 8.8574,
+            "uiAvgMs": 0.0967,
+            "simMaxMs": 10.399999976158142,
+            "renderMaxMs": 51.5,
+            "uiMaxMs": 2.8000000715255737
+          },
+          "state": {
+            "entities": 11,
+            "circuits": 0,
+            "menu": false,
+            "frames": 671
+          }
+        }
+      },
+      "wall": {
+        "tileSize": 216,
+        "columnsTraversed": null,
+        "probesPerFrame": null,
+        "renderDeltaCaveMinusIdleMs": -0.5995
+      }
+    },
+    {
+      "w": 1366,
+      "h": 768,
+      "scenes": {
+        "idle": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 8869696,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.2403,
+            "renderAvgMs": 1.8661,
+            "uiAvgMs": 0.1145,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 14.799999952316284,
+            "uiMaxMs": 1.8000000715255737
+          },
+          "state": {
+            "entities": 0,
+            "circuits": 0,
+            "menu": false,
+            "frames": 94
+          }
+        },
+        "moving": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9629348,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3869,
+            "renderAvgMs": 0.8639,
+            "uiAvgMs": 0.0754,
+            "simMaxMs": 1.899999976158142,
+            "renderMaxMs": 14.799999952316284,
+            "uiMaxMs": 1.8000000715255737
+          },
+          "state": {
+            "entities": 4,
+            "circuits": 0,
+            "menu": false,
+            "frames": 164
+          }
+        },
+        "mining": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 10442208,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.441,
+            "renderAvgMs": 0.8049,
+            "uiAvgMs": 0.077,
+            "simMaxMs": 3,
+            "renderMaxMs": 14.799999952316284,
+            "uiMaxMs": 1.8000000715255737
+          },
+          "state": {
+            "entities": 6,
+            "circuits": 0,
+            "menu": false,
+            "frames": 234
+          }
+        },
+        "entities20": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 10338796,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3361,
+            "renderAvgMs": 0.8246,
+            "uiAvgMs": 0.077,
+            "simMaxMs": 3,
+            "renderMaxMs": 14.799999952316284,
+            "uiMaxMs": 1.8000000715255737
+          },
+          "state": {
+            "entities": 26,
+            "circuits": 0,
+            "menu": false,
+            "frames": 303
+          }
+        },
+        "circuit": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 11521364,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3902,
+            "renderAvgMs": 0.7721,
+            "uiAvgMs": 0.0689,
+            "simMaxMs": 3,
+            "renderMaxMs": 14.799999952316284,
+            "uiMaxMs": 1.8000000715255737
+          },
+          "state": {
+            "entities": 8,
+            "circuits": 41,
+            "menu": false,
+            "frames": 372
+          }
+        },
+        "menu": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 7409584,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3082,
+            "renderAvgMs": 6.5295,
+            "uiAvgMs": 0.1869,
+            "simMaxMs": 3,
+            "renderMaxMs": 22.700000047683716,
+            "uiMaxMs": 1.8000000715255737
+          },
+          "state": {
+            "entities": 8,
+            "circuits": 0,
+            "menu": true,
+            "frames": 450
+          }
+        },
+        "cave": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 6147252,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.5475,
+            "renderAvgMs": 0.8689,
+            "uiAvgMs": 0.1148,
+            "simMaxMs": 3.700000047683716,
+            "renderMaxMs": 22.700000047683716,
+            "uiMaxMs": 2.3000000715255737
+          },
+          "state": {
+            "entities": 9,
+            "circuits": 0,
+            "menu": false,
+            "frames": 525
+          }
+        },
+        "zoomNear": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 6103452,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3213,
+            "renderAvgMs": 0.7311,
+            "uiAvgMs": 0.059,
+            "simMaxMs": 3.700000047683716,
+            "renderMaxMs": 22.700000047683716,
+            "uiMaxMs": 2.3000000715255737
+          },
+          "state": {
+            "entities": 11,
+            "circuits": 0,
+            "menu": false,
+            "frames": 593
+          }
+        },
+        "zoomFar": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 6840224,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2869,
+            "renderAvgMs": 0.6984,
+            "uiAvgMs": 0.0738,
+            "simMaxMs": 3.700000047683716,
+            "renderMaxMs": 22.700000047683716,
+            "uiMaxMs": 2.3000000715255737
+          },
+          "state": {
+            "entities": 11,
+            "circuits": 0,
+            "menu": false,
+            "frames": 661
+          }
+        }
+      },
+      "wall": {
+        "tileSize": 153.6,
+        "columnsTraversed": null,
+        "probesPerFrame": null,
+        "renderDeltaCaveMinusIdleMs": -0.9972
+      }
+    },
+    {
+      "w": 844,
+      "h": 390,
+      "scenes": {
+        "idle": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 9458432,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.1836,
+            "renderAvgMs": 0.7918,
+            "uiAvgMs": 0.123,
+            "simMaxMs": 1.600000023841858,
+            "renderMaxMs": 10.899999976158142,
+            "uiMaxMs": 1.600000023841858
+          },
+          "state": {
+            "entities": 0,
+            "circuits": 0,
+            "menu": false,
+            "frames": 93
+          }
+        },
+        "moving": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 9951192,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3328,
+            "renderAvgMs": 0.7885,
+            "uiAvgMs": 0.0967,
+            "simMaxMs": 1.600000023841858,
+            "renderMaxMs": 10.899999976158142,
+            "uiMaxMs": 1.600000023841858
+          },
+          "state": {
+            "entities": 3,
+            "circuits": 0,
+            "menu": false,
+            "frames": 163
+          }
+        },
+        "mining": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 10283096,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3689,
+            "renderAvgMs": 0.7689,
+            "uiAvgMs": 0.0934,
+            "simMaxMs": 1.600000023841858,
+            "renderMaxMs": 10.899999976158142,
+            "uiMaxMs": 1.600000023841858
+          },
+          "state": {
+            "entities": 6,
+            "circuits": 0,
+            "menu": false,
+            "frames": 232
+          }
+        },
+        "entities20": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9896936,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.4082,
+            "renderAvgMs": 0.8787,
+            "uiAvgMs": 0.1344,
+            "simMaxMs": 1.7000000476837158,
+            "renderMaxMs": 10.899999976158142,
+            "uiMaxMs": 3.5999999046325684
+          },
+          "state": {
+            "entities": 26,
+            "circuits": 0,
+            "menu": false,
+            "frames": 300
+          }
+        },
+        "circuit": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 11129084,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.2806,
+            "renderAvgMs": 0.8161,
+            "uiAvgMs": 0.0774,
+            "simMaxMs": 1.9000000953674316,
+            "renderMaxMs": 10.899999976158142,
+            "uiMaxMs": 3.5999999046325684
+          },
+          "state": {
+            "entities": 9,
+            "circuits": 41,
+            "menu": false,
+            "frames": 369
+          }
+        },
+        "menu": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.8,
+          "heapUsed": 6274188,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2639,
+            "renderAvgMs": 1.0344,
+            "uiAvgMs": 0.0885,
+            "simMaxMs": 1.9000000953674316,
+            "renderMaxMs": 15.200000047683716,
+            "uiMaxMs": 3.5999999046325684
+          },
+          "state": {
+            "entities": 9,
+            "circuits": 0,
+            "menu": true,
+            "frames": 446
+          }
+        },
+        "cave": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9073356,
+          "phases": {
+            "frames": 62,
+            "simAvgMs": 0.3306,
+            "renderAvgMs": 0.7548,
+            "uiAvgMs": 0.0694,
+            "simMaxMs": 1.9000000953674316,
+            "renderMaxMs": 15.200000047683716,
+            "uiMaxMs": 3.5999999046325684
+          },
+          "state": {
+            "entities": 11,
+            "circuits": 0,
+            "menu": false,
+            "frames": 521
+          }
+        },
+        "zoomNear": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 6884900,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2541,
+            "renderAvgMs": 0.6705,
+            "uiAvgMs": 0.0623,
+            "simMaxMs": 1.9000000953674316,
+            "renderMaxMs": 15.200000047683716,
+            "uiMaxMs": 3.5999999046325684
+          },
+          "state": {
+            "entities": 15,
+            "circuits": 0,
+            "menu": false,
+            "frames": 589
+          }
+        },
+        "zoomFar": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 8283904,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3066,
+            "renderAvgMs": 0.6754,
+            "uiAvgMs": 0.0738,
+            "simMaxMs": 1.9000000953674316,
+            "renderMaxMs": 15.200000047683716,
+            "uiMaxMs": 3.5999999046325684
+          },
+          "state": {
+            "entities": 15,
+            "circuits": 0,
+            "menu": false,
+            "frames": 657
+          }
+        }
+      },
+      "wall": {
+        "tileSize": 78,
+        "columnsTraversed": null,
+        "probesPerFrame": null,
+        "renderDeltaCaveMinusIdleMs": -0.037
+      }
+    },
+    {
+      "w": 390,
+      "h": 844,
+      "scenes": {
+        "idle": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9208184,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.1557,
+            "renderAvgMs": 0.6082,
+            "uiAvgMs": 0.0787,
+            "simMaxMs": 1.2999999523162842,
+            "renderMaxMs": 9.800000071525574,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 0,
+            "circuits": 0,
+            "menu": false,
+            "frames": 98
+          }
+        },
+        "moving": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9251376,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2377,
+            "renderAvgMs": 0.6213,
+            "uiAvgMs": 0.0689,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 9.800000071525574,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 1,
+            "circuits": 0,
+            "menu": false,
+            "frames": 168
+          }
+        },
+        "mining": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 8950000,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2803,
+            "renderAvgMs": 0.6311,
+            "uiAvgMs": 0.0689,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 9.800000071525574,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 1,
+            "circuits": 0,
+            "menu": false,
+            "frames": 237
+          }
+        },
+        "entities20": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.7,
+          "max": 16.7,
+          "heapUsed": 8688856,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3475,
+            "renderAvgMs": 0.7803,
+            "uiAvgMs": 0.0672,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 9.800000071525574,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 23,
+            "circuits": 0,
+            "menu": false,
+            "frames": 305
+          }
+        },
+        "circuit": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 9463424,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2344,
+            "renderAvgMs": 0.6852,
+            "uiAvgMs": 0.0705,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 9.800000071525574,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 6,
+            "circuits": 41,
+            "menu": false,
+            "frames": 373
+          }
+        },
+        "menu": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 5866452,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2098,
+            "renderAvgMs": 0.9344,
+            "uiAvgMs": 0.0869,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 14.299999952316284,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 6,
+            "circuits": 0,
+            "menu": true,
+            "frames": 450
+          }
+        },
+        "cave": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 7824132,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.3098,
+            "renderAvgMs": 0.7557,
+            "uiAvgMs": 0.0705,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 14.299999952316284,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 10,
+            "circuits": 0,
+            "menu": false,
+            "frames": 524
+          }
+        },
+        "zoomNear": {
+          "n": 60,
+          "mean": 16.667,
+          "p50": 16.7,
+          "p95": 16.7,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 6206732,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2672,
+            "renderAvgMs": 0.6541,
+            "uiAvgMs": 0.082,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 14.299999952316284,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 10,
+            "circuits": 0,
+            "menu": false,
+            "frames": 592
+          }
+        },
+        "zoomFar": {
+          "n": 60,
+          "mean": 16.665,
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.8,
+          "heapUsed": 7335860,
+          "phases": {
+            "frames": 61,
+            "simAvgMs": 0.2689,
+            "renderAvgMs": 0.6443,
+            "uiAvgMs": 0.077,
+            "simMaxMs": 1.5,
+            "renderMaxMs": 14.299999952316284,
+            "uiMaxMs": 1
+          },
+          "state": {
+            "entities": 14,
+            "circuits": 0,
+            "menu": false,
+            "frames": 660
+          }
+        }
+      },
+      "wall": {
+        "tileSize": 78,
+        "columnsTraversed": null,
+        "probesPerFrame": null,
+        "renderDeltaCaveMinusIdleMs": 0.1475
+      }
+    }
+  ]
+}
