@@ -192,15 +192,27 @@ export class RecipeBookView extends RelativeLayout {
         // 260 tope: a 1280×800 caben 272 px al lado de ambas GUIs; con menos
         // sitio se coloca a la izquierda del inventario, antes de su rejilla.
         let w = Math.min(260, Math.max(220, Math.round(W * 0.20)))
-        const h = Math.min(H - 16, Math.max(500, Math.round(H * 0.86)))
+        let h = Math.min(H - 16, Math.max(500, Math.round(H * 0.86)))
         let x = Math.round(anchor.X + anchor.W + gap)
         if (x + w > W - 4)
             x = Math.round(anchor.X - w - gap)
+        let modal = false
         if (x < 4) {
-            x = Math.max(4, Math.round(anchor.X))
-            w = Math.min(w, Math.round(anchor.W * 0.45))
+            if (W < 700) {
+                // Pantallas estrechas (móvil): el panel lateral no cabe (a
+                // 390 px quedaba en 126 px y tapaba 16 ranuras del
+                // inventario). Se abre como hoja modal a lo ancho, con su X.
+                modal = true
+                w = Math.max(240, W - 16)
+                h = H - 16
+                x = Math.round((W - w) / 2)
+            } else {
+                x = Math.max(4, Math.round(anchor.X))
+                w = Math.min(w, Math.round(anchor.W * 0.45))
+            }
         }
-        const y = Math.max(4, Math.round((H - h) / 2))
+        this.modal = modal
+        const y = modal ? 8 : Math.max(4, Math.round((H - h) / 2))
         this.rect = { x, y, w, h }
         setRect(this, 0, 0, W, H)
         setRect(this.panel, x, y, w, h)

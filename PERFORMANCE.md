@@ -346,8 +346,9 @@ p50 del intervalo entre frames rAF y `render` medio de `__game.debug().perf`:
 | 390×844 | idle | 16.7 / 16.8 / 16.8 / 0.61 | 16.7 / 16.7 / 16.8 / 0.74 | 16.7 / 16.7 / 16.8 / 1.50 |
 | 390×844 | cave | 16.7 / 16.8 / 16.8 / 0.76 | 16.7 / 16.7 / 16.8 / 0.90 | 16.7 / 16.7 / 16.7 / 1.16 |
 
-- **p50 = 16.7 ms en las 108 celdas** (36 por versión): el intervalo típico no
-  cambia. p95/p99 a 1920×1080 pasan de 16.7 a 33.4 ms entre V y V.5/V.6: es el
+- **p50 = 16.7 ms en 107 de las 108 celdas** (36 por versión; la excepción es la
+  celda `menu` a 1920×1080 de V.6, 33.3 ms, un solo tramo de 1 s): el intervalo
+  típico no cambia. p95/p99 a 1920×1080 pasan de 16.7 a 33.4 ms entre V y V.5/V.6: es el
   coste real del **viewport a pantalla completa** (V dibujaba un cuadrado de
   1080 px; V.5/V.6 llenan 1920×1080 → ~2× píxeles y ~2× `render`, 9 → 19 ms).
   Por debajo de 1366×768 el render ronda 1 ms.

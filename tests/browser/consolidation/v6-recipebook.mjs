@@ -415,6 +415,32 @@ try {
     await sleep(120)
     check('cierre de mesa sin pérdida', await E(`__RB.wb.isOpen===false`))
 
+    // --- Vertical 390×844: el libro no puede quedar como panel lateral de
+    // 126 px tapando el inventario (crítico r2, C2-01): en pantallas
+    // estrechas se abre como hoja modal ancha con su X dentro de la pantalla.
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false })
+    await evaluate('window.dispatchEvent(new Event("resize"))')
+    await sleep(300)
+    await E(`(() => { const v = __game.shell.player.inventory.main
+        v.resize?.(); v.openRecipeBook?.() ?? v.toggleRecipeBook?.(); return true })()`)
+    await sleep(400)
+    const vertical = await E(`(() => { const v = __game.shell.player.inventory.main
+        const rv = v.recipeBookView
+        const r = rv.rect, cb = rv.closeButton
+        const pos = cb?.position, size = cb?.size
+        return { open: rv.isOpen, modal: rv.modal === true, w: r.w, h: r.h,
+            x: r.x, y: r.y, cw: window.__game.shell.camera ? 390 : 390, ch: 844,
+            closeInside: !!pos && !!size && pos.x >= 0 && pos.y >= 0 &&
+                pos.x + size.x <= 390 && pos.y + size.y <= 844 } })()`)
+    check('390×844: el libro se abre como hoja modal ancha (no panel de 126 px)',
+        vertical.open && vertical.modal && vertical.w >= 240 && vertical.closeInside,
+        JSON.stringify(vertical))
+    await E(`(() => { const v = __game.shell.player.inventory.main
+        v.closeRecipeBook?.(); v.close?.(); return true })()`)
+    await sleep(150)
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await evaluate('window.dispatchEvent(new Event("resize"))')
+
     // --- Assert duro final: ninguna excepción de la página ---------------
     const exceptions = getEvents().exception
     check('sin excepciones de página durante toda la suite', exceptions.length === 0,

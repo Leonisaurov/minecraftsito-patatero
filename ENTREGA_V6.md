@@ -187,13 +187,14 @@ corregidas, `agriculture` y `progression`). La corrida final está en §12.
 
 Ver `PERFORMANCE.md` §«Etapa V.6». Resumen:
 
-- **Arranque (3 corridas frías, máquina en solitario)**: FCP del splash ~32 ms
-  en las tres versiones; primer canvas V 241 ms · V.5 243 ms · **V.6 305 ms**;
-  mundo completo 299 ms; interactivo 338 ms (sonda de 3) / 398 ms (5 corridas de
-  `boot-phases`). **No hay mejora de arranque por V.6**: suma ~60 ms por más
+- **Arranque (máquina en solitario)**: FCP del splash ~32 ms en las tres
+  versiones. Con la sonda común de 3 corridas frías: primer canvas V 241 ms ·
+  V.5 243 ms · **V.6 305 ms**. Con `boot-phases` (5 corridas): V.6 primer canvas
+  352.6 ms · mundo completo 352.7 ms · interactivo 398.2 ms (sonda de 3: 305 /
+  299 / 338 ms). **No hay mejora de arranque por V.6**: suma ~60 ms por más
   módulos y 66 frames de actividad.
-- **Frame pacing (9 escenas × 4 resoluciones)**: p50 = 16.7 ms en las 108
-  celdas; a 1920×1080 p95/p99 suben de 16.7 (V) a 33.4 ms (V.5/V.6) por el
+- **Frame pacing (9 escenas × 4 resoluciones)**: p50 = 16.7 ms en 107 de las 108
+  celdas (la excepción: `menu` 1920×1080 en V.6, 33.3 ms); a 1920×1080 p95/p99 suben de 16.7 (V) a 33.4 ms (V.5/V.6) por el
   viewport a pantalla completa (render 9 → 19 ms, ~2× píxeles). Por debajo de
   1366×768 el render ronda 1 ms.
 - **Subsuelo**: coste diferencial `render(cave) − render(idle)` = +1,2 ms a

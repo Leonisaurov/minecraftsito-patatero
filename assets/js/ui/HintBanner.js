@@ -95,12 +95,21 @@ export class HintBanner extends View {
         ctx.strokeStyle = 'rgba(201,154,82,0.65)'
         ctx.lineWidth = 1
         ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
-        ctx.font = `${this.fontSize ?? 15}px ${GUI_TITLE_STYLE.font}`
+        // Auto-ajuste: en 390 px una pista de 50 caracteres no cabe a 19 px.
+        // Se reduce la fuente (hasta 11 px) antes de recortar con «…», que
+        // quedaba como texto de ayuda incompleto (crítico r2).
+        const base = this.fontSize ?? 15
+        const max = w - 24
+        let size = base
+        ctx.font = `${size}px ${GUI_TITLE_STYLE.font}`
+        while (size > 11 && ctx.measureText(this.text).width > max) {
+            size -= 1
+            ctx.font = `${size}px ${GUI_TITLE_STYLE.font}`
+        }
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillStyle = GUI_TITLE_STYLE.color
-        // Una línea: recortar por si un mod registra un texto muy largo.
-        const max = w - 24
+        // Una línea: recortar solo si ni al mínimo cabe (texto de un mod).
         let text = this.text
         if (ctx.measureText(text).width > max) {
             while (text.length > 4 && ctx.measureText(`${text}…`).width > max)
