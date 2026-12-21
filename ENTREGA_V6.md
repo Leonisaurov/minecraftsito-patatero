@@ -210,7 +210,31 @@ Ver `PERFORMANCE.md` §«Etapa V.6». Resumen:
   aplicadas después: la suite ahora verifica que la descarga se dispara (nombre
   seguro + bytes) y el mensaje de estado no promete el portapapeles si también
   falló.
-- _(rondas 2 y 3 al cierre)_
+- **Crítico ronda 2** (`hy4-flash`, etapa integrada `4a2754e`): **APROBAR CON
+  CONDICIONES**, 2 CONFIRMADOS y 1 incierto resuelto después:
+  - C2-01 (P1): a 390×844 el libro de recetas se abría como panel lateral de
+    126 px tapando 16 ranuras del inventario → ahora es una **hoja modal ancha**
+    con su X dentro de pantalla; `v6-recipebook` gana un assert vertical
+    (38/38).
+  - C2-02 (P3): «p50 = 16.7 ms en las 108 celdas» era falso en una celda →
+    rectificado a «107 de las 108» en `PERFORMANCE.md` y esta entrega.
+  - C2-05: pista recortada a 390 px → `HintBanner` reduce la fuente hasta 11 px
+    antes de recortar, y los textos se acortaron.
+  - Descartó (verificado OK): precisión de apuntado en los 5 zooms (35/35),
+    zoom guardado al recargar, `placedThisPress`.
+- **Crítico ronda 3** (`hy4-flash`, `8ed0ca3`): **APROBAR CON CONDICIONES**, 3
+  CONFIRMADOS menores, los tres corregidos:
+  - C3-01 (P2): la primera pista decía «mochila (E)» y en táctil no hay tecla E
+    → texto sin tecla.
+  - C3-02 (P3): `Q-V6-024` duplicado con dos significados → renumerado
+    (`Q-V6-027/028` para los pendientes de subsuelo e indicador).
+  - C3-03 (P3): ternarios muertos en `hints.js` avisaban de «abrir horno/cofre»
+    antes de colocarlos → solo cuando el bloque está colocado.
+- **Firefox real en CI**: el job `firefox-smoke` instala Firefox desde el
+  tarball oficial + geckodriver y ejecuta `tests/firefox-smoke.mjs` por
+  WebDriver puro. Resultado en CI: **7/7** (arranque, canvas pintado,
+  localStorage, teclado real, GUI E abre/cierra, sin errores JS). En local no
+  hay Firefox: la suite sale `SKIP` con código 0, nunca PASS falso.
 
 ## 11. Limitaciones
 
