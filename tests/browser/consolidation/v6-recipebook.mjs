@@ -351,22 +351,26 @@ try {
     })()`)
     // La inversión de cámara la inyecta tests/lib/cdp.mjs; el clic real va por send.
     const { send } = await import('../../lib/cdp.mjs')
-    // La cámara sigue asentándose tras la recarga: apuntar y ESPERAR a que
-    // selected_tile sea la mesa antes de hacer clic (antes el clic caía en
-    // otra tesela y la mesa no abría: 6 s de timeout y fallo intermitente).
-    for (let i = 0; i < 12; i++) {
-        const pt = await E(`window.__tileScreen(${Math.floor(0)}, 0) && (() => {
-            const s = __game.shell.camera.selected_tile
-            return s ? { x: s.x, y: s.y } : null })()`)
-        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tile.x, y: tile.y })
-        await new Promise(r => setTimeout(r, 200))
+    // La cámara sigue asentándose tras la recarga: se espera a que esté
+    // quieta y a que selected_tile sea la mesa antes de pulsar; si no, el
+    // clic caía en otra tesela y la mesa no abría (fallo intermitente).
+    await waitFor(`(() => { const c = __game.shell.camera, p = __game.shell.player.position
+        return Math.abs(c.position.x - p.x) < 0.08 && Math.abs(c.position.y - p.y) < 0.08 })()`, 6000).catch(() => {})
+    const target = await E(`(() => { const s = __game.snapshot().player
+        return { x: Math.floor(s.x) + 2, y: Math.floor(s.y) } })()`)
+    let aimed = false
+    for (let i = 0; i < 12 && !aimed; i++) {
+        const pt = await E(`window.__tileScreen(${target.x}, ${target.y})`)
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(pt.x), y: Math.round(pt.y) })
+        await sleep(220)
         const sel = await E(`(() => { const s = __game.shell.camera.selected_tile
             return s ? { x: s.x, y: s.y } : null })()`)
-        if (sel && sel.x === Math.floor((await E(`__game.snapshot().player.x`)) + 2) &&
-            sel.y === Math.floor(await E(`__game.snapshot().player.y`))) break
+        aimed = !!sel && sel.x === target.x && sel.y === target.y
     }
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: tile.x, y: tile.y, button: 'right', buttons: 2, clickCount: 1 })
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tile.x, y: tile.y, button: 'right', buttons: 0, clickCount: 1 })
+    const click = await E(`window.__tileScreen(${target.x}, ${target.y})`)
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: Math.round(click.x), y: Math.round(click.y), button: 'right', buttons: 2, clickCount: 1 })
+    await sleep(80)
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: Math.round(click.x), y: Math.round(click.y), button: 'right', buttons: 0, clickCount: 1 })
     await waitFor('__game.shell.workbench.isOpen === true', 6000)
     check('mesa 3×3 abierta con clic derecho real', await E(`__game.shell.workbench.isOpen===true`))
     check('libro de la mesa usa rejilla 3×3 y el mismo matcher',

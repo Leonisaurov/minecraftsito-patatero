@@ -368,8 +368,18 @@ function speciesOnUpdate(extra = {}) {
     return ctx => {
         // Barato por frame: solo comparaciones de marcas de tiempo.
         if (extra.egg) {
+            // `?nofauna=1` (arnés): una gallina restaurada del mundo seguía
+            // poniendo huevos en la bolsa entre dos medidas de persistencia
+            // (Q-V5-001 reaparecía como +2 huevos tras recargar). Solo se
+            // pausa la puesta; el resto del comportamiento sigue igual.
+            let faunaPaused = false
+            try {
+                faunaPaused = new URLSearchParams(globalThis.location?.search ?? '').has('nofauna')
+            } catch {}
             const data = ctx.entity.data
-            if (data.nextEggAt == null)
+            if (faunaPaused) {
+                // sin puesta
+            } else if (data.nextEggAt == null)
                 data.nextEggAt = nowSec() + 45
             else if (!data.baby && nowSec() >= data.nextEggAt) {
                 const ia = ctx.ia

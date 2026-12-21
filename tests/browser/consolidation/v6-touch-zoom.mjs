@@ -37,6 +37,9 @@ const tap = async (x, y) => {
 }
 const rightTap = async (x, y) => {
     await mouse('mousePressed', x, y, 'right', 2)
+    // Un clic real dura >1 fotograma: pulsar y soltar en el mismo tick hacía
+    // que el bucle no llegara a ver `mouseRight` y el horno no abriera.
+    await sleep(70)
     await mouse('mouseReleased', x, y, 'right', 0)
     await sleep(70)
 }

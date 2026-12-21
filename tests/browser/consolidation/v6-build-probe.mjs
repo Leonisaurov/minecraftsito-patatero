@@ -5,7 +5,8 @@
 // cofre NO mine ni coloque encima.
 //
 // Uso: node tests/browser/consolidation/v6-build-probe.mjs [http://127.0.0.1:8765/]
-import { launch, navigate, evaluate, waitFor, sleep, send, shot, close } from '../../lib/cdp.mjs'
+import { launch, navigate, evaluate, waitFor, sleep, send, shot, close, OUT } from '../../lib/cdp.mjs'
+import path from 'node:path'
 
 
 const BASE = (process.argv[2] ?? 'http://127.0.0.1:8765').replace(/\/*$/, '')
@@ -267,7 +268,7 @@ try {
   check('construcción: el stock baja exactamente lo colocado', start - left === placed,
     `${start} - ${left} = ${start - left} vs ${placed}`)
 
-  await shot('/data/home/Develop/.tmp/v6/o/build-colocacion.png')
+  await shot(path.join(OUT, 'v6-build-colocacion.png'))
 
   // ---------- 4. Minería: mano vs pico ----------
   async function mineMs(tile, toolId) {

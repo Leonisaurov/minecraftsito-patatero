@@ -11,7 +11,7 @@
 // la prueba es la persistencia, no conseguir los objetos jugando); los
 // EDITS sí nacen de una colocación real con ratón.
 import { launch, navigate, evaluate, waitFor, sleep, close, send } from './lib/cdp.mjs'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -36,8 +36,11 @@ const SUBSYSTEMS = {
   settlements: { v: 1, homes: [{ uid: 7, bed: '9,9' }] },
 }
 
-const profileA = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/v6/persist-a-'))
-const profileB = mkdtempSync(path.join(os.homedir(), 'Develop/.tmp/v6/persist-b-'))
+// El directorio padre puede no existir (runner de CI): se crea antes.
+const profileBase = path.join(os.homedir(), 'Develop/.tmp/v6')
+mkdirSync(profileBase, { recursive: true })
+const profileA = mkdtempSync(path.join(profileBase, 'persist-a-'))
+const profileB = mkdtempSync(path.join(profileBase, 'persist-b-'))
 
 let exportedText = null
 let placedTile = null
