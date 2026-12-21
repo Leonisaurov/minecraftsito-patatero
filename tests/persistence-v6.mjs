@@ -94,6 +94,12 @@ try {
     if (tx == null) { tx = px + 1; ty = py - 1 }
     return { x: tx, y: ty, hand: sh.player.hand?.type?.name ?? null, spawned }
   })()`)
+  // El jugador acaba de aparecer en un mundo real: esperar a que esté sobre
+  // suelo y la cámara quieta antes de apuntar (si no, el clic podía caer en
+  // otra tesela y el bloque no se colocaba — visto en CI).
+  await waitFor(`(() => { const sh = window.__game.shell, c = sh.camera, p = sh.player
+    return p.on_ground && Math.abs(c.position.x - p.position.x) < 0.08 &&
+      Math.abs(c.position.y - p.position.y) < 0.08 })()`, 8000).catch(() => {})
   await sleep(200)
   // Apuntar como un jugador: mover el ratón hasta que selected_tile sea el
   // objetivo (la cámara puede ir rezagada tras el arranque).

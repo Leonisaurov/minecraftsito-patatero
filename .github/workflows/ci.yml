@@ -42,12 +42,17 @@ jobs:
           node-version: '22'
       - name: Instalar Firefox y geckodriver
         run: |
-          sudo apt-get update
-          sudo apt-get install -y firefox
+          # Firefox real desde el tarball oficial de Mozilla: el paquete
+          # `firefox` de Ubuntu es un envoltorio de snap y no arranca en CI.
+          curl -fsSL -o "$RUNNER_TEMP/firefox.tar.xz" \
+            "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US"
+          sudo tar -xJf "$RUNNER_TEMP/firefox.tar.xz" -C /opt
+          sudo ln -sf /opt/firefox/firefox /usr/local/bin/firefox
           GECKO_VERSION=v0.36.0
           curl -fsSL "https://github.com/mozilla/geckodriver/releases/download/${GECKO_VERSION}/geckodriver-${GECKO_VERSION}-linux64.tar.gz" \
-            | tar -xz -C /usr/local/bin
-          chmod +x /usr/local/bin/geckodriver
+            | sudo tar -xz -C /usr/local/bin
+          sudo chmod +x /usr/local/bin/geckodriver
+          firefox --version
           geckodriver --version
       - name: Servidor estático del juego
         run: python3 -m http.server 8801 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &

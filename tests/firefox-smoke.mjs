@@ -89,7 +89,7 @@ try {
     JSON.stringify(boot))
   await js(session, `window.__wdErrors = []; window.onerror = (...a) => { window.__wdErrors.push(String(a[0])); return false }; return true`)
 
-  const canvas = await js(session, `(() => {
+  const canvas = await js(session, `return (() => {
     const c = document.querySelector('canvas')
     if (!c || !c.width || !c.height) return { w: 0, h: 0, painted: 0 }
     const d = c.getContext('2d').getImageData(0, 0, Math.min(c.width, 96), Math.min(c.height, 96)).data
@@ -99,7 +99,7 @@ try {
   })()`)
   check('canvas pintado (píxeles no negros)', canvas?.painted > 0, JSON.stringify(canvas))
 
-  const store = await js(session, `(() => {
+  const store = await js(session, `return (() => {
     try {
       const k = '__wd_probe'
       localStorage.setItem(k, '1')
@@ -110,7 +110,7 @@ try {
   })()`)
   check('localStorage accesible (lectura/escritura)', store?.ok, JSON.stringify(store))
 
-  const before = await js(session, `(() => { const p = window.__game.snapshot().player?.position
+  const before = await js(session, `return (() => { const p = window.__game.snapshot().player?.position
     return p ? { x: p.x, y: p.y } : null })()`)
   const actions = (key, ms) => ({
     actions: [{ type: 'key', id: 'wd', sourceKey: key, actions: [
@@ -119,7 +119,7 @@ try {
   })
   const pressed = await wdFetch(`/session/${session}/actions`, 'POST', actions('d', 700))
   await sleep(250)
-  const after = await js(session, `(() => { const p = window.__game.snapshot().player?.position
+  const after = await js(session, `return (() => { const p = window.__game.snapshot().player?.position
     return p ? { x: p.x, y: p.y } : null })()`)
   check('teclado real CDP/WebDriver: moverse con d',
     pressed.ok && !!before && !!after && after.x > before.x + 0.1,
@@ -128,16 +128,16 @@ try {
   // GUI: E abre el inventario (modal) y E lo cierra; isUiBlocking es la única regla.
   await wdFetch(`/session/${session}/actions`, 'POST', actions('e', 80))
   await sleep(300)
-  const opened = await js(session, `!!(window.__game.isUiBlocking && window.__game.isUiBlocking())`)
+  const opened = await js(session, `return !!(window.__game.isUiBlocking && window.__game.isUiBlocking())`)
   await wdFetch(`/session/${session}/actions`, 'POST', actions('e', 80))
   await sleep(300)
-  const closed = await js(session, `!!(window.__game.isUiBlocking && window.__game.isUiBlocking())`)
+  const closed = await js(session, `return !!(window.__game.isUiBlocking && window.__game.isUiBlocking())`)
   check('GUI: E abre y cierra el inventario', opened === true && closed === false,
     JSON.stringify({ opened, closed }))
 
   await wdFetch(`/session/${session}/actions`, 'POST', actions('f', 120))
   await sleep(200)
-  const errors = await js(session, `window.__wdErrors ?? []`)
+  const errors = await js(session, `return window.__wdErrors ?? []`)
   check('sin errores JS (window.onerror)', Array.isArray(errors) && errors.length === 0,
     JSON.stringify(errors))
 } catch (e) {
