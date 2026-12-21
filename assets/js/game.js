@@ -170,6 +170,10 @@ let selectionRejectedAt = -Infinity
 let lastSelectionKey = ''
 let rightWasDown = false
 let rightConsumedByGui = false
+// V.6: true mientras dura la pulsación en la que se COLOCÓ un bloque. Los
+// hosts de shell (cofre/horno/mesa/...) abren en el flanco de pulsación; sin
+// esto, colocar un cofre y seguir pulsando lo abría en el mismo gesto.
+let placedThisPress = false
 let interactProbeAt = -Infinity
 let cachedInteractId = null
 const nowMs = () => performance.now()
@@ -503,6 +507,7 @@ const update = dt => {
         if (!rightDown) {
             rightWasDown = false
             rightConsumedByGui = false
+            placedThisPress = false
         }
         if (rightDown && !rightWasDown)
             rightConsumedByGui = false
@@ -522,8 +527,10 @@ const update = dt => {
                     tile.y + 1 > player.position.y
                 if (tryInteract(player, tile)) {
                     const afterId = blockIdAt(tile.x, tile.y)
-                    if (afterId !== beforeId)
+                    if (afterId !== beforeId) {
                         audioPlay('place')
+                        placedThisPress = true
+                    }
                     else if (beforeId !== 'air' || overlap)
                         // Celda ocupada o el cuerpo solapa: destello rojo breve
                         // en el contorno; sin bloques no se marca rechazo.
@@ -662,6 +669,10 @@ const hook = {
     setSolid(x, y, is_solid) {
         map.set_map(new Cord(x, y), is_solid ? BLOCKS.tierra : BLOCKS.air)
         return !!is_solid
+    },
+    /** ¿Se colocó un bloque en la pulsación actual? (hosts de shell) */
+    placedThisPress() {
+        return placedThisPress
     },
     debug() {
         return {

@@ -800,7 +800,7 @@ export function installNpcs({ map, world = null, camera = null, worldId = null, 
             const cam = frameCtx.camera ?? camera
             const selected = cam?.selected_tile
             const p = frameCtx.player ?? playerNow()
-            if (down && !rightWasDown && selected && p &&
+            if (down && !rightWasDown && !globalThis.__game?.placedThisPress?.() && selected && p &&
                 !globalThis.__commands?.isOpen &&
                 !globalThis.__game?.isUiBlocking?.()) {
                 const pc = centerOf({ x: p.position.x, y: p.position.y, w: p.size?.x ?? 0.8, h: p.size?.y ?? 1.7 })

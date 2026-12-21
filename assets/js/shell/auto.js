@@ -573,7 +573,7 @@ export function installAuto({
         }
         if (overlay) {
             const down = !!keys.mouseRight
-            if (down && !rightWasDown &&
+            if (down && !rightWasDown && !globalThis.__game?.placedThisPress?.() &&
                 !globalThis.__commands?.isOpen &&
                 !ctx.player?.is_inventory_open &&
                 !globalThis.__game?.isUiBlocking?.()) {

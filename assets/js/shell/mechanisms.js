@@ -956,7 +956,7 @@ export function installMechanisms({
         if (logicAcc > 0.5)
             logicAcc = 0
         const down = !!keys.mouseRight
-        if (down && !rightWasDown &&
+        if (down && !rightWasDown && !globalThis.__game?.placedThisPress?.() &&
             !globalThis.__commands?.isOpen &&
             !ctx.player?.is_inventory_open) {
             const selected = ctx.camera?.selected_tile

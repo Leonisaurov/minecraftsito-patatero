@@ -462,7 +462,7 @@ export function installCommandBlock(options = {}) {
             return
         purgeBroken()
         const down = !!keys.mouseRight
-        if (down && !rightWasDown && panel.visibility !== VISIBILITY.VISIBLE &&
+        if (down && !rightWasDown && !globalThis.__game?.placedThisPress?.() && panel.visibility !== VISIBILITY.VISIBLE &&
             !globalThis.__commands?.isOpen &&
             !ctx.player?.is_inventory_open &&
             !globalThis.__game?.isUiBlocking?.()) {

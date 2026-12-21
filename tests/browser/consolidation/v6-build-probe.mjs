@@ -58,9 +58,20 @@ async function aim(x, y, tries = 8) {
     const sel = await page(`(() => { const s = window.__game.shell.camera.selected_tile
       return s ? { x: s.x, y: s.y } : null })()`)
     if (sel && Math.abs(sel.x - tx) <= 2 && Math.abs(sel.y - ty) <= 3) {
-      await sleep(140)
-      return await page(`(() => ({ mode: window.__game.shell.camera.__selectionMode ?? null,
-        sel: (s => s ? { x: s.x, y: s.y } : null)(window.__game.shell.camera.selected_tile) }))()`)
+      // `interactTargetId()` sondea el bloque cada 200 ms y cachea: se espera
+      // a que el modo sea estable en dos lecturas separadas ≥450 ms después
+      // del movimiento (antes se leía 140 ms después y llegaba el valor de la
+      // tesela anterior).
+      await sleep(450)
+      let prev = null
+      for (let k = 0; k < 8; k++) {
+        const cur = await page(`(() => ({ mode: window.__game.shell.camera.__selectionMode ?? null,
+          sel: (s => s ? { x: s.x, y: s.y } : null)(window.__game.shell.camera.selected_tile) }))()`)
+        if (prev && cur.mode === prev.mode) return cur
+        prev = cur
+        await sleep(150)
+      }
+      return prev
     }
   }
   return null

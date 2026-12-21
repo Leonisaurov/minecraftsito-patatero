@@ -869,8 +869,14 @@ const afterReload = await page(`(() => {
   const count = id => { let n = 0; for (const r of inv.data) for (const e of r) if (idOf(e.type)?.toLowerCase() === id) n += e.amount || 0; return n }
   let invTotal = 0
   for (const r of inv.data) for (const e of r) invTotal += e.amount || 0
+  const bagAll = {}
+  for (const r of inv.data) for (const e of r) {
+    const id = idOf(e.type)
+    if (id && (e.amount || 0) > 0) bagAll[id] = (bagAll[id] ?? 0) + (e.amount || 0)
+  }
   return {
     bagCounts: Object.fromEntries(['tronco','wood','stick','pico','cobblestone','carbon'].map(id => [id, count(id)])),
+    bagAll,
     bagTotal: invTotal,
     slot: shell.player.selected_slot,
     hand: idOf(shell.player.hand?.type),
@@ -904,7 +910,7 @@ check('recarga: bolsa persistida por mundo (cantidades exactas, slot y crafting 
   ['tronco', 'wood', 'stick', 'pico', 'cobblestone', 'carbon'].every(id =>
     afterReload.bagCounts[id] === bagBeforeReload.counts[id]) &&
   afterReload.slot === bagBeforeReload.slot && afterReload.craftingTotal === 0,
-  `antes=${JSON.stringify(bagBeforeReload)} despuesTotal=${afterReload.bagTotal} slot=${afterReload.slot} hand=${afterReload.hand}`)
+  `antes=${JSON.stringify(bagBeforeReload)} despuesTotal=${afterReload.bagTotal} slot=${afterReload.slot} hand=${afterReload.hand} diff=${JSON.stringify(afterReload.bagAll ?? null)}`)
 // restaurar el stash abriendo la mesa en su coordenada
 await page(`window.__game.shell.workbench.open(${mesaTile.x}, ${mesaTile.y})`)
 await sleep(600)

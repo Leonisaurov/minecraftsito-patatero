@@ -351,7 +351,20 @@ try {
     })()`)
     // La inversión de cámara la inyecta tests/lib/cdp.mjs; el clic real va por send.
     const { send } = await import('../../lib/cdp.mjs')
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tile.x, y: tile.y })
+    // La cámara sigue asentándose tras la recarga: apuntar y ESPERAR a que
+    // selected_tile sea la mesa antes de hacer clic (antes el clic caía en
+    // otra tesela y la mesa no abría: 6 s de timeout y fallo intermitente).
+    for (let i = 0; i < 12; i++) {
+        const pt = await E(`window.__tileScreen(${Math.floor(0)}, 0) && (() => {
+            const s = __game.shell.camera.selected_tile
+            return s ? { x: s.x, y: s.y } : null })()`)
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tile.x, y: tile.y })
+        await new Promise(r => setTimeout(r, 200))
+        const sel = await E(`(() => { const s = __game.shell.camera.selected_tile
+            return s ? { x: s.x, y: s.y } : null })()`)
+        if (sel && sel.x === Math.floor((await E(`__game.snapshot().player.x`)) + 2) &&
+            sel.y === Math.floor(await E(`__game.snapshot().player.y`))) break
+    }
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: tile.x, y: tile.y, button: 'right', buttons: 2, clickCount: 1 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tile.x, y: tile.y, button: 'right', buttons: 0, clickCount: 1 })
     await waitFor('__game.shell.workbench.isOpen === true', 6000)
