@@ -195,3 +195,43 @@ Aquí queda lo que se corrigió, con su prueba, y lo que sigue abierto.
 - **Prueba**: sonda `probe-zoom-boot.mjs` → `tile:187.2, cols 7, rows 4`.
 - **Estado**: Corregido.
 
+
+### Q-V6-024 — Colocar un cofre/horno/mesa y seguir pulsando abría su GUI (P2, §9)
+- **Reproducido**: en `?world=debug`, clic derecho con un cofre en la mano sobre
+  una celda de aire: el bloque se coloca y, en el fotograma siguiente, la vista
+  del cofre se abre sola (`blocking=true`, indicador en `select` en vez de
+  `interact`). Con un horno o una mesa, igual.
+- **Causa**: los hosts de `shell/` (9: cofre, horno, mesa, auto, circuitos,
+  bloque de comandos, máquinas, mecanismos, habitantes) abren en el **flanco de
+  pulsación**; el mismo clic que coloca el bloque deja la tecla pulsada y el
+  host ve el bloque recién colocado como interactuable.
+- **Corrección**: `game.js` expone `placedThisPress()` (verdadero mientras dura
+  la pulsación en la que se colocó algo) y los 9 hosts lo consultan antes de
+  abrir.
+- **Prueba**: sonda `dbg-chest.mjs` → tras colocar `mode=interact`,
+  `blocking=false`; `v6-build-probe` 16/16 ×3.
+- **Estado**: Corregido.
+
+### Q-V6-025 — `?nofauna=1` no pausaba la puesta de huevos (P1 de arnés, §3)
+- **Reproducido**: `progression` fallaba de forma intermitente el assert de
+  bolsa tras recargar con `despuesTotal=56` frente a `54`; el desglose por item
+  mostró `+2 huevo`.
+- **Causa**: `?nofauna=1` solo anulaba `spawner.tick`; una gallina restaurada
+  del mundo seguía ejecutando su comportamiento y metía huevos en la bolsa
+  (`giveToPlayer`). Era la misma causa que Q-V5-001.
+- **Corrección**: `vanilla-animals.js` no pone huevos si la URL lleva
+  `nofauna` (solo se pausa la puesta; el resto del comportamiento sigue).
+- **Prueba**: `progression` 56/56.
+- **Estado**: Corregido.
+
+### Q-V6-026 — Clic sintético de 0 ms y clic sobre la mesa sin cámara asentada (P2 de arnés, §3)
+- **Reproducido**: `v6-touch-zoom` fallaba «horno abierto con clic derecho» en
+  2-4 de 5 resoluciones de forma intermitente; `v6-recipebook` fallaba a veces
+  al abrir la mesa tras recargar.
+- **Causa**: `rightTap` pulsaba y soltaba en el mismo tick (el bucle podía no
+  ver `mouseRight`) y el clic de la mesa se enviaba antes de que la cámara
+  terminara de asentarse tras la recarga.
+- **Corrección**: el tap dura 70 ms (como un clic real); la mesa espera a que la
+  cámara esté quieta y `selected_tile` sea la mesa.
+- **Prueba**: `v6-touch-zoom` 153/153; `v6-recipebook` 37/37.
+- **Estado**: Corregido.
