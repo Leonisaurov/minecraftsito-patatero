@@ -265,7 +265,7 @@ Ver `PERFORMANCE.md` §«Etapa V.6». Resumen:
   teclado real (x 10 → 13,09 al pulsar `d`), GUI con `E`, sin errores JS → 7/7.
   En local no hay Firefox y la suite sale `SKIP` con código 0.
 - **GitHub Pages**: publicado el commit `79fa960`
-  (run `50719695932`/Pages en verde); `game.html` y `evidencias.html` responden
+  (run `50719983671` de Pages en verde); `game.html` y `evidencias.html` responden
   200 desde `https://leonisaurov.github.io/minecraftsito-patatero/`.
 - **Rondas de críticos**: 3 rondas independientes (`hy4-flash`): r1 persistencia
   (APROBAR, 0 confirmados), r2 etapa integrada (APROBAR CON CONDICIONES: 2
