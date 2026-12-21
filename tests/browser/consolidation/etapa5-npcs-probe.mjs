@@ -327,11 +327,29 @@ async function main() {
           try { await window.__commands.execute('/time set 18000') } catch {}
           return true
         })()`)
+        // Esperar a que el reloj esté REALMENTE de noche antes de mirar la
+        // actividad (si el setWorldTime no cuajó, el habitante hace lo correcto:
+        // estar despierto; la sonda lo confundía con un fallo de rutina).
+        const nightState = () => evaluate(`(() => { const sh = __game.shell
+          const e = sh.entities.get(${nightUid})
+          const t = typeof sh.getWorldTime === 'function' ? sh.getWorldTime() : null
+          return { t, night: t != null && t >= 13000 && t < 24000,
+            home: !!e?.data?.npc?.home || !!sh.npcs?.homeOf?.(${nightUid}) } })()`)
+        let ns = null
+        for (let i = 0; i < 20; i++) {
+          ns = await nightState().catch(() => null)
+          if (ns?.night) break
+          await evaluate(`(async () => { try { __game.shell.time?.setWorldTime?.(18000) } catch {}; try { await window.__commands.execute('/time set 18000') } catch {}; return true })()`)
+          await sleep(500)
+        }
         const night = await poll(`(() => {
           const e = __game.shell.entities.get(${nightUid})
-          return e ? { act: __game.shell.npcs.activityOf(${nightUid}), x: e.x, sleep: e.data?.npc?.needs?.sleep ?? null } : null
-        })()`, v => v && (v.act === 'dormir' || v.act === 'ira'), 40000, 700)
+          return e ? { act: __game.shell.npcs.activityOf(${nightUid}), x: e.x, sleep: e.data?.npc?.needs?.sleep ?? null,
+            t: (typeof __game.shell.getWorldTime === 'function' ? __game.shell.getWorldTime() : null) } : null
+        })()`, v => v && (v.act === 'dormir' || v.act === 'ira'), 60000, 700)
         await evaluate(`(async () => { try { __game.shell.time?.setWorldTime?.(6000) } catch {}; try { await window.__commands.execute('/time set 6000') } catch {}; return true })()`)
+        if (!(night && (night.act === 'dormir' || night.act === 'ira')))
+            console.log(`DIAG noche: reloj=${JSON.stringify(ns)} noche=${JSON.stringify(night)}`)
         check('rutina de noche: el habitante va a casa / duerme (actividad dormir o ira a casa)',
             Boolean(night) && (night.act === 'dormir' || night.act === 'ira'), JSON.stringify(night))
 
