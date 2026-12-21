@@ -16,13 +16,13 @@ arrastran aquí con ID nuevo y referencia cruzada).
 
 ## Resumen por estado
 
-_(se completa al cierre)_
-
 | Estado | Nº |
 |---|---|
-| Corregido y verificado con prueba | — |
-| Corregido, pendiente de revisión independiente | — |
-| Detectado / pendiente | — |
+| Corregido y verificado con prueba | 46 defectos distintos (60 entradas descontando duplicados entre frentes) |
+| Pendiente abierto | 3 (Q-V6-014 aldea P1 parcial, Q-V6-027 subsuelo P3, Q-V6-028 indicador P3) |
+
+Verificación final: CI del commit de cierre en verde (36/36 suites + Firefox
+7/7); detalle en `ENTREGA_V6.md §12`.
 
 ---
 

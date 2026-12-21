@@ -250,3 +250,31 @@ Ver `PERFORMANCE.md` §«Etapa V.6». Resumen:
 - Juego: https://leonisaurov.github.io/minecraftsito-patatero/
 - Evidencias: https://leonisaurov.github.io/minecraftsito-patatero/evidencias.html
 - CI: _(al publicar)_
+
+## 12. Cierre
+
+- **Batería integrada (36 suites) en CI: PASS 36/36 · `RUN-ALL OK`** sobre
+  `79fa960` (run `50719983676`: job `tests` en verde y `firefox-smoke` 7/7 en
+  Firefox real). El commit de cierre de esta documentación dispara su propia
+  corrida; no cambia código de juego.
+- **Suites nuevas**: `persistence-v6` (16), `build-v6` (16), `recipebook-v6`
+  (38, con el assert vertical del libro modal), `touch-zoom-v6` (153),
+  `profile-leak` (5). `agriculture-probe` 49/49 y `progression` 56/56.
+- **Firefox real en CI**: Firefox oficial (tarball de Mozilla) + geckodriver,
+  WebDriver puro sin dependencias npm: arranque, canvas pintado, localStorage,
+  teclado real (x 10 → 13,09 al pulsar `d`), GUI con `E`, sin errores JS → 7/7.
+  En local no hay Firefox y la suite sale `SKIP` con código 0.
+- **GitHub Pages**: publicado el commit `79fa960`
+  (run `50719695932`/Pages en verde); `game.html` y `evidencias.html` responden
+  200 desde `https://leonisaurov.github.io/minecraftsito-patatero/`.
+- **Rondas de críticos**: 3 rondas independientes (`hy4-flash`): r1 persistencia
+  (APROBAR, 0 confirmados), r2 etapa integrada (APROBAR CON CONDICIONES: 2
+  confirmados, corregidos), r3 (APROBAR CON CONDICIONES: 3 confirmados menores,
+  corregidos). Todo lo CONFIRMADO está corregido y re-probado; nada quedó
+  aprobado «de palabra».
+- **Registro**: `QUALITY_V6.md` reúne 60 entradas (orquestador, 5 frentes y
+  críticos); descontando duplicados entre frentes (A-2 = Q-V6-001, A-5 =
+  Q-V6-015, C-06 = Q-V6-018, …) son **46 defectos distintos corregidos y 3
+  pendientes abiertos** (aldea P1 parcial, subsuelo P3, estado `out-of-reach`
+  P3). Ningún pendiente se rebajó de severidad para cerrar.
+- **main y legacy intactas**; todo el trabajo está en `integrate-on-remote`.
