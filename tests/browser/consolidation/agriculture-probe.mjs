@@ -187,11 +187,24 @@ async function walkToX(tx, timeoutMs = 40000) {
   let lastPos = null
   let lastMoveAt = Date.now()
   const t0 = Date.now()
+  let lastDiagAt = 0
   try {
     while (Date.now() - t0 < timeoutMs) {
       const pos = await page(`({ x: window.__A.player.position.x, y: window.__A.player.position.y })`)
       if (Math.abs(pos.x - tx) < 0.55)
         return { ok: true, pos, ms: Date.now() - t0 }
+      // V.6: si el jugador se aleja muchísimo del destino, algo raro pasa
+      // (muerte+respawn, empuje, posición no finita): se registra para el triaje.
+      if (Date.now() - lastDiagAt > 2000) {
+        lastDiagAt = Date.now()
+        if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || Math.abs(pos.x - tx) > 30) {
+          const d = await page(`(() => { const p = window.__A.player, s = window.__A.survival
+            return { x: p.position.x, y: p.position.y, vx: p.velocity.x, vy: p.velocity.y,
+              hp: s?.health, dead: s?.dead ?? null, onGround: p.on_ground,
+              spawn: (() => { try { return window.__A.map.spawnPoint?.() ?? null } catch { return null } })() } })()`).catch(() => null)
+          console.log(`DIAG walkToX raro tx=${tx} pos=${JSON.stringify(pos)} det=${JSON.stringify(d)}`)
+        }
+      }
       const want = pos.x < tx ? 'd' : 'a'
       if (held !== want) {
         if (held) await keyUpRaw(held)
@@ -1029,9 +1042,12 @@ await snap(`${OUT}/04-bajo-tierra.png`)
 // sube por pilares (salto + INTERACT real con bloque bajo los pies, la misma
 // llamada que hace tryInteract) y luego se camina a la superficie.
 async function pillarUp(surfX, surfY) {
-  // Subir por la columna de la vena (ya excavada en vertical): el túnel
-  // horizontal del fondo tiene el techo bajo y allí el salto no despega.
-  if (ore) await walkToX(ore.x, 30000)
+  // Subir por la columna donde está el jugador (la escalera/vena ya excavada):
+  // el túnel horizontal del fondo tiene el techo bajo y allí el salto no
+  // despega. V.6: NO se camina antes de subir. El paseo hasta `ore.x` desde el
+  // fondo del pozo se quedaba bloqueado por el muro de la escalera y el bucle
+  // de desatasco acababa desbordando la posición cientos de teselas; el
+  // jugador ya está junto a la vena al terminar de minar.
   let ok = false
   let timeouts = 0
   for (let i = 0; i < 40; i++) {
@@ -1121,9 +1137,18 @@ check('volver a la superficie por pilares desde el pozo de la vena', back.ok, JS
   const settled = await waitUntil(() => page(`(() => {
     const p = window.__A.player, pos = p.position
     if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) throw new Error('posición no finita')
-    const below = window.__A.map.getXY(Math.floor(pos.x), Math.floor(pos.y) - 1)
-    const bid = below?.name ?? below?.id
-    return (p.on_ground && bid && bid !== 'air' && bid !== 'agua')
+    // El cuerpo mide 0.876 de ancho: el apoyo puede estar bajo cualquiera de
+    // las dos columnas que pisa (antes se miraba solo floor(x) y, de pie en el
+    // borde de un bloque, la columna izquierda era aire).
+    const sx = p.size?.x ?? 0.876
+    const cols = [...new Set([Math.floor(pos.x), Math.floor(pos.x + sx - 1e-3)])]
+    let bid = null
+    for (const cx of cols) {
+      const b = window.__A.map.getXY(cx, Math.floor(pos.y) - 1)
+      const id = b?.name ?? b?.id
+      if (id && id !== 'air' && id !== 'agua') { bid = id; break }
+    }
+    return (p.on_ground && bid)
       ? { x: pos.x, y: pos.y, on_ground: true, below: bid, iron: window.__A.count('hierro-crudo') } : null
   })()`), 5000, 'asentado en superficie al volver').catch(() => null)
   const end = settled ?? await page(`(() => { const p = window.__A.player, pos = p.position
