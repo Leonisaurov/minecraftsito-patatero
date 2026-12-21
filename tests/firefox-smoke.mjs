@@ -36,11 +36,19 @@ const js = (session, script, args = []) =>
     })
 
 // --- disponibilidad: SKIP honesto, sin inventar PASS ---
-let status
-try {
-  status = await wdFetch('/status')
-} catch (e) {
-  console.log(`SKIP geckodriver no disponible en ${WD}: ${e.message}`)
+// En CI geckodriver se arranca en segundo plano justo antes: se espera hasta
+// ~10 s a que escuche (antes se consultaba una vez y salía SKIP por carrera).
+let status = null
+let lastErr = null
+for (let i = 0; i < 20; i++) {
+  try {
+    status = await wdFetch('/status')
+    if (status?.ok) break
+  } catch (e) { lastErr = e }
+  await sleep(500)
+}
+if (!status) {
+  console.log(`SKIP geckodriver no disponible en ${WD}: ${lastErr?.message ?? 'sin respuesta'}`)
   process.exit(0)
 }
 if (!status.ok || status.json?.value?.ready == null) {
